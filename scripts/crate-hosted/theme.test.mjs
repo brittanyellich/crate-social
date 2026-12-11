@@ -30,7 +30,7 @@ export const pairs = [
   ['link', 'card', 4.5], ['link', 'files', 4.5], ['link', 'selected', 4.5],
   ['on-accent', 'accent', 4.5], ['on-accent', 'link', 4.5], ['toast-ink', 'toast-bg', 4.5],
   ['warn-ink', 'warn-bg', 4.5], ['error-ink', 'error-bg', 4.5], ['ink', 'ok-bg', 4.5],
-  ['accent', 'card', 3], ['accent', 'paper', 3], ['logo-stroke', 'paper', 3],
+  ['accent', 'card', 3], ['accent', 'paper', 3], ['logo-stroke', 'paper', 3], ['border', 'card', 3], ['border', 'paper', 3],
 ];
 
 test('every palette colour has a dark override, also for system dark', () => {
@@ -47,4 +47,12 @@ test('palette pairs meet WCAG AA in both themes', () => {
       assert.ok(ratio >= min, `${theme} ${fg} on ${bg} is ${ratio.toFixed(2)}:1, needs ${min}:1`);
     }
   }
+});
+
+test('the account menu offers the add-your-agent panel', () => {
+  const html = readFileSync(new URL('../../web/crate-local/index.html', import.meta.url), 'utf8');
+  const menu = html.slice(html.indexOf('<div class="menu">'), html.indexOf('</details>'));
+  assert.match(menu, /id="connect-agent"[^>]*>.*Add your agent/);
+  for (const text of ['claude mcp add --transport http crate', 'codex mcp add crate --url', 'Add custom connector', '"mcpServers"', 'role="tablist"'])
+    assert.ok(html.includes(text), text);
 });
