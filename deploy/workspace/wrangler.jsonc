@@ -9,7 +9,9 @@
     { "pattern": "crate.social/app/*", "zone_name": "crate.social" },
     { "pattern": "crate.social/oauth/*", "zone_name": "crate.social" },
     { "pattern": "crate.social/api/*", "zone_name": "crate.social" },
-    { "pattern": "crate.social/assets/markdown-it.js", "zone_name": "crate.social" }
+    { "pattern": "crate.social/assets/markdown-it.js", "zone_name": "crate.social" },
+    { "pattern": "crate.social/mcp", "zone_name": "crate.social" },
+    { "pattern": "crate.social/.well-known/oauth-*", "zone_name": "crate.social" }
   ],
   "containers": [
     { "class_name": "CrateWorkspace", "image": "./Dockerfile", "image_build_context": "../..", "max_instances": 1, "instance_type": "basic" }

@@ -41,9 +41,9 @@ export function hostedClientMetadata(origin, scope, extraRedirects = []) {
   };
 }
 
-export async function createBrowserOAuth({ origin, scope, loginScope = scope, keys, storage, groupCreation, ownerActions }) {
+export async function createBrowserOAuth({ origin, scope, loginScope = scope, keys, storage, groupCreation, ownerActions, extraRedirects = [] }) {
   const metadata = hostedClientMetadata(origin, scope, [
-    ...(groupCreation ? ['/oauth/group-callback'] : []), ...(ownerActions ? ['/oauth/owner-callback'] : []),
+    ...(groupCreation ? ['/oauth/group-callback'] : []), ...(ownerActions ? ['/oauth/owner-callback'] : []), ...extraRedirects,
   ]);
   if (!Array.isArray(keys) || !keys.length || keys.some(key => key.kty !== 'EC' || key.crv !== 'P-256' || !key.d)) {
     throw new Error('Configure at least one private P-256 OAuth signing key');
@@ -277,5 +277,5 @@ export function browserOAuthRoutes({ origin, metadata, loginScope = metadata.sco
     res.sendStatus(204);
   });
 
-  return { router: app, viewer };
+  return { router: app, viewer, partition: forPartition, failed };
 }

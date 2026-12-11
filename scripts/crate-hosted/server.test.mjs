@@ -64,12 +64,16 @@ test('configured hosted launcher preserves landing bytes and guards private rout
     const metadata = await (await request('/oauth/client-metadata.json')).json();
     assert.equal(metadata.client_id, origin + '/oauth/client-metadata.json');
     assert.equal(metadata.token_endpoint_auth_method, 'private_key_jwt');
-    assert.deepEqual(metadata.redirect_uris, [origin + '/oauth/callback', origin + '/oauth/owner-callback']);
+    assert.deepEqual(metadata.redirect_uris, [origin + '/oauth/callback', origin + '/oauth/owner-callback', origin + '/oauth/mcp-callback']);
     const jwks = await (await request('/oauth/jwks.json')).json();
     assert.equal(jwks.keys[0].kid, 'pilot');
     assert.equal(jwks.keys[0].d, undefined);
     assert.equal((await request('/api/session')).status, 401);
     assert.equal((await request('/api/crates')).status, 401);
+    const mcp = await request('/mcp', { method: 'POST' });
+    assert.equal(mcp.status, 401);
+    assert.match(mcp.headers.get('www-authenticate'), /resource_metadata=/);
+    assert.equal((await (await request('/.well-known/oauth-protected-resource/mcp')).json()).resource, origin + '/mcp');
     assert.equal((await request('/oauth/login', { method: 'POST', headers: { Origin: 'https://other.example' } })).status, 403);
     assert.equal((await request('/app/', { headers: { Host: 'other.example' } })).status, 421);
   } finally {

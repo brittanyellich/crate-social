@@ -2,7 +2,7 @@ import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 
 const VAULT_HOST = 'oauth-vault.internal';
 const PORT = 8080;
-const WORKSPACE_PATHS = [/^\/app(?:\/.*)?$/, /^\/oauth\/.+$/, /^\/api\/.+$/, /^\/assets\/markdown-it\.js$/];
+const WORKSPACE_PATHS = [/^\/app(?:\/.*)?$/, /^\/oauth\/.+$/, /^\/api\/.+$/, /^\/assets\/markdown-it\.js$/, /^\/mcp\/?$/, /^\/\.well-known\/oauth-(?:protected-resource(?:\/mcp)?|authorization-server)$/];
 
 // SQLite-backed store for encrypted OAuth state. It only ever sees ciphertext;
 // the storage key lives in the container's runtime secret.
