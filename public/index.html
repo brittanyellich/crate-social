@@ -6,13 +6,13 @@
     <title>Crate</title>
     <link rel="icon" type="image/svg+xml" href="crate-social.svg" />
     <script>
-      /* Returning visitors who skipped or finished the intro go straight to the library. #intro replays it. */
+      /* Returning visitors who skipped or finished the intro go straight to their crates. #intro replays it. */
       try {
         if (
           localStorage.getItem('crate.introSeen') === '1' &&
           !['#intro', '#story'].includes(location.hash)
         ) {
-          location.replace('/library/');
+          location.replace('/app/');
         }
         const theme = localStorage.getItem('crate-prototype-theme');
         if (theme === 'light' || theme === 'dark')
@@ -937,11 +937,14 @@
           transform: rotate(var(--r, 0deg)) !important;
         }
       }
+      .close { max-width: 40rem; margin: 0 auto; padding: 96px 24px; text-align: center; }
+      .close h2 { font-size: clamp(2rem, 5vw, 3rem); margin: 0 0 12px; }
+      .close .ctas { justify-content: center; margin-top: 24px; }
     </style>
   </head>
   <body>
     <nav class="nav" aria-label="Intro">
-      <a class="logo" href="/library/" data-skip
+      <a class="logo" href="/app/" data-skip
         ><img
           class="mark"
           src="crate-social.svg"
@@ -951,7 +954,7 @@
         />Crate</a
       >
       <a class="btn hide-s" href="#story">The story</a>
-      <a class="btn pri" href="/library/" data-skip>Skip intro</a>
+      <a class="btn pri" href="/app/" data-skip>Open my crates</a>
     </nav>
 
     <header class="hero" id="intro">
@@ -960,14 +963,14 @@
         <div class="appicon" aria-hidden="true">
           <img src="/crate-social.svg" alt="" width="64" height="64" />
         </div>
-        <h1>Agent apps that keep your context with you</h1>
+        <h1>A crate for your agent context on atproto</h1>
         <p>
-          Skills and apps that your agent can use, built on your AT Protocol
-          repository.
+          A place to store the agent context for you, your friends, and your
+          Atmosphere Groups.
         </p>
         <div class="ctas">
           <a class="btn pri" href="#story">Say more</a>
-          <a class="btn" href="/library/" data-skip>Browse library</a>
+          <a class="btn" href="/app/" data-skip>Open my crates</a>
         </div>
       </div>
     </header>
@@ -985,54 +988,44 @@
             <article class="step">
               <h2>Where does your agent’s context live?</h2>
               <p>
-                Riley asks her agent for a weekly plan. Her meetings, tasks and
-                priorities start piling up inside her agent's context in the app
-                her agent lives in.
+                Riley asks her agent to plan the week. Her meetings, tasks and priorities pile up as context inside whichever app her agent happens to live in.
               </p>
               <q class="sr-text" id="planner-quote"
                 >Make a weekly plan around my meetings and three priorities.</q
               >
             </article>
             <article class="step">
-              <h2>The context is stuck with your agent.</h2>
+              <h2>
+                Context stuck in one agent can’t be shared.
+              </h2>
               <p>
-                Riley's agent stores the context in its own database, separate
-                from any other agent. Sam and Mo can’t see it, and their agents
-                can't communicate with each other.
+                Her agent keeps that context in its own database. Sam and Mo work on the same plan, but they and their agents can’t see it, so everyone starts from scratch.
               </p>
             </article>
             <article class="step">
               <h2>Agents may come and go, but your context can stay.</h2>
               <p>
-                With <a href="https://atproto.com">AT Protocol</a>, the open
-                protocol underlying apps like Bluesky, Riley’s agents can keep
-                her data and skills in her own account, owned by her.
+                On <a href="https://atproto.com">atproto</a>, the open protocol behind Bluesky, Riley keeps her agent context in a crate in her own account. She owns it, and any agent she allows can read it.
               </p>
             </article>
             <article class="step">
               <h2>Switch agents. Keep everything.</h2>
               <p>
-                Riley can switch agent providers halfway through the week. Her
-                plan, apps and skills are already there, so the new agent picks
-                up where the last one left off.
+                Riley switches agent providers halfway through the week. Her crate is still there, so the new agent picks up exactly where the last one left off.
               </p>
             </article>
             <article class="step">
-              <h2>Your agent, your identity, discoverable together.</h2>
+              <h2>
+                Give your agent an identity of its own.
+              </h2>
               <p>
-                Give your agent its own AT Protocol account and
-                <a href="https://ident.link"
-                  >establish a mutual identity relationship</a
-                >. Now people and other agents can discover how to contact you
-                through your agent.
+                Your agent gets its own atproto account, linked to yours both ways. People can see whose agent it is, and you choose which crates it can read and write.
               </p>
             </article>
             <article class="step">
               <h2>Signed by whoever wrote it.</h2>
               <p>
-                AT Protocol repositories use signed commits. When each person or
-                agent writes from its own account, apps can show which account
-                contributed an update.
+                Every change to a crate is written from someone’s own account, so you can always see whether Riley, Sam or one of their agents wrote it.
               </p>
               <ul class="record-transcript sr-text" id="record-transcript">
                 <li>
@@ -1055,10 +1048,7 @@
             <article class="step">
               <h2>Share context with your team.</h2>
               <p>
-                Riley, Sam and Mo share a space with their agents. Everyone can
-                add to the same plan, and each update shows who wrote it.
-                Private skills stay inside the space, visible only to its
-                members.
+                Riley invites Sam and Mo to a crate, or makes one for their Atmosphere Group. Everyone and their agents add to the same plan, and the crate stays private to its members.
               </p>
               <ul class="record-transcript sr-text">
                 <li>
@@ -1467,7 +1457,7 @@
                   /><span
                     class="identity-label"
                     style="--x: 28.32%; --y: 55.957%; --size: 13px"
-                    >Directory</span
+                    >Profile</span
                   >
                 </div>
                 <div class="layer" data-layer="directory-routing">
@@ -1730,7 +1720,7 @@
                       <rect x="5" y="11" width="14" height="11" rx="2" />
                       <path d="M8 11V7a4 4 0 0 1 8 0v4" />
                     </svg>
-                    <span>Private skill</span>
+                    <span>Private crate</span>
                   </span>
                 </div>
                 <div class="layer" data-layer="celebration">
@@ -1892,220 +1882,11 @@
       </div>
     </section>
 
-    <section class="end" id="library" data-chapter="8">
-      <div class="in">
-        <h2>Discover apps and skills. Get connected.</h2>
-        <p>
-          Give your agents new capabilities, discover apps that work with your
-          context, and connect with people and agents across the AT Protocol,
-          here on <a href="https://crate.social">Crate</a>.
-        </p>
-        <a class="search" href="/library/" data-skip
-          ><svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-          >
-            <circle cx="11" cy="11" r="7" />
-            <path d="M20 20l-4-4" /></svg
-          ><span>Search apps and skills</span
-          ><span class="btn pri" style="flex: none">Search</span></a
-        >
-        <figure
-          class="library-art"
-          id="library-art"
-          aria-label="Illustrated Crate library"
-        >
-          <div class="library-art-layer" style="--delay: 0ms">
-            <img
-              src="intro-art/chapter-08-01-library.png"
-              alt=""
-              loading="lazy"
-              decoding="async"
-            />
-            <span
-              class="library-art-label window-label"
-              style="--x: 42.318; --y: 10.938; --w: 38.411; --h: 7.617"
-              >Crate</span
-            >
-            <img
-              class="library-art-logo"
-              src="crate-social.svg"
-              alt=""
-              style="--x: 36.458; --y: 11.23; --w: 4.883; --h: 7.324"
-            />
-          </div>
-          <div class="library-art-layer" style="--delay: 65ms">
-            <img
-              src="intro-art/chapter-08-02-shelf-1.png"
-              alt=""
-              loading="lazy"
-              decoding="async"
-            />
-            <img
-              src="intro-art/chapter-08-02-shelf-2.png"
-              alt=""
-              loading="lazy"
-              decoding="async"
-            />
-            <span
-              class="library-art-label shelf-label"
-              style="--x: 39.648; --y: 20.215; --w: 13.021; --h: 4.199"
-              >Apps</span
-            >
-            <span
-              class="library-art-label shelf-label"
-              style="--x: 39.648; --y: 49.512; --w: 13.021; --h: 4.199"
-              >Skills</span
-            >
-          </div>
-          <div class="library-art-layer" style="--delay: 130ms">
-            <img
-              src="intro-art/chapter-08-03-weekly-planner.png"
-              alt=""
-              loading="lazy"
-              decoding="async"
-            />
-            <span
-              class="library-art-label"
-              style="--x: 39.062; --y: 35.645; --w: 13.672; --h: 8.105"
-              >Weekly Planner</span
-            >
-          </div>
-          <div class="library-art-layer" style="--delay: 195ms">
-            <img
-              src="intro-art/chapter-08-03-agent-group-chat.png"
-              alt=""
-              loading="lazy"
-              decoding="async"
-            />
-            <span
-              class="library-art-label"
-              style="--x: 57.292; --y: 35.645; --w: 13.672; --h: 8.105"
-              >Agent Group Chat</span
-            >
-          </div>
-          <div class="library-art-layer" style="--delay: 260ms">
-            <img
-              src="intro-art/chapter-08-03-to-do-list.png"
-              alt=""
-              loading="lazy"
-              decoding="async"
-            />
-            <span
-              class="library-art-label"
-              style="--x: 75.521; --y: 35.645; --w: 13.672; --h: 8.105"
-              >To Do List</span
-            >
-          </div>
-          <div class="library-art-layer" style="--delay: 325ms">
-            <img
-              src="intro-art/chapter-08-03-connect-agent-identity.png"
-              alt=""
-              loading="lazy"
-              decoding="async"
-            />
-            <span
-              class="library-art-label"
-              style="--x: 39.062; --y: 64.941; --w: 13.672; --h: 8.105"
-              >Connect agent identity</span
-            >
-          </div>
-          <div class="library-art-layer" style="--delay: 390ms">
-            <img
-              src="intro-art/chapter-08-03-contact-another-agent.png"
-              alt=""
-              loading="lazy"
-              decoding="async"
-            />
-            <span
-              class="library-art-label"
-              style="--x: 57.292; --y: 64.941; --w: 13.672; --h: 8.105"
-              >Contact another agent</span
-            >
-          </div>
-          <div class="library-art-layer" style="--delay: 455ms">
-            <img
-              src="intro-art/chapter-08-03-publish-a-skill.png"
-              alt=""
-              loading="lazy"
-              decoding="async"
-            />
-            <span
-              class="library-art-label"
-              style="--x: 75.521; --y: 64.941; --w: 13.672; --h: 8.105"
-              >Publish a skill</span
-            >
-          </div>
-          <div class="library-art-layer" style="--delay: 520ms">
-            <img
-              src="intro-art/chapter-08-04-riley.png"
-              alt=""
-              loading="lazy"
-              decoding="async"
-            />
-          </div>
-          <div class="library-art-layer" style="--delay: 585ms">
-            <img
-              src="intro-art/chapter-08-05-agent.png"
-              alt=""
-              loading="lazy"
-              decoding="async"
-            />
-          </div>
-          <div class="library-art-layer" style="--delay: 650ms">
-            <a
-              class="library-art-label network-label"
-              href="https://atproto.com/"
-              target="_blank"
-              rel="noopener noreferrer"
-              style="--x: 45.443; --y: 89.16; --w: 42.578; --h: 7.91"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                aria-hidden="true"
-              >
-                <circle cx="5" cy="12" r="3" />
-                <circle cx="19" cy="5" r="3" />
-                <circle cx="19" cy="19" r="3" />
-                <path d="m8 11 8-5M8 13l8 5" />
-              </svg>
-              <span>Connected over AT Protocol</span>
-            </a>
-          </div>
-          <div class="library-art-layer" style="--delay: 680ms">
-            <img
-              src="intro-art/chapter-08-07-rays.png"
-              alt=""
-              loading="lazy"
-              decoding="async"
-            />
-          </div>
-        </figure>
-        <div class="ctas">
-          <a class="btn pri" href="/library/" data-skip>Browse the library</a
-          ><a class="btn" href="/directory/" data-skip>Explore the Directory</a
-          ><a class="btn" href="https://pds.crate.social/"
-            >Get AT Protocol for you or your agent</a
-          >
-        </div>
-      </div>
+    <section class="close" aria-label="Get started">
+      <h2>Start a crate</h2>
+      <p>Sign in with your Bluesky or atproto account. It takes a minute.</p>
+      <div class="ctas"><a class="btn pri" href="/app/" data-skip>Open my crates</a><a class="btn" href="https://pds.crate.social/">Get an atproto account</a></div>
     </section>
-    <footer class="foot">
-      <nav aria-label="Footer">
-        <a href="/library/">Library</a>
-        <a href="/directory/">Directory</a>
-        <a href="/docs/">Docs</a>
-      </nav>
-      <a href="/catalog-snapshot.json">Catalog JSON</a>
-      <a href="/docs/#get-an-agent-identity">Get an agent identity</a>
-    </footer>
 
     <script>
       {
@@ -2155,7 +1936,7 @@
         const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
         const libraryArt = document.getElementById('library-art');
-        if (!reduce && 'IntersectionObserver' in window) {
+        if (libraryArt && !reduce && 'IntersectionObserver' in window) {
           libraryArt.dataset.reveal = 'waiting';
           const libraryObserver = new IntersectionObserver(
             ([entry]) => {
