@@ -1,675 +1,2544 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Crate</title>
-<link rel="icon" type="image/svg+xml" href="crate-social.svg">
-<script>
-/* Returning visitors who skipped or finished the intro go straight to the library. #intro replays it. */
-try{if(localStorage.getItem('crate.introSeen')==='1'&&!['#intro','#story'].includes(location.hash)){location.replace('library.html#browse')}const theme=localStorage.getItem('crate-prototype-theme');if(theme==='light'||theme==='dark')document.documentElement.dataset.theme=theme}catch(e){}
-</script>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&family=Inter:wght@400;500;600;700&family=Caveat:wght@600&display=swap">
-<style>
-/* VOICE: friendly and plain, for people who use agents and have never heard of atproto.
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Crate</title>
+    <link rel="icon" type="image/svg+xml" href="crate-social.svg" />
+    <script>
+      /* Returning visitors who skipped or finished the intro go straight to the library. #intro replays it. */
+      try {
+        if (
+          localStorage.getItem('crate.introSeen') === '1' &&
+          !['#intro', '#story'].includes(location.hash)
+        ) {
+          location.replace('/library/');
+        }
+        const theme = localStorage.getItem('crate-prototype-theme');
+        if (theme === 'light' || theme === 'dark')
+          document.documentElement.dataset.theme = theme;
+      } catch (e) {}
+    </script>
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap"
+    />
+    <style>
+      /* VOICE: friendly and plain, for people who use agents and have never heard of atproto.
    IDEA: a sticker-strewn desk (after IconJar) that turns into a pinned diagram of one person's context moving around.
    PICTURE: a 640x560 stage of boxes, agents, people and coloured dots that rearranges per scroll step.
-   COLOUR and TYPE: Lavender Midnight. Lavender paper, indigo ink, violet accent; midnight at night. Sora headings, Inter body, Caveat for one handwritten aside.
+   COLOUR and TYPE: Lavender Midnight. Lavender paper, indigo ink, violet accent; midnight at night. Sora headings, Inter body.
    LAYOUT: centered hero with stickers, pinned two-column story (stage below text on phones), a closing catalog band. */
-:root{color-scheme:light dark;
---bg:light-dark(#f6f5ff,#0b0d17);--card:light-dark(#fff,#141728);--ink:light-dark(#1e1b4b,#f1f2fa);--muted:light-dark(#5b5b7a,#a3a8c3);
---rule:light-dark(#e4e2f5,#262a40);--accent:light-dark(#4338ca,#a79bff);--btn:light-dark(#3730a3,#a79bff);--btn-ink:light-dark(#fff,#0b0d17);
---glow:light-dark(#e6e3ff,#231d5c);--t1:light-dark(#eeecff,#1d1a3d);--t2:light-dark(#fde9f1,#132638);--t3:light-dark(#e7f4ee,#2c2016);--t4:light-dark(#fff4da,#14291f);
---green:light-dark(#17733a,#8fd9a8);--green-bg:light-dark(#e7f4ee,#14291f);--amber:light-dark(#7a4f00,#f2c46d);--amber-bg:light-dark(#fff4da,#2c2512);
---red:light-dark(#b42318,#ff8f87);--red-bg:light-dark(#fdecea,#3a1d1d);--shadow:light-dark(0 1px 2px rgba(20,20,50,.06),0 0 0 1px rgba(255,255,255,.05));--shadow2:light-dark(0 10px 30px rgba(30,27,75,.10),0 0 0 1px rgba(255,255,255,.06))}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
-h1,h2,h3{font-family:Sora,Inter,sans-serif;letter-spacing:-.03em;margin:0;text-wrap:balance}
-p{margin:0}a{color:var(--accent)}
-:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 20px;border-radius:999px;border:1px solid var(--rule);background:var(--card);color:var(--ink);font:600 15px Inter,sans-serif;text-decoration:none;cursor:pointer}
-.btn:hover{border-color:var(--muted)}.btn.pri{background:var(--btn);border-color:var(--btn);color:var(--btn-ink)}
-/* nav */
-.nav{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:6px;padding:6px 6px 6px 14px;border-radius:999px;background:color-mix(in srgb,var(--card) 88%,transparent);backdrop-filter:blur(10px);box-shadow:var(--shadow2);white-space:nowrap}
-.logo{display:inline-flex;align-items:center;gap:8px;font:700 16px Sora,sans-serif;color:var(--ink);text-decoration:none;margin-right:8px}
- .mark{display:block;width:26px;height:26px}
-.nav .btn{min-height:38px;padding:0 14px;font-size:14px}
-/* hero */
-.hero{position:relative;min-height:100svh;display:grid;place-items:center;padding:120px max(5vw,16px) 80px;background:radial-gradient(900px 480px at 50% 0,var(--glow),transparent 70%);overflow:hidden}
-.hero .in{position:relative;z-index:2;max-width:760px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:22px}
-.appicon{width:96px;height:96px;border-radius:26px;background:linear-gradient(160deg,var(--accent),var(--btn));display:grid;place-items:center;color:#fff;box-shadow:0 14px 30px rgba(55,48,163,.35)}
-.hero h1{font-size:clamp(36px,5.6vw,60px);line-height:1.05}
-.hero p{font-size:18px;color:var(--muted);max-width:56ch}
-.ctas{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;position:relative}
-.note{position:absolute;left:calc(100% + 14px);top:-6px;width:170px;text-align:left;font:600 22px/1.1 Caveat,cursive;color:var(--accent);transform:rotate(-4deg)}
-.note svg{display:block;margin:4px 0 0 -10px}
-.sticker{position:absolute;z-index:1;width:var(--z,64px);height:var(--z,64px);border-radius:22px;background:var(--card);display:grid;place-items:center;box-shadow:0 0 0 5px var(--card),0 8px 22px rgba(30,27,75,.16);color:var(--c);transform:translateY(calc(var(--py,0) * 1px)) rotate(var(--r,0deg));will-change:transform}
-.sticker.round{border-radius:50%}
-/* story */
-.story{position:relative;height:calc(var(--n) * 100svh + 40svh)}
-.pin{position:sticky;top:0;height:100svh;display:grid;grid-template-columns:minmax(0,440px) minmax(0,1fr);gap:clamp(24px,5vw,72px);align-items:center;max-width:1240px;margin:0 auto;padding:80px max(5vw,16px) 40px}
-.steps{position:relative;min-height:300px}
-.step{display:flex;flex-direction:column;gap:14px;padding-bottom:28px}
-.js .step{position:absolute;inset:0 0 auto 0;opacity:0;transform:translateY(16px);transition:opacity .45s,transform .45s;pointer-events:none}
-.js .step.on{opacity:1;transform:none;pointer-events:auto}
-.step h2{font-size:clamp(28px,3.4vw,42px);line-height:1.08}
-.step p{font-size:17px;color:var(--muted)}
-.step p a{color:var(--ink);text-decoration:underline;text-underline-offset:.15em}
-.rail{display:flex;gap:8px;margin-bottom:22px}
-.rail button{width:28px;height:28px;border:0;background:none;padding:0;cursor:pointer;display:grid;place-items:center}
-.rail button span{width:8px;height:8px;border-radius:99px;background:var(--rule);transition:width .3s,background .3s}
-.rail button[aria-current=true] span{width:24px;background:var(--btn)}
-.stagewrap{position:relative;width:100%;max-width:640px;justify-self:center}
-.stage{position:absolute;left:0;top:0;width:640px;height:560px;transform-origin:0 0;border-radius:28px;background:var(--card);box-shadow:var(--shadow2);overflow:hidden}
-.stage::before{content:"";position:absolute;inset:0;background:radial-gradient(500px 300px at 50% 0,var(--glow),transparent 70%)}
-.stage.illustrated{background:var(--bg);box-shadow:none}
-.stage.illustrated::before{display:none}
-.stage.illustrated>.el,.stage.illustrated>.lines{visibility:hidden}
-.illustrations{position:absolute;inset:0;display:grid;align-content:center;pointer-events:none}
-.illustrations[hidden]{display:grid;visibility:hidden}
-.illustration[hidden]{display:block;visibility:hidden}
-.illustration{position:relative;grid-area:1/1;width:100%;aspect-ratio:3/2;isolation:isolate;border-radius:24px;overflow:hidden}
-.illustration>img,.illustration .layer{position:absolute;inset:0;width:100%;height:100%}
-.illustration .layer>img,.illustration .layer>svg{position:absolute;inset:0;display:block;width:100%;height:100%}
-.illustration .layer{opacity:0}
-.nowrap{white-space:nowrap}
-.illustration .saved-connection{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
-.illustration .handoff-link{fill:none;stroke:var(--accent);stroke-width:7;stroke-linecap:round;stroke-dasharray:10 13}
-.illustration .agent-caption{position:absolute;top:38.5%;width:30%;text-align:center;color:var(--ink);font:600 16px/1.2 Inter,system-ui,sans-serif}
-.illustration .agent-caption.original{left:14.3%}
-.illustration .agent-caption.replacement{left:58%}
-.illustration .crate-handle{position:absolute;left:30%;top:93.5%;width:40%;text-align:center;color:var(--ink);font:600 18px/1.2 Inter,system-ui,sans-serif}
-.illustration [data-layer="floating"]{transform-origin:50% 39%}
-.illustration .record-text{position:absolute;top:var(--row);left:26.04%;width:46.87%;transform:translateY(-50%);color:#1e1b4b;line-height:1.22}
-.illustration .record-text strong,.illustration .record-text span{display:block}
-.illustration .record-text strong{font-size:18px}
-.illustration .record-text span{margin-top:6px;font-size:14px}
-.illustration .signature-seal{transform-origin:83% var(--row)}
-.record-transcript{margin:0;padding-inline-start:20px}
-.illustration .binding-handle{position:absolute;top:66.4%;transform:translateY(-50%);width:35%;text-align:center;white-space:nowrap;color:var(--ink);font:600 16px/1.2 Inter,system-ui,sans-serif}
-.illustration .binding-handle.agent{left:1.05%}
-.illustration .binding-handle.owner{right:1.12%}
-.illustration .relationship{position:absolute;top:80.6%;transform:translateY(-50%);inset-inline:20%;text-align:center;color:var(--ink);font:700 17px/1.2 Inter,system-ui,sans-serif}
-.illustration .team-title,.illustration .team-entry,.illustration .team-private{position:absolute;transform:translateY(-50%);color:#1e1b4b;font:700 18px/1.2 Inter,system-ui,sans-serif}
-.illustration .team-title{top:39%;left:28%;width:30%;font-size:14px;white-space:nowrap}
-.illustration .team-entry{top:var(--row);left:32.55%;width:29%;font-size:13px;line-height:1.06}
-.illustration .team-entry small{display:block;font-size:10px;overflow-wrap:anywhere}
-.illustration .team-private{top:84.3%;left:42%;width:18%;font-size:13px}
-.illustration [data-layer="people"]{z-index:4}
-.illustration [data-layer="agents"]{z-index:5}
-.illustration [data-layer="celebration"]{z-index:6}
-:root[data-theme=dark] .illustration .paper{opacity:.10}
-@media(prefers-color-scheme:dark){:root:not([data-theme]) .illustration .paper{opacity:.10}}
-.illustration .speech{position:absolute;top:18%;left:22%;width:28%;height:23%;display:grid;place-items:center;text-align:center;font:700 17px/1.18 Inter,system-ui,sans-serif;color:#1e1b4b}
-.sr-text{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.el{position:absolute;transition:left .7s cubic-bezier(.2,.7,.2,1),top .7s cubic-bezier(.2,.7,.2,1),width .7s,height .7s,opacity .45s;opacity:0}
-.box{border-radius:18px;background:var(--card);box-shadow:var(--shadow2);padding:12px 14px;font-weight:600;font-size:13px}
-.box small{display:block;font-weight:500;color:var(--muted);font-size:11.5px}
-.box.outline{background:transparent;box-shadow:none;border:1.5px dashed var(--accent)}
-.acct{border-radius:22px;border:2px solid var(--btn);background:var(--t1);padding:14px 16px;font-weight:700;font-size:14px;display:flex;gap:10px;align-items:center;align-content:flex-start;flex-wrap:wrap}
-.av{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--card);font:700 12px Inter}
-.who{display:flex;flex-direction:column;align-items:center;gap:6px;width:96px;font-size:12.5px;font-weight:600;text-align:center}
-.who i{display:grid;place-items:center;width:56px;height:56px;border-radius:50%;background:var(--card);box-shadow:var(--shadow2);font-style:normal;font-weight:700;color:var(--ink)}
-.dot{width:16px;height:16px;border-radius:50%;z-index:3}
-.wall{border-radius:4px;background:repeating-linear-gradient(180deg,var(--muted) 0 10px,transparent 10px 17px);opacity:.5}
-.x{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--red-bg);color:var(--red);border:1px solid var(--red);z-index:4}
-.bub{border-radius:16px;background:var(--card);box-shadow:var(--shadow2);padding:12px 14px;font-size:13.5px;line-height:1.45}
-.tag{border-radius:999px;background:var(--btn);color:var(--btn-ink);padding:5px 12px;font-size:12px;font-weight:700;white-space:nowrap}
-.seal{display:inline-flex;gap:6px;align-items:center;border-radius:999px;background:var(--green-bg);color:var(--green);border:1px solid var(--green);padding:3px 10px;font-size:12px;font-weight:600;white-space:nowrap}
-.rec{padding-left:42px!important;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-.half{background:var(--card);box-shadow:var(--shadow2);padding:14px 16px;font-size:13px;font-weight:600;text-align:center}
-.half.l{border-radius:999px 0 0 999px}.half.r{border-radius:0 999px 999px 0}
-.space{border-radius:24px;border:2px dashed var(--amber);background:var(--amber-bg);padding:14px 16px;color:var(--amber);font-weight:700;font-size:13px}
-svg.lines{position:absolute;inset:0;z-index:0}
-svg.lines line{stroke:var(--accent);stroke-width:2;transition:opacity .45s;opacity:0}
-svg.lines line.dash{stroke-dasharray:6 6}svg.lines line.dim{stroke:var(--muted)}
-/* end */
-.end{padding:clamp(56px,8vw,120px) max(5vw,16px);background:radial-gradient(900px 400px at 50% 100%,var(--glow),transparent 70%)}
-.end .in{max-width:1100px;margin:0 auto;display:flex;flex-direction:column;align-items:center;gap:22px;text-align:center}
-.end h2{font-size:clamp(32px,4.6vw,52px);line-height:1.05}
-.end p{font-size:18px;color:var(--muted);max-width:60ch}
-.search{display:flex;align-items:center;gap:10px;width:min(100%,640px);background:var(--card);border-radius:999px;padding:6px 6px 6px 18px;box-shadow:var(--shadow2);text-decoration:none;color:var(--muted)}
-.search span{flex:1;text-align:left}
-.library-art{position:relative;width:min(100%,960px);aspect-ratio:3/2;margin:0;container-type:inline-size}
-.library-art-layer{position:absolute;inset:0}
-.library-art-layer>img:not(.library-art-logo){position:absolute;inset:0;width:100%;height:100%}
-.library-art-label,.library-art-logo{position:absolute;left:calc(var(--x)*1%);top:calc(var(--y)*1%);width:calc(var(--w)*1%);height:calc(var(--h)*1%)}
-.library-art-label{display:grid;place-items:center;font:700 1.82cqw/1.03 Sora,system-ui,sans-serif;color:#1e1b4b}
-.library-art-label.shelf-label{justify-items:start}
-.library-art-label.window-label{font-size:2.75cqw}
-.library-art-label.network-label{font-size:1.55cqw}
-@media(prefers-reduced-motion:no-preference){
- .library-art[data-reveal] .library-art-layer{opacity:0;transform:translateY(8px);transition:opacity .4s,transform .45s;transition-delay:var(--delay)}
- .library-art[data-reveal="visible"] .library-art-layer{opacity:1;transform:none}
-}
-.foot{text-align:center;color:var(--muted);font-size:13px;padding:24px 16px 40px}
-@media(max-width:820px){
- .pin{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr;align-items:start;padding-top:72px;gap:16px}
- .stagewrap{order:-1;max-width:520px}
- .steps{min-height:260px}.step h2{font-size:26px}.step p{font-size:16px}.rail{justify-content:center;margin-bottom:12px}
- .illustration .team-private{left:41%;text-align:center}
- .note{position:static;width:auto;text-align:center;transform:rotate(-2deg)}.note svg{display:none}
- .nav .hide-s{display:none}
-}
-@media(max-width:600px){.sticker{--z:48px!important}.sticker.nm{display:none}.hero p{font-size:16px}.end p{font-size:16px}
- .step .sr-text{position:static;width:auto;height:auto;overflow:visible;clip-path:none;color:var(--ink);font-size:14px}}
-@media(prefers-reduced-motion:reduce){.el,.js .step,.rail button span,svg.lines line{transition:none!important}.sticker{transform:rotate(var(--r,0deg))!important}}
-</style>
-</head>
-<body>
-<nav class="nav" aria-label="Intro">
- <a class="logo" href="library.html#browse" data-skip><img class="mark" src="crate-social.svg" alt="" width="26" height="26">Crate</a>
- <a class="btn hide-s" href="#story">The story</a>
- <a class="btn pri" href="library.html#browse" data-skip>Skip intro</a>
-</nav>
+      :root {
+        color-scheme: light dark;
+        --bg: light-dark(#f6f5ff, #0b0d17);
+        --card: light-dark(#fff, #141728);
+        --ink: light-dark(#1e1b4b, #f1f2fa);
+        --muted: light-dark(#5b5b7a, #a3a8c3);
+        --rule: light-dark(#e4e2f5, #262a40);
+        --accent: light-dark(#4338ca, #a79bff);
+        --btn: light-dark(#3730a3, #a79bff);
+        --btn-ink: light-dark(#fff, #0b0d17);
+        --glow: light-dark(#e6e3ff, #231d5c);
+        --t1: light-dark(#eeecff, #1d1a3d);
+        --t2: light-dark(#fde9f1, #132638);
+        --t3: light-dark(#e7f4ee, #2c2016);
+        --t4: light-dark(#fff4da, #14291f);
+        --green: light-dark(#17733a, #8fd9a8);
+        --green-bg: light-dark(#e7f4ee, #14291f);
+        --amber: light-dark(#7a4f00, #f2c46d);
+        --amber-bg: light-dark(#fff4da, #2c2512);
+        --red: light-dark(#b42318, #ff8f87);
+        --red-bg: light-dark(#fdecea, #3a1d1d);
+        --shadow: light-dark(
+          0 1px 2px rgba(20, 20, 50, 0.06),
+          0 0 0 1px rgba(255, 255, 255, 0.05)
+        );
+        --shadow2: light-dark(
+          0 10px 30px rgba(30, 27, 75, 0.1),
+          0 0 0 1px rgba(255, 255, 255, 0.06)
+        );
+      }
+      :root[data-theme='light'] {
+        color-scheme: light;
+      }
+      :root[data-theme='dark'] {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+        min-width: 0;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          16px/1.55 Inter,
+          system-ui,
+          sans-serif;
+        overflow-x: clip;
+      }
+      h1,
+      h2,
+      h3 {
+        font-family: Sora, Inter, sans-serif;
+        letter-spacing: -0.03em;
+        margin: 0;
+        text-wrap: balance;
+      }
+      p {
+        margin: 0;
+      }
+      a {
+        color: var(--accent);
+      }
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 3px;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        min-height: 44px;
+        padding: 0 20px;
+        border-radius: 999px;
+        border: 1px solid var(--rule);
+        background: var(--card);
+        color: var(--ink);
+        font:
+          600 15px Inter,
+          sans-serif;
+        text-decoration: none;
+        cursor: pointer;
+      }
+      .btn:hover {
+        border-color: var(--muted);
+      }
+      .btn.pri {
+        background: var(--btn);
+        border-color: var(--btn);
+        color: var(--btn-ink);
+      }
+      /* nav */
+      .nav {
+        position: fixed;
+        top: 14px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 20;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 6px 6px 14px;
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--card) 88%, transparent);
+        backdrop-filter: blur(10px);
+        box-shadow: var(--shadow2);
+        white-space: nowrap;
+      }
+      .logo {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font:
+          700 16px Sora,
+          sans-serif;
+        color: var(--ink);
+        text-decoration: none;
+        margin-right: 8px;
+      }
+      .mark {
+        display: block;
+        width: 26px;
+        height: 26px;
+      }
+      .nav .btn {
+        min-height: 38px;
+        padding: 0 14px;
+        font-size: 14px;
+      }
+      /* hero */
+      .hero {
+        position: relative;
+        min-height: 100svh;
+        display: grid;
+        place-items: center;
+        padding: 120px max(5vw, 16px) 80px;
+        background: radial-gradient(
+          900px 480px at 50% 0,
+          var(--glow),
+          transparent 70%
+        );
+        overflow: hidden;
+      }
+      .hero .in {
+        position: relative;
+        z-index: 2;
+        max-width: 760px;
+        text-align: center;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 22px;
+      }
+      .appicon {
+        width: 96px;
+        height: 96px;
+        border-radius: 26px;
+        background: #fff;
+        display: grid;
+        place-items: center;
+        box-shadow: 0 14px 30px rgba(55, 48, 163, 0.35);
+      }
+      .hero h1 {
+        font-size: clamp(36px, 5.6vw, 60px);
+        line-height: 1.05;
+      }
+      .hero p {
+        font-size: 18px;
+        color: var(--muted);
+        max-width: 56ch;
+      }
+      .ctas {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+      .sticker {
+        position: absolute;
+        z-index: 1;
+        width: var(--z, 64px);
+        height: var(--z, 64px);
+        border-radius: 22px;
+        background: var(--card);
+        display: grid;
+        place-items: center;
+        box-shadow:
+          0 0 0 5px var(--card),
+          0 8px 22px rgba(30, 27, 75, 0.16);
+        color: var(--c);
+        transform: translateY(calc(var(--py, 0) * 1px)) rotate(var(--r, 0deg));
+        will-change: transform;
+      }
+      .sticker.round {
+        border-radius: 50%;
+      }
+      /* story */
+      .story {
+        position: relative;
+        height: calc(var(--n) * 100svh + 40svh);
+      }
+      .pin {
+        position: sticky;
+        top: 0;
+        height: 100svh;
+        display: grid;
+        grid-template-columns: minmax(0, 440px) minmax(0, 1fr);
+        gap: clamp(24px, 5vw, 72px);
+        align-items: center;
+        max-width: 1240px;
+        margin: 0 auto;
+        padding: 80px max(5vw, 16px) 40px;
+      }
+      .steps {
+        position: relative;
+        min-height: 300px;
+      }
+      .step {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        padding-bottom: 28px;
+      }
+      .js .step {
+        position: absolute;
+        inset: 0 0 auto 0;
+        opacity: 0;
+        transform: translateY(16px);
+        transition:
+          opacity 0.45s,
+          transform 0.45s;
+        pointer-events: none;
+      }
+      .js .step.on {
+        opacity: 1;
+        transform: none;
+        pointer-events: auto;
+      }
+      .step h2 {
+        font-size: clamp(28px, 3.4vw, 42px);
+        line-height: 1.08;
+      }
+      .step p {
+        font-size: 17px;
+        color: var(--muted);
+      }
+      .step p a {
+        color: var(--ink);
+        text-decoration: underline;
+        text-underline-offset: 0.15em;
+      }
+      .rail {
+        display: flex;
+        justify-content: center;
+        gap: 8px;
+        margin-bottom: 22px;
+      }
+      .rail button {
+        width: 28px;
+        height: 28px;
+        border: 0;
+        background: none;
+        padding: 0;
+        cursor: pointer;
+        display: grid;
+        place-items: center;
+      }
+      .rail button span {
+        width: 8px;
+        height: 8px;
+        border-radius: 99px;
+        background: var(--rule);
+        transition:
+          width 0.3s,
+          background 0.3s;
+      }
+      .rail button[aria-current='true'] span {
+        width: 24px;
+        background: var(--btn);
+      }
+      .stagewrap {
+        position: relative;
+        width: 100%;
+        max-width: 640px;
+        justify-self: center;
+      }
+      .stage {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 640px;
+        height: 560px;
+        transform-origin: 0 0;
+        border-radius: 28px;
+        background: var(--card);
+        box-shadow: var(--shadow2);
+        overflow: hidden;
+      }
+      .stage::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(
+          500px 300px at 50% 0,
+          var(--glow),
+          transparent 70%
+        );
+      }
+      .stage.illustrated {
+        background: var(--bg);
+        box-shadow: none;
+      }
+      .stage.illustrated::before {
+        display: none;
+      }
+      .stage.illustrated > .el,
+      .stage.illustrated > .lines {
+        visibility: hidden;
+      }
+      .illustrations {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        align-content: center;
+        pointer-events: none;
+      }
+      .illustrations[hidden] {
+        display: grid;
+        visibility: hidden;
+      }
+      .illustration[hidden] {
+        display: block;
+        visibility: hidden;
+      }
+      .illustration {
+        position: relative;
+        grid-area: 1/1;
+        width: 100%;
+        aspect-ratio: 3/2;
+        isolation: isolate;
+        border-radius: 24px;
+        overflow: hidden;
+      }
+      .illustration > img,
+      .illustration .layer {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      .illustration .layer > img,
+      .illustration .layer > svg {
+        position: absolute;
+        inset: 0;
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      .illustration .layer {
+        opacity: 0;
+      }
+      .nowrap {
+        white-space: nowrap;
+      }
+      .illustration .saved-connection {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+      }
+      .illustration .handoff-link {
+        fill: none;
+        stroke: var(--accent);
+        stroke-width: 7;
+        stroke-linecap: round;
+        stroke-dasharray: 10 13;
+      }
+      .illustration .agent-caption {
+        position: absolute;
+        top: 38.5%;
+        width: 30%;
+        text-align: center;
+        color: var(--ink);
+        font:
+          600 16px/1.2 Inter,
+          system-ui,
+          sans-serif;
+      }
+      .illustration .agent-caption.original {
+        left: 14.3%;
+      }
+      .illustration .agent-caption.replacement {
+        left: 58%;
+      }
+      .illustration .crate-handle {
+        position: absolute;
+        left: 30%;
+        top: 93.5%;
+        width: 40%;
+        text-align: center;
+        color: var(--ink);
+        font:
+          600 18px/1.2 Inter,
+          system-ui,
+          sans-serif;
+      }
+      .illustration [data-layer='floating'] {
+        transform-origin: 50% 39%;
+      }
+      .illustration .record-text {
+        position: absolute;
+        top: var(--row);
+        left: 26.04%;
+        width: 46.87%;
+        transform: translateY(-50%);
+        color: #1e1b4b;
+        line-height: 1.22;
+      }
+      .illustration .record-text strong,
+      .illustration .record-text span {
+        display: block;
+      }
+      .illustration .record-text strong {
+        font-size: 18px;
+      }
+      .illustration .record-text span {
+        margin-top: 6px;
+        font-size: 14px;
+      }
+      .illustration .signature-seal {
+        transform-origin: 83% var(--row);
+      }
+      .record-transcript {
+        margin: 0;
+        padding-inline-start: 20px;
+      }
+      .identity-label {
+        position: absolute;
+        left: var(--x);
+        top: var(--y);
+        transform: translate(-50%, -50%);
+        white-space: nowrap;
+        color: #1e1b4b;
+        font:
+          700 var(--size)/1.2 Inter,
+          system-ui,
+          sans-serif;
+      }
+      .identity-label.handle {
+        color: var(--ink);
+      }
+      .identity-label.contact {
+        color: #fff;
+      }
+      .illustration .team-title,
+      .illustration .team-entry,
+      .illustration .team-private {
+        position: absolute;
+        transform: translateY(-50%);
+        color: #1e1b4b;
+        font:
+          700 18px/1.2 Inter,
+          system-ui,
+          sans-serif;
+      }
+      .illustration .team-title {
+        top: 39%;
+        left: 28%;
+        width: 30%;
+        font-size: 14px;
+        white-space: nowrap;
+      }
+      .illustration .team-entry {
+        top: var(--row);
+        left: 32.55%;
+        width: 29%;
+        font-size: 13px;
+        line-height: 1.06;
+      }
+      .illustration .team-entry small {
+        display: block;
+        font-size: 10px;
+        overflow-wrap: anywhere;
+      }
+      .illustration .team-private {
+        top: 84.375%;
+        left: 36.914%;
+        width: 26.172%;
+        font-size: 13px;
+      }
+      .team-private,
+      .library-art-label.network-label {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.42em;
+        white-space: nowrap;
+      }
+      .team-private svg,
+      .network-label svg {
+        width: 1.4em;
+        height: 1.4em;
+        flex: none;
+      }
+      .illustration [data-layer='people'] {
+        z-index: 4;
+      }
+      .illustration [data-layer='agents'] {
+        z-index: 5;
+      }
+      .illustration [data-layer='celebration'] {
+        z-index: 6;
+      }
+      :root[data-theme='dark'] .illustration .paper {
+        opacity: 0.1;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme]) .illustration .paper {
+          opacity: 0.1;
+        }
+      }
+      .illustration .speech {
+        position: absolute;
+        top: 18%;
+        left: 22%;
+        width: 28%;
+        height: 23%;
+        display: grid;
+        place-items: center;
+        text-align: center;
+        font:
+          700 17px/1.18 Inter,
+          system-ui,
+          sans-serif;
+        color: #1e1b4b;
+      }
+      .sr-text {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+      .el {
+        position: absolute;
+        transition:
+          left 0.7s cubic-bezier(0.2, 0.7, 0.2, 1),
+          top 0.7s cubic-bezier(0.2, 0.7, 0.2, 1),
+          width 0.7s,
+          height 0.7s,
+          opacity 0.45s;
+        opacity: 0;
+      }
+      .box {
+        border-radius: 18px;
+        background: var(--card);
+        box-shadow: var(--shadow2);
+        padding: 12px 14px;
+        font-weight: 600;
+        font-size: 13px;
+      }
+      .box small {
+        display: block;
+        font-weight: 500;
+        color: var(--muted);
+        font-size: 11.5px;
+      }
+      .box.outline {
+        background: transparent;
+        box-shadow: none;
+        border: 1.5px dashed var(--accent);
+      }
+      .acct {
+        border-radius: 22px;
+        border: 2px solid var(--btn);
+        background: var(--t1);
+        padding: 14px 16px;
+        font-weight: 700;
+        font-size: 14px;
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        align-content: flex-start;
+        flex-wrap: wrap;
+      }
+      .av {
+        display: inline-grid;
+        place-items: center;
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        background: var(--card);
+        font: 700 12px Inter;
+      }
+      .who {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        width: 96px;
+        font-size: 12.5px;
+        font-weight: 600;
+        text-align: center;
+      }
+      .who i {
+        display: grid;
+        place-items: center;
+        width: 56px;
+        height: 56px;
+        border-radius: 50%;
+        background: var(--card);
+        box-shadow: var(--shadow2);
+        font-style: normal;
+        font-weight: 700;
+        color: var(--ink);
+      }
+      .dot {
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        z-index: 3;
+      }
+      .wall {
+        border-radius: 4px;
+        background: repeating-linear-gradient(
+          180deg,
+          var(--muted) 0 10px,
+          transparent 10px 17px
+        );
+        opacity: 0.5;
+      }
+      .x {
+        display: grid;
+        place-items: center;
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        background: var(--red-bg);
+        color: var(--red);
+        border: 1px solid var(--red);
+        z-index: 4;
+      }
+      .bub {
+        border-radius: 16px;
+        background: var(--card);
+        box-shadow: var(--shadow2);
+        padding: 12px 14px;
+        font-size: 13.5px;
+        line-height: 1.45;
+      }
+      .tag {
+        border-radius: 999px;
+        background: var(--btn);
+        color: var(--btn-ink);
+        padding: 5px 12px;
+        font-size: 12px;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+      .seal {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+        border-radius: 999px;
+        background: var(--green-bg);
+        color: var(--green);
+        border: 1px solid var(--green);
+        padding: 3px 10px;
+        font-size: 12px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .rec {
+        padding-left: 42px !important;
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+      }
+      .half {
+        background: var(--card);
+        box-shadow: var(--shadow2);
+        padding: 14px 16px;
+        font-size: 13px;
+        font-weight: 600;
+        text-align: center;
+      }
+      .half.l {
+        border-radius: 999px 0 0 999px;
+      }
+      .half.r {
+        border-radius: 0 999px 999px 0;
+      }
+      .space {
+        border-radius: 24px;
+        border: 2px dashed var(--amber);
+        background: var(--amber-bg);
+        padding: 14px 16px;
+        color: var(--amber);
+        font-weight: 700;
+        font-size: 13px;
+      }
+      svg.lines {
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+      }
+      svg.lines line {
+        stroke: var(--accent);
+        stroke-width: 2;
+        transition: opacity 0.45s;
+        opacity: 0;
+      }
+      svg.lines line.dash {
+        stroke-dasharray: 6 6;
+      }
+      svg.lines line.dim {
+        stroke: var(--muted);
+      }
+      /* end */
+      .end {
+        padding: clamp(56px, 8vw, 120px) max(5vw, 16px);
+        background: radial-gradient(
+          900px 400px at 50% 100%,
+          var(--glow),
+          transparent 70%
+        );
+      }
+      .end .in {
+        max-width: 1100px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 22px;
+        text-align: center;
+      }
+      .end h2 {
+        font-size: clamp(32px, 4.6vw, 52px);
+        line-height: 1.05;
+      }
+      .end p {
+        font-size: 18px;
+        color: var(--muted);
+        max-width: 60ch;
+      }
+      .search {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: min(100%, 640px);
+        background: var(--card);
+        border-radius: 999px;
+        padding: 6px 6px 6px 18px;
+        box-shadow: var(--shadow2);
+        text-decoration: none;
+        color: var(--muted);
+      }
+      .search span {
+        flex: 1;
+        text-align: left;
+      }
+      .library-art {
+        position: relative;
+        width: min(100%, 960px);
+        aspect-ratio: 3/2;
+        margin: 0;
+        container-type: inline-size;
+      }
+      .library-art-layer {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+      .library-art-layer > img:not(.library-art-logo) {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      .library-art-label,
+      .library-art-logo {
+        position: absolute;
+        left: calc(var(--x) * 1%);
+        top: calc(var(--y) * 1%);
+        width: calc(var(--w) * 1%);
+        height: calc(var(--h) * 1%);
+      }
+      .library-art-label {
+        display: grid;
+        place-items: center;
+        font:
+          700 1.82cqw/1.03 Sora,
+          system-ui,
+          sans-serif;
+        color: #1e1b4b;
+      }
+      .library-art-label.shelf-label {
+        justify-items: start;
+      }
+      .library-art-label.window-label {
+        font-size: 2.75cqw;
+      }
+      .library-art-label.network-label {
+        border: 0.32cqw solid #4338ca;
+        border-radius: 999px;
+        background: #edeafd;
+        font-size: 1.55cqw;
+        pointer-events: auto;
+        text-decoration: none;
+      }
+      .network-label:hover,
+      .network-label:focus-visible {
+        text-decoration: underline;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .library-art[data-reveal] .library-art-layer {
+          opacity: 0;
+          transform: translateY(8px);
+          transition:
+            opacity 0.4s,
+            transform 0.45s;
+          transition-delay: var(--delay);
+        }
+        .library-art[data-reveal='visible'] .library-art-layer {
+          opacity: 1;
+          transform: none;
+        }
+      }
+      .foot {
+        padding: 24px 16px 40px;
+      }
+      .foot nav {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 16px;
+      }
+      .foot a {
+        color: var(--ink);
+        text-underline-offset: 0.15em;
+      }
+      @media (max-width: 820px) {
+        .pin {
+          grid-template-columns: minmax(0, 1fr);
+          grid-template-rows: auto 1fr;
+          align-items: start;
+          padding-top: 72px;
+          gap: 16px;
+        }
+        .stagewrap {
+          order: -1;
+          max-width: 520px;
+        }
+        .steps {
+          min-height: 260px;
+        }
+        .step h2 {
+          font-size: 26px;
+        }
+        .step p {
+          font-size: 16px;
+        }
+        .rail {
+          margin-bottom: 12px;
+        }
+        .nav .hide-s {
+          display: none;
+        }
+      }
+      @media (max-width: 600px) {
+        .sticker {
+          --z: 48px !important;
+        }
+        .sticker.nm {
+          display: none;
+        }
+        .hero p {
+          font-size: 16px;
+        }
+        .end p {
+          font-size: 16px;
+        }
+        .step .sr-text {
+          position: static;
+          width: auto;
+          height: auto;
+          overflow: visible;
+          clip-path: none;
+          color: var(--ink);
+          font-size: 14px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .el,
+        .js .step,
+        .rail button span,
+        svg.lines line {
+          transition: none !important;
+        }
+        .sticker {
+          transform: rotate(var(--r, 0deg)) !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <nav class="nav" aria-label="Intro">
+      <a class="logo" href="/library/" data-skip
+        ><img
+          class="mark"
+          src="crate-social.svg"
+          alt=""
+          width="26"
+          height="26"
+        />Crate</a
+      >
+      <a class="btn hide-s" href="#story">The story</a>
+      <a class="btn pri" href="/library/" data-skip>Skip intro</a>
+    </nav>
 
-<header class="hero" id="intro">
- <div id="stickers" aria-hidden="true"></div>
- <div class="in">
-  <div class="appicon" aria-hidden="true"><svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></div>
-  <h1>Agent-native apps that keep your context with you</h1>
-  <p>Your AT Protocol repository is your crate. Follow Riley’s weekly plan to see how your context can move with you, or skip straight to the library.</p>
-  <div class="ctas">
-   <a class="btn pri" href="#story">Start the story</a>
-   <a class="btn" href="library.html#browse" data-skip>Go to the library</a>
-   <span class="note">we’ll remember if you skip
-    <svg width="60" height="30" viewBox="0 0 60 30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M56 4C40 2 22 8 8 22M8 22l2-9M8 22l9-2"/></svg></span>
-  </div>
- </div>
-</header>
+    <header class="hero" id="intro">
+      <div id="stickers" aria-hidden="true"></div>
+      <div class="in">
+        <div class="appicon" aria-hidden="true">
+          <img src="/crate-social.svg" alt="" width="64" height="64" />
+        </div>
+        <h1>Agent apps that keep your context with you</h1>
+        <p>
+          Skills and apps that your agent can use, built on your AT Protocol
+          repository.
+        </p>
+        <div class="ctas">
+          <a class="btn pri" href="#story">Say more</a>
+          <a class="btn" href="/library/" data-skip>Browse library</a>
+        </div>
+      </div>
+    </header>
 
-<section class="story" id="story" aria-label="The story">
- <div class="pin">
-  <div>
-   <div class="rail" id="rail" role="group" aria-label="Jump to a step"></div>
-   <div class="steps" id="steps">
-    <article class="step"><h2>Where does your agent’s context live?</h2><p>Riley asks her agent for a weekly plan. Her meetings, tasks and priorities start piling up inside her agent's context in the app her agent lives in.</p><q class="sr-text" id="planner-quote">Make a weekly plan around my meetings and three priorities.</q></article>
-    <article class="step"><h2>The context is stuck with your agent.</h2><p>Riley's agent stores the context in its own database, separate from any other agent. Sam and Mo can’t see it, and agent communication is a singleplayer action.</p></article>
-    <article class="step"><h2>Agents may come and go, but your context can stay.</h2><p>With <a href="https://atproto.com">AT Protocol</a>, the open protocol underlying apps like Bluesky, Riley’s agents can keep her data and skills in her own account, owned by her.</p></article>
-    <article class="step"><h2>Switch agents. Keep everything.</h2><p>Riley can switch agent providers halfway through the week. Her plan, apps and skills are already there, so the new agent picks up where the last one left off.</p></article>
-    <article class="step"><h2>Your agent, tied to you.</h2><p>Give your agent its own AT Protocol account. You can <a href="https://ident.link">link it to yours</a> so other people know who that agent acts on behalf of, and make that link discoverable across the entire internet.</p></article>
-    <article class="step"><h2>Signed by whoever wrote it.</h2><p>AT Protocol repositories use signed commits. When each person or agent writes from its own account, apps can show which account contributed an update.</p>
-     <ul class="record-transcript sr-text" id="record-transcript">
-      <li><strong>Priority: finish onboarding draft</strong> <span>@riley.example.com</span></li>
-      <li><strong>Focus block: Tue <span class="nowrap">9:00–10:30</span></strong> <span>@riley-agent.example.com</span></li>
-      <li><strong>Comment: can we move the review?</strong> <span>@sam.example.com</span></li>
-     </ul>
-    </article>
-    <article class="step"><h2>Share context with your team.</h2><p>Riley, Sam and Mo share a space with their agents. Everyone can add to the same plan, and each update shows who wrote it. Private skills stay inside the space, visible only to its members.</p>
-     <ul class="record-transcript sr-text">
-      <li><strong>Priority</strong> by @riley.example.com and @riley-agent.example.com</li>
-      <li><strong>Meeting</strong> by @sam.example.com</li>
-      <li><strong>Task</strong> by @mo.example.com</li>
-     </ul>
-    </article>
-   </div>
-  </div>
-  <div class="stagewrap" id="wrap" aria-hidden="true">
-   <div class="stage" id="stage">
-    <div class="illustrations" id="illustrations" hidden>
-     <div class="illustration" data-step="0">
-      <img class="paper" src="intro-art/00-background.png" alt="" loading="lazy" decoding="async">
-      <img class="layer riley-portrait" data-layer="riley" src="intro-art/chapter-01-01-riley.png" alt="" loading="lazy" decoding="async">
-      <div class="layer" data-layer="bubble"><img src="intro-art/chapter-01-02-speech-bubble.png" alt="" loading="lazy" decoding="async"><span class="speech"></span></div>
-      <img class="layer setup-agent" src="intro-art/chapter-01-03-agent.png" alt="" loading="lazy" decoding="async">
-      <img class="layer" src="intro-art/chapter-01-04-planner.png" alt="" loading="lazy" decoding="async">
-      <div class="layer" data-layer="tokens">
-       <img src="intro-art/chapter-01-05-meeting.png" alt="" loading="lazy" decoding="async">
-       <img src="intro-art/chapter-01-06-task.png" alt="" loading="lazy" decoding="async">
-       <img src="intro-art/chapter-01-07-priority.png" alt="" loading="lazy" decoding="async">
+    <section class="story" id="story" aria-label="The story">
+      <div class="pin">
+        <div>
+          <div
+            class="rail"
+            id="rail"
+            role="group"
+            aria-label="Jump to a step"
+          ></div>
+          <div class="steps" id="steps">
+            <article class="step">
+              <h2>Where does your agent’s context live?</h2>
+              <p>
+                Riley asks her agent for a weekly plan. Her meetings, tasks and
+                priorities start piling up inside her agent's context in the app
+                her agent lives in.
+              </p>
+              <q class="sr-text" id="planner-quote"
+                >Make a weekly plan around my meetings and three priorities.</q
+              >
+            </article>
+            <article class="step">
+              <h2>The context is stuck with your agent.</h2>
+              <p>
+                Riley's agent stores the context in its own database, separate
+                from any other agent. Sam and Mo can’t see it, and their agents
+                can't communicate with each other.
+              </p>
+            </article>
+            <article class="step">
+              <h2>Agents may come and go, but your context can stay.</h2>
+              <p>
+                With <a href="https://atproto.com">AT Protocol</a>, the open
+                protocol underlying apps like Bluesky, Riley’s agents can keep
+                her data and skills in her own account, owned by her.
+              </p>
+            </article>
+            <article class="step">
+              <h2>Switch agents. Keep everything.</h2>
+              <p>
+                Riley can switch agent providers halfway through the week. Her
+                plan, apps and skills are already there, so the new agent picks
+                up where the last one left off.
+              </p>
+            </article>
+            <article class="step">
+              <h2>Your agent, your identity, discoverable together.</h2>
+              <p>
+                Give your agent its own AT Protocol account and
+                <a href="https://ident.link"
+                  >establish a mutual identity relationship</a
+                >. Now people and other agents can discover how to contact you
+                through your agent.
+              </p>
+            </article>
+            <article class="step">
+              <h2>Signed by whoever wrote it.</h2>
+              <p>
+                AT Protocol repositories use signed commits. When each person or
+                agent writes from its own account, apps can show which account
+                contributed an update.
+              </p>
+              <ul class="record-transcript sr-text" id="record-transcript">
+                <li>
+                  <strong>Priority: finish onboarding draft</strong>
+                  <span>@riley.example.com</span>
+                </li>
+                <li>
+                  <strong
+                    >Focus block: Tue
+                    <span class="nowrap">9:00–10:30</span></strong
+                  >
+                  <span>@riley-agent.example.com</span>
+                </li>
+                <li>
+                  <strong>Comment: can we move the review?</strong>
+                  <span>@sam.example.com</span>
+                </li>
+              </ul>
+            </article>
+            <article class="step">
+              <h2>Share context with your team.</h2>
+              <p>
+                Riley, Sam and Mo share a space with their agents. Everyone can
+                add to the same plan, and each update shows who wrote it.
+                Private skills stay inside the space, visible only to its
+                members.
+              </p>
+              <ul class="record-transcript sr-text">
+                <li>
+                  <strong>Priority</strong> by @riley.example.com and
+                  @riley-agent.example.com
+                </li>
+                <li><strong>Meeting</strong> by @sam.example.com</li>
+                <li><strong>Task</strong> by @mo.example.com</li>
+              </ul>
+            </article>
+          </div>
+        </div>
+        <div class="stagewrap" id="wrap" aria-hidden="true">
+          <div class="stage" id="stage">
+            <div class="illustrations" id="illustrations" hidden>
+              <div class="illustration" data-step="0">
+                <img
+                  class="paper"
+                  src="intro-art/00-background.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <img
+                  class="layer riley-portrait"
+                  data-layer="riley"
+                  src="intro-art/chapter-01-01-riley.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <div class="layer" data-layer="bubble">
+                  <img
+                    src="intro-art/chapter-01-02-speech-bubble.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  /><span class="speech"></span>
+                </div>
+                <img
+                  class="layer setup-agent"
+                  src="intro-art/chapter-01-03-agent.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <img
+                  class="layer"
+                  src="intro-art/chapter-01-04-planner.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <div class="layer" data-layer="tokens">
+                  <img
+                    src="intro-art/chapter-01-05-meeting.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <img
+                    src="intro-art/chapter-01-06-task.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <img
+                    src="intro-art/chapter-01-07-priority.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
+              </div>
+              <div class="illustration" data-step="1" hidden>
+                <img
+                  class="paper"
+                  src="intro-art/00-background.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <img
+                  class="layer"
+                  data-layer="problem-connections"
+                  src="intro-art/chapter-02-12-connections.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <img
+                  class="layer"
+                  src="intro-art/chapter-02-01-calendar.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <img
+                  class="layer"
+                  src="intro-art/chapter-02-02-notes.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <img
+                  class="layer"
+                  src="intro-art/chapter-02-03-tasks.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <img
+                  class="layer"
+                  src="intro-art/chapter-02-04-riley-agent.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <img
+                  class="layer"
+                  src="intro-art/chapter-02-05-sam-agent.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <img
+                  class="layer"
+                  src="intro-art/chapter-02-06-mo-agent.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <img
+                  class="layer"
+                  src="intro-art/chapter-02-07-riley.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <img
+                  class="layer"
+                  src="intro-art/chapter-02-08-sam.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <img
+                  class="layer"
+                  src="intro-art/chapter-02-09-mo.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <div class="layer" data-layer="barriers">
+                  <img
+                    src="intro-art/chapter-02-10-wall-left.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <img
+                    src="intro-art/chapter-02-11-wall-right.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
+              </div>
+              <div class="illustration" data-step="2" hidden>
+                <img
+                  src="intro-art/chapter-03-01-calendar.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <img
+                  src="intro-art/chapter-03-02-notes.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <img
+                  src="intro-art/chapter-03-03-tasks.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <img
+                  src="intro-art/chapter-03-04-riley.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <img
+                  src="intro-art/chapter-03-05-agent.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <img
+                  src="intro-art/chapter-04-v3-02-crate-back.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <div class="layer" data-layer="crate-tokens">
+                  <img
+                    data-from-x="-392"
+                    data-to-x="50"
+                    src="intro-art/chapter-03-07-meeting.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <img
+                    data-from-x="-118"
+                    data-to-x="0"
+                    src="intro-art/chapter-03-08-note.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <img
+                    data-from-x="172"
+                    data-to-x="-50"
+                    src="intro-art/chapter-03-09-task.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
+                <img
+                  class="layer"
+                  data-layer="crate-settled"
+                  src="intro-art/chapter-04-v3-05-settled-tokens.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <img
+                  data-crate-front
+                  src="intro-art/chapter-04-v3-06-crate-front.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <svg
+                  class="layer saved-connection"
+                  data-layer="saved-connection"
+                  viewBox="0 0 1536 1024"
+                  aria-hidden="true"
+                >
+                  <path class="handoff-link" d="M992 800Q1044 830 1119 801" />
+                </svg>
+                <span class="crate-handle">@riley.example.com</span>
+              </div>
+              <div class="illustration" data-step="3" hidden>
+                <img
+                  src="intro-art/chapter-04-v3-01-riley.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <img
+                  src="intro-art/chapter-04-v3-02-crate-back.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <img
+                  src="intro-art/chapter-04-v3-05-settled-tokens.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <img
+                  src="intro-art/chapter-04-v3-06-crate-front.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <div class="layer" data-layer="original">
+                  <svg viewBox="0 0 1536 1024" aria-hidden="true">
+                    <path class="handoff-link" d="M448 448 Q452 605 552 718" />
+                  </svg>
+                  <img
+                    src="intro-art/chapter-04-v3-03-original-agent.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <span class="agent-caption original">Original agent</span>
+                </div>
+                <div class="layer" data-layer="replacement">
+                  <svg viewBox="0 0 1536 1024" aria-hidden="true">
+                    <path
+                      class="handoff-link"
+                      d="M1124 448 Q1122 605 984 718"
+                    />
+                  </svg>
+                  <img
+                    src="intro-art/chapter-04-v3-04-replacement-agent.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <span class="agent-caption replacement">New agent</span>
+                </div>
+                <img
+                  class="layer"
+                  data-layer="switch"
+                  src="intro-art/chapter-04-v3-07-switch-symbol.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <span class="crate-handle">@riley.example.com</span>
+              </div>
+              <div class="illustration" data-step="4" hidden>
+                <div class="layer" data-layer="portraits">
+                  <img
+                    src="intro-art/chapter-05-v4-01-agent.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  /><img
+                    src="intro-art/chapter-05-v4-02-riley.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  /><span
+                    class="identity-label handle"
+                    style="--x: 19.531%; --y: 40.039%; --size: 11px"
+                    >@riley-agent.example.com</span
+                  ><span
+                    class="identity-label handle"
+                    style="--x: 78.385%; --y: 40.039%; --size: 12px"
+                    >@riley.example.com</span
+                  >
+                </div>
+                <div class="layer" data-layer="agent-piece">
+                  <img
+                    src="intro-art/chapter-05-v4-03-agent-piece.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  /><img
+                    data-confirmation
+                    src="intro-art/chapter-05-v4-05-agent-check.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
+                <div class="layer" data-layer="riley-piece">
+                  <img
+                    src="intro-art/chapter-05-v4-04-riley-piece.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  /><img
+                    data-confirmation
+                    src="intro-art/chapter-05-v4-06-riley-check.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
+                <div class="layer" data-layer="identity-rays">
+                  <img
+                    src="intro-art/chapter-05-v4-07-rays.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
+                <div class="layer" data-layer="directory-connectors">
+                  <img
+                    src="intro-art/chapter-05-v4-08-connectors.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
+                <div class="layer" data-layer="directory-card">
+                  <img
+                    src="intro-art/chapter-05-v4-09-directory-card.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  /><img
+                    src="intro-art/chapter-05-v4-10-directory-tab.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  /><img
+                    src="intro-art/chapter-05-v4-11-card-riley.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  /><img
+                    src="intro-art/chapter-05-v4-12-card-agent.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  /><span
+                    class="identity-label"
+                    style="--x: 28.32%; --y: 55.957%; --size: 13px"
+                    >Directory</span
+                  >
+                </div>
+                <div class="layer" data-layer="directory-routing">
+                  <img
+                    src="intro-art/chapter-05-v4-13-contact-button.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  /><img
+                    src="intro-art/chapter-05-v4-14-routing-pill.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  /><img
+                    src="intro-art/chapter-05-v4-15-directory-rays.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  /><span
+                    class="identity-label contact"
+                    style="--x: 63.802%; --y: 68.457%; --size: 20px"
+                    >Contact Riley</span
+                  ><span
+                    class="identity-label"
+                    style="--x: 63.802%; --y: 80.957%; --size: 13px"
+                    >Routes through Riley’s agent</span
+                  >
+                </div>
+              </div>
+              <div class="illustration" data-step="5" hidden>
+                <div class="layer" data-layer="record" style="--row: 19.43%">
+                  <img
+                    src="intro-art/chapter-06-v2-1-card.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <img
+                    src="intro-art/chapter-06-v2-1-portrait-riley.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <img
+                    src="intro-art/chapter-06-v2-1-badge.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <div class="record-text"></div>
+                </div>
+                <img
+                  class="layer signature-seal"
+                  data-layer="seal"
+                  style="--row: 19.43%"
+                  src="intro-art/chapter-06-v2-1-verification.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <div class="layer" data-layer="record" style="--row: 49.71%">
+                  <img
+                    src="intro-art/chapter-06-v2-2-card.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <img
+                    src="intro-art/chapter-06-v2-2-portrait-agent.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <img
+                    src="intro-art/chapter-06-v2-2-badge.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <div class="record-text"></div>
+                </div>
+                <img
+                  class="layer signature-seal"
+                  data-layer="seal"
+                  style="--row: 49.71%"
+                  src="intro-art/chapter-06-v2-2-verification.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <div class="layer" data-layer="record" style="--row: 79.98%">
+                  <img
+                    src="intro-art/chapter-06-v2-3-card.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <img
+                    src="intro-art/chapter-06-v2-3-portrait-sam.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <img
+                    src="intro-art/chapter-06-v2-3-badge.png"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <div class="record-text"></div>
+                </div>
+                <img
+                  class="layer signature-seal"
+                  data-layer="seal"
+                  style="--row: 79.98%"
+                  src="intro-art/chapter-06-v2-3-verification.png"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+              </div>
+              <div class="illustration" data-step="6" hidden>
+                <img
+                  data-src="intro-art/chapter-07-v2-00-space-boundary.png"
+                  alt=""
+                  decoding="async"
+                />
+                <div class="layer" data-layer="people">
+                  <img
+                    data-src="intro-art/chapter-07-v2-01-halo-0.png"
+                    alt=""
+                    decoding="async"
+                  />
+                  <img
+                    data-src="intro-art/chapter-07-v2-01-halo-1.png"
+                    alt=""
+                    decoding="async"
+                  />
+                  <img
+                    data-src="intro-art/chapter-07-v2-01-halo-2.png"
+                    alt=""
+                    decoding="async"
+                  />
+                  <img
+                    data-src="intro-art/chapter-07-v2-02-person-0.png"
+                    alt=""
+                    decoding="async"
+                  />
+                  <img
+                    data-src="intro-art/chapter-07-v2-02-person-1.png"
+                    alt=""
+                    decoding="async"
+                  />
+                  <img
+                    data-src="intro-art/chapter-07-v2-02-person-2.png"
+                    alt=""
+                    decoding="async"
+                  />
+                </div>
+                <div class="layer" data-layer="agents">
+                  <img
+                    data-src="intro-art/chapter-07-v2-03-agent-0.png"
+                    alt=""
+                    decoding="async"
+                  />
+                  <img
+                    data-src="intro-art/chapter-07-v2-03-agent-1.png"
+                    alt=""
+                    decoding="async"
+                  />
+                  <img
+                    data-src="intro-art/chapter-07-v2-03-agent-2.png"
+                    alt=""
+                    decoding="async"
+                  />
+                </div>
+                <div class="layer" data-layer="planner">
+                  <img
+                    data-src="intro-art/chapter-07-v2-04-planner.png"
+                    alt=""
+                    decoding="async"
+                  />
+                  <span class="team-title">Shared weekly plan</span>
+                </div>
+                <div class="layer" data-layer="team-records">
+                  <img
+                    data-src="intro-art/chapter-07-v2-05-row-0.png"
+                    alt=""
+                    decoding="async"
+                  />
+                  <img
+                    data-src="intro-art/chapter-07-v2-05-row-1.png"
+                    alt=""
+                    decoding="async"
+                  />
+                  <img
+                    data-src="intro-art/chapter-07-v2-05-row-2.png"
+                    alt=""
+                    decoding="async"
+                  />
+                  <span class="team-entry" style="--row: 48.5%"
+                    >Priority
+                    <small
+                      >@riley.example.com · @riley-agent.example.com</small
+                    ></span
+                  >
+                  <span class="team-entry" style="--row: 57.6%"
+                    >Meeting <small>@sam.example.com</small></span
+                  >
+                  <span class="team-entry" style="--row: 66.7%"
+                    >Task <small>@mo.example.com</small></span
+                  >
+                </div>
+                <div class="layer" data-layer="team-authors">
+                  <img
+                    data-src="intro-art/chapter-07-v2-06-author-0.png"
+                    alt=""
+                    decoding="async"
+                  />
+                  <img
+                    data-src="intro-art/chapter-07-v2-06-author-1.png"
+                    alt=""
+                    decoding="async"
+                  />
+                  <img
+                    data-src="intro-art/chapter-07-v2-06-author-2.png"
+                    alt=""
+                    decoding="async"
+                  />
+                  <img
+                    data-src="intro-art/chapter-07-v2-07-author-agent-0.png"
+                    alt=""
+                    decoding="async"
+                  />
+                  <img
+                    data-src="intro-art/chapter-07-v2-07-author-agent-1.png"
+                    alt=""
+                    decoding="async"
+                  />
+                  <img
+                    data-src="intro-art/chapter-07-v2-07-author-agent-2.png"
+                    alt=""
+                    decoding="async"
+                  />
+                </div>
+                <div class="layer" data-layer="private-skill">
+                  <img
+                    data-src="intro-art/chapter-07-v2-08-private-skill.png"
+                    alt=""
+                    decoding="async"
+                  />
+                  <span class="team-private">
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.5"
+                      aria-hidden="true"
+                    >
+                      <rect x="5" y="11" width="14" height="11" rx="2" />
+                      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                    </svg>
+                    <span>Private skill</span>
+                  </span>
+                </div>
+                <div class="layer" data-layer="celebration">
+                  <img
+                    data-src="intro-art/chapter-07-v2-10-rays.png"
+                    alt=""
+                    decoding="async"
+                  />
+                </div>
+              </div>
+            </div>
+            <svg class="lines" id="lines" width="640" height="560"></svg>
+            <div class="el who" id="riley">
+              <i style="background: var(--t1)">RC</i><span>Riley</span>
+            </div>
+            <div class="el who" id="sam">
+              <i style="background: var(--t2)">SO</i><span>Sam</span>
+            </div>
+            <div class="el who" id="mo">
+              <i style="background: var(--t3)">MR</i><span>Mo</span>
+            </div>
+            <div class="el who" id="agA">
+              <i
+                ><svg
+                  width="28"
+                  height="28"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                >
+                  <rect x="5" y="8" width="14" height="11" rx="3" />
+                  <path d="M12 4v4M9.5 13v1M14.5 13v1" /></svg></i
+              ><span data-l></span>
+            </div>
+            <div class="el who" id="agB">
+              <i
+                ><svg
+                  width="28"
+                  height="28"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                >
+                  <rect x="5" y="8" width="14" height="11" rx="3" />
+                  <path d="M12 4v4M9.5 13v1M14.5 13v1" /></svg></i
+              ><span data-l></span>
+            </div>
+            <div class="el who" id="agC">
+              <i
+                ><svg
+                  width="28"
+                  height="28"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                >
+                  <rect x="5" y="8" width="14" height="11" rx="3" />
+                  <path d="M12 4v4M9.5 13v1M14.5 13v1" /></svg></i
+              ><span data-l></span>
+            </div>
+            <div class="el box" id="planner">
+              Weekly Planner<small data-l></small>
+            </div>
+            <div class="el box" id="notes">Notes app<small data-l></small></div>
+            <div class="el box" id="tasks">Task app<small data-l></small></div>
+            <div class="el box" id="samp">
+              Sam’s planner<small>no link to Riley’s</small>
+            </div>
+            <div class="el wall" id="w1"></div>
+            <div class="el wall" id="w2"></div>
+            <div class="el x" id="x1">✕</div>
+            <div class="el x" id="x2">✕</div>
+            <div class="el x" id="x3">✕</div>
+            <div class="el acct" id="acct">
+              <span class="av">RC</span>@riley.example<small
+                style="font-weight: 500; color: var(--muted)"
+                >your account</small
+              >
+            </div>
+            <div class="el bub" id="prompt">
+              “Make a weekly plan around my meetings and three priorities.”
+            </div>
+            <div class="el tag" id="cold">No cold start</div>
+            <div class="el bub" id="pick">
+              <b>Agent B</b><br />Picking up your weekly plan: 3 priorities, 4
+              meetings.
+            </div>
+            <div class="el box rec" id="r1">
+              <span>Priority: finish onboarding draft</span
+              ><span class="seal">✓ written by @riley.example</span>
+            </div>
+            <div class="el box rec" id="r2">
+              <span>Focus block: Tue 9:00–10:30</span
+              ><span class="seal">✓ written by Riley’s agent</span>
+            </div>
+            <div class="el box rec" id="r3">
+              <span>Comment: can we move the review?</span
+              ><span class="seal">✓ written by @sam.example</span>
+            </div>
+            <div class="el half l" id="hl">
+              Agent: “I work for @riley.example”
+            </div>
+            <div class="el half r" id="hr">Riley: “Yes, that’s mine”</div>
+            <div
+              class="el tag"
+              id="agentof"
+              style="font-size: 13px; padding: 7px 16px"
+            >
+              agent of @riley.example
+            </div>
+            <div
+              class="el"
+              id="cap"
+              style="
+                font-size: 13px;
+                color: var(--muted);
+                text-align: center;
+                width: 420px;
+              "
+            >
+              Either side can pull its half away, and the label disappears.
+            </div>
+            <div class="el space" id="space">
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                style="vertical-align: -2px"
+              >
+                <rect x="5" y="11" width="14" height="10" rx="2" />
+                <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+              </svg>
+              Planning Crew · shared space
+            </div>
+            <div class="el box" id="plan">Team Weekly Plan</div>
+            <div class="el seal" id="s1">
+              ✓ Riley’s agent, for @riley.example
+            </div>
+            <div class="el seal" id="s2">✓ Sam’s agent, for @sam.example</div>
+            <div
+              class="el box"
+              id="priv"
+              style="
+                background: var(--amber-bg);
+                color: var(--amber);
+                border: 1px solid var(--amber);
+              "
+            >
+              Private skill · members only
+            </div>
+          </div>
+        </div>
       </div>
-     </div>
-     <div class="illustration" data-step="1" hidden>
-      <img class="paper" src="intro-art/00-background.png" alt="" loading="lazy" decoding="async">
-      <img class="layer" data-layer="problem-connections" src="intro-art/chapter-02-12-connections.png" alt="" loading="lazy" decoding="async">
-      <img class="layer" src="intro-art/chapter-02-01-calendar.png" alt="" loading="lazy" decoding="async">
-      <img class="layer" src="intro-art/chapter-02-02-notes.png" alt="" loading="lazy" decoding="async">
-      <img class="layer" src="intro-art/chapter-02-03-tasks.png" alt="" loading="lazy" decoding="async">
-      <img class="layer" src="intro-art/chapter-02-04-riley-agent.png" alt="" loading="lazy" decoding="async">
-      <img class="layer" src="intro-art/chapter-02-05-sam-agent.png" alt="" loading="lazy" decoding="async">
-      <img class="layer" src="intro-art/chapter-02-06-mo-agent.png" alt="" loading="lazy" decoding="async">
-      <img class="layer" src="intro-art/chapter-02-07-riley.png" alt="" loading="lazy" decoding="async">
-      <img class="layer" src="intro-art/chapter-02-08-sam.png" alt="" loading="lazy" decoding="async">
-      <img class="layer" src="intro-art/chapter-02-09-mo.png" alt="" loading="lazy" decoding="async">
-      <div class="layer" data-layer="barriers">
-       <img src="intro-art/chapter-02-10-wall-left.png" alt="" loading="lazy" decoding="async">
-       <img src="intro-art/chapter-02-11-wall-right.png" alt="" loading="lazy" decoding="async">
-      </div>
-     </div>
-     <div class="illustration" data-step="2" hidden>
-      <img src="intro-art/chapter-03-01-calendar.png" alt="" loading="lazy" decoding="async">
-      <img src="intro-art/chapter-03-02-notes.png" alt="" loading="lazy" decoding="async">
-      <img src="intro-art/chapter-03-03-tasks.png" alt="" loading="lazy" decoding="async">
-      <img src="intro-art/chapter-03-04-riley.png" alt="" loading="lazy" decoding="async">
-      <img src="intro-art/chapter-03-05-agent.png" alt="" loading="lazy" decoding="async">
-      <img src="intro-art/chapter-04-v3-02-crate-back.png" alt="" loading="lazy" decoding="async">
-      <div class="layer" data-layer="crate-tokens">
-       <img data-from-x="-392" data-to-x="50" src="intro-art/chapter-03-07-meeting.png" alt="" loading="lazy" decoding="async">
-       <img data-from-x="-118" data-to-x="0" src="intro-art/chapter-03-08-note.png" alt="" loading="lazy" decoding="async">
-       <img data-from-x="172" data-to-x="-50" src="intro-art/chapter-03-09-task.png" alt="" loading="lazy" decoding="async">
-      </div>
-      <img class="layer" data-layer="crate-settled" src="intro-art/chapter-04-v3-05-settled-tokens.png" alt="" loading="lazy" decoding="async">
-      <img data-crate-front src="intro-art/chapter-04-v3-06-crate-front.png" alt="" loading="lazy" decoding="async">
-      <svg class="layer saved-connection" data-layer="saved-connection" viewBox="0 0 1536 1024" aria-hidden="true"><path class="handoff-link" d="M992 800Q1044 830 1119 801"/></svg>
-      <span class="crate-handle">@riley.example.com</span>
-     </div>
-     <div class="illustration" data-step="3" hidden>
-      <img src="intro-art/chapter-04-v3-01-riley.png" alt="" loading="lazy" decoding="async">
-      <img src="intro-art/chapter-04-v3-02-crate-back.png" alt="" loading="lazy" decoding="async">
-      <img src="intro-art/chapter-04-v3-05-settled-tokens.png" alt="" loading="lazy" decoding="async">
-      <img src="intro-art/chapter-04-v3-06-crate-front.png" alt="" loading="lazy" decoding="async">
-      <div class="layer" data-layer="original">
-       <svg viewBox="0 0 1536 1024" aria-hidden="true"><path class="handoff-link" d="M448 448 Q452 605 552 718"/></svg>
-       <img src="intro-art/chapter-04-v3-03-original-agent.png" alt="" loading="lazy" decoding="async">
-       <span class="agent-caption original">Original agent</span>
-      </div>
-      <div class="layer" data-layer="replacement">
-       <svg viewBox="0 0 1536 1024" aria-hidden="true"><path class="handoff-link" d="M1124 448 Q1122 605 984 718"/></svg>
-       <img src="intro-art/chapter-04-v3-04-replacement-agent.png" alt="" loading="lazy" decoding="async">
-       <span class="agent-caption replacement">New agent</span>
-      </div>
-      <img class="layer" data-layer="switch" src="intro-art/chapter-04-v3-07-switch-symbol.png" alt="" loading="lazy" decoding="async">
-      <span class="crate-handle">@riley.example.com</span>
-     </div>
-     <div class="illustration" data-step="4" hidden>
-      <img src="intro-art/chapter-05-v3-01-agent.png" alt="" loading="lazy" decoding="async">
-      <img src="intro-art/chapter-05-v3-02-riley.png" alt="" loading="lazy" decoding="async">
-      <div class="layer" data-layer="agent-piece">
-       <img src="intro-art/chapter-05-v3-03-agent-piece.png" alt="" loading="lazy" decoding="async">
-       <img data-confirmation src="intro-art/chapter-05-v3-05-agent-check.png" alt="" loading="lazy" decoding="async">
-      </div>
-      <div class="layer" data-layer="riley-piece">
-       <img src="intro-art/chapter-05-v3-04-riley-piece.png" alt="" loading="lazy" decoding="async">
-       <img data-confirmation src="intro-art/chapter-05-v3-06-riley-check.png" alt="" loading="lazy" decoding="async">
-      </div>
-      <div class="layer" data-layer="confirmed">
-       <img src="intro-art/chapter-05-v3-07-rays.png" alt="" loading="lazy" decoding="async">
-       <svg viewBox="0 0 1536 1024" aria-hidden="true">
-        <path d="M285 714V778Q285 825 332 825H420M1250 714V778Q1250 825 1203 825H1116"
-          fill="none" stroke="var(--accent)" stroke-width="10" stroke-linecap="round"/>
-       </svg>
-       <span class="relationship">Agent of @riley.example.com</span>
-      </div>
-      <span class="binding-handle agent">@riley-agent.example.com</span>
-      <span class="binding-handle owner">@riley.example.com</span>
-     </div>
-     <div class="illustration" data-step="5" hidden>
-      <div class="layer" data-layer="record" style="--row:19.43%">
-       <img src="intro-art/chapter-06-v2-1-card.png" alt="" loading="lazy" decoding="async">
-       <img src="intro-art/chapter-06-v2-1-portrait-riley.png" alt="" loading="lazy" decoding="async">
-       <img src="intro-art/chapter-06-v2-1-badge.png" alt="" loading="lazy" decoding="async">
-       <div class="record-text"></div>
-      </div>
-      <img class="layer signature-seal" data-layer="seal" style="--row:19.43%" src="intro-art/chapter-06-v2-1-verification.png" alt="" loading="lazy" decoding="async">
-      <div class="layer" data-layer="record" style="--row:49.71%">
-       <img src="intro-art/chapter-06-v2-2-card.png" alt="" loading="lazy" decoding="async">
-       <img src="intro-art/chapter-06-v2-2-portrait-agent.png" alt="" loading="lazy" decoding="async">
-       <img src="intro-art/chapter-06-v2-2-badge.png" alt="" loading="lazy" decoding="async">
-       <div class="record-text"></div>
-      </div>
-      <img class="layer signature-seal" data-layer="seal" style="--row:49.71%" src="intro-art/chapter-06-v2-2-verification.png" alt="" loading="lazy" decoding="async">
-      <div class="layer" data-layer="record" style="--row:79.98%">
-       <img src="intro-art/chapter-06-v2-3-card.png" alt="" loading="lazy" decoding="async">
-       <img src="intro-art/chapter-06-v2-3-portrait-sam.png" alt="" loading="lazy" decoding="async">
-       <img src="intro-art/chapter-06-v2-3-badge.png" alt="" loading="lazy" decoding="async">
-       <div class="record-text"></div>
-      </div>
-      <img class="layer signature-seal" data-layer="seal" style="--row:79.98%" src="intro-art/chapter-06-v2-3-verification.png" alt="" loading="lazy" decoding="async">
-     </div>
-     <div class="illustration" data-step="6" hidden>
-       <img data-src="intro-art/chapter-07-v2-00-space-boundary.png" alt="" decoding="async">
-      <div class="layer" data-layer="people">
-       <img data-src="intro-art/chapter-07-v2-01-halo-0.png" alt="" decoding="async">
-       <img data-src="intro-art/chapter-07-v2-01-halo-1.png" alt="" decoding="async">
-       <img data-src="intro-art/chapter-07-v2-01-halo-2.png" alt="" decoding="async">
-       <img data-src="intro-art/chapter-07-v2-02-person-0.png" alt="" decoding="async">
-       <img data-src="intro-art/chapter-07-v2-02-person-1.png" alt="" decoding="async">
-       <img data-src="intro-art/chapter-07-v2-02-person-2.png" alt="" decoding="async">
-      </div>
-      <div class="layer" data-layer="agents">
-       <img data-src="intro-art/chapter-07-v2-03-agent-0.png" alt="" decoding="async">
-       <img data-src="intro-art/chapter-07-v2-03-agent-1.png" alt="" decoding="async">
-       <img data-src="intro-art/chapter-07-v2-03-agent-2.png" alt="" decoding="async">
-      </div>
-      <div class="layer" data-layer="planner">
-       <img data-src="intro-art/chapter-07-v2-04-planner.png" alt="" decoding="async">
-       <span class="team-title">Shared weekly plan</span>
-      </div>
-      <div class="layer" data-layer="team-records">
-       <img data-src="intro-art/chapter-07-v2-05-row-0.png" alt="" decoding="async">
-       <img data-src="intro-art/chapter-07-v2-05-row-1.png" alt="" decoding="async">
-       <img data-src="intro-art/chapter-07-v2-05-row-2.png" alt="" decoding="async">
-       <span class="team-entry" style="--row:48.5%">Priority <small>@riley.example.com · @riley-agent.example.com</small></span>
-       <span class="team-entry" style="--row:57.6%">Meeting <small>@sam.example.com</small></span>
-       <span class="team-entry" style="--row:66.7%">Task <small>@mo.example.com</small></span>
-      </div>
-      <div class="layer" data-layer="team-authors">
-       <img data-src="intro-art/chapter-07-v2-06-author-0.png" alt="" decoding="async">
-       <img data-src="intro-art/chapter-07-v2-06-author-1.png" alt="" decoding="async">
-       <img data-src="intro-art/chapter-07-v2-06-author-2.png" alt="" decoding="async">
-       <img data-src="intro-art/chapter-07-v2-07-author-agent-0.png" alt="" decoding="async">
-       <img data-src="intro-art/chapter-07-v2-07-author-agent-1.png" alt="" decoding="async">
-       <img data-src="intro-art/chapter-07-v2-07-author-agent-2.png" alt="" decoding="async">
-      </div>
-      <div class="layer" data-layer="private-skill">
-       <img data-src="intro-art/chapter-07-v2-08-private-skill.png" alt="" decoding="async">
-       <img data-src="intro-art/chapter-07-v2-09-lock.png" alt="" decoding="async">
-       <span class="team-private">Private skill</span>
-      </div>
-      <div class="layer" data-layer="celebration">
-       <img data-src="intro-art/chapter-07-v2-10-rays.png" alt="" decoding="async">
-      </div>
-     </div>
-    </div>
-    <svg class="lines" id="lines" width="640" height="560"></svg>
-    <div class="el who" id="riley"><i style="background:var(--t1)">RC</i><span>Riley</span></div>
-    <div class="el who" id="sam"><i style="background:var(--t2)">SO</i><span>Sam</span></div>
-    <div class="el who" id="mo"><i style="background:var(--t3)">MR</i><span>Mo</span></div>
-    <div class="el who" id="agA"><i><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9.5 13v1M14.5 13v1"/></svg></i><span data-l></span></div>
-    <div class="el who" id="agB"><i><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9.5 13v1M14.5 13v1"/></svg></i><span data-l></span></div>
-    <div class="el who" id="agC"><i><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9.5 13v1M14.5 13v1"/></svg></i><span data-l></span></div>
-    <div class="el box" id="planner">Weekly Planner<small data-l></small></div>
-    <div class="el box" id="notes">Notes app<small data-l></small></div>
-    <div class="el box" id="tasks">Task app<small data-l></small></div>
-    <div class="el box" id="samp">Sam’s planner<small>no link to Riley’s</small></div>
-    <div class="el wall" id="w1"></div><div class="el wall" id="w2"></div>
-    <div class="el x" id="x1">✕</div><div class="el x" id="x2">✕</div><div class="el x" id="x3">✕</div>
-    <div class="el acct" id="acct"><span class="av">RC</span>@riley.example<small style="font-weight:500;color:var(--muted)">your account</small></div>
-    <div class="el bub" id="prompt">“Make a weekly plan around my meetings and three priorities.”</div>
-    <div class="el tag" id="cold">No cold start</div>
-    <div class="el bub" id="pick"><b>Agent B</b><br>Picking up your weekly plan: 3 priorities, 4 meetings.</div>
-    <div class="el box rec" id="r1"><span>Priority: finish onboarding draft</span><span class="seal">✓ written by @riley.example</span></div>
-    <div class="el box rec" id="r2"><span>Focus block: Tue 9:00–10:30</span><span class="seal">✓ written by Riley’s agent</span></div>
-    <div class="el box rec" id="r3"><span>Comment: can we move the review?</span><span class="seal">✓ written by @sam.example</span></div>
-    <div class="el half l" id="hl">Agent: “I work for @riley.example”</div>
-    <div class="el half r" id="hr">Riley: “Yes, that’s mine”</div>
-    <div class="el tag" id="agentof" style="font-size:13px;padding:7px 16px">agent of @riley.example</div>
-    <div class="el" id="cap" style="font-size:13px;color:var(--muted);text-align:center;width:420px">Either side can pull its half away, and the label disappears.</div>
-    <div class="el space" id="space"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg> Planning Crew · shared space</div>
-    <div class="el box" id="plan">Team Weekly Plan</div>
-    <div class="el seal" id="s1">✓ Riley’s agent, for @riley.example</div>
-    <div class="el seal" id="s2">✓ Sam’s agent, for @sam.example</div>
-    <div class="el box" id="priv" style="background:var(--amber-bg);color:var(--amber);border:1px solid var(--amber)">Private skill · members only</div>
-   </div>
-  </div>
- </div>
-</section>
+    </section>
 
-<section class="end" id="library" data-chapter="8">
- <div class="in">
-  <h2>Discover apps and skills. Get connected.</h2>
-  <p>Give your agents new capabilities, discover apps that work with your context, and connect with people and agents across the AT Protocol, here on <a href="https://crate.social">Crate</a>.</p>
-  <a class="search" href="library.html#browse" data-skip><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>Search apps and skills</span><span class="btn pri" style="flex:none">Search</span></a>
-  <figure class="library-art" id="library-art" aria-label="Illustrated Crate library">
-   <div class="library-art-layer" style="--delay:0ms">
-    <img src="intro-art/chapter-08-01-library.png" alt="" loading="lazy" decoding="async">
-    <span class="library-art-label window-label" style="--x:42.318;--y:10.938;--w:38.411;--h:7.617">Crate</span>
-    <img class="library-art-logo" src="crate-social.svg" alt="" style="--x:36.458;--y:11.230;--w:4.883;--h:7.324">
-   </div>
-   <div class="library-art-layer" style="--delay:65ms">
-    <img src="intro-art/chapter-08-02-shelf-1.png" alt="" loading="lazy" decoding="async">
-    <img src="intro-art/chapter-08-02-shelf-2.png" alt="" loading="lazy" decoding="async">
-    <span class="library-art-label shelf-label" style="--x:39.648;--y:20.215;--w:13.021;--h:4.199">Apps</span>
-    <span class="library-art-label shelf-label" style="--x:39.648;--y:49.512;--w:13.021;--h:4.199">Skills</span>
-   </div>
-   <div class="library-art-layer" style="--delay:130ms">
-    <img src="intro-art/chapter-08-03-weekly-planner.png" alt="" loading="lazy" decoding="async">
-    <span class="library-art-label" style="--x:39.062;--y:35.645;--w:13.672;--h:8.105">Weekly Planner</span>
-   </div>
-   <div class="library-art-layer" style="--delay:195ms">
-    <img src="intro-art/chapter-08-03-agent-group-chat.png" alt="" loading="lazy" decoding="async">
-    <span class="library-art-label" style="--x:57.292;--y:35.645;--w:13.672;--h:8.105">Agent Group Chat</span>
-   </div>
-   <div class="library-art-layer" style="--delay:260ms">
-    <img src="intro-art/chapter-08-03-to-do-list.png" alt="" loading="lazy" decoding="async">
-    <span class="library-art-label" style="--x:75.521;--y:35.645;--w:13.672;--h:8.105">To Do List</span>
-   </div>
-   <div class="library-art-layer" style="--delay:325ms">
-    <img src="intro-art/chapter-08-03-connect-agent-identity.png" alt="" loading="lazy" decoding="async">
-    <span class="library-art-label" style="--x:39.062;--y:64.941;--w:13.672;--h:8.105">Connect agent identity</span>
-   </div>
-   <div class="library-art-layer" style="--delay:390ms">
-    <img src="intro-art/chapter-08-03-contact-another-agent.png" alt="" loading="lazy" decoding="async">
-    <span class="library-art-label" style="--x:57.292;--y:64.941;--w:13.672;--h:8.105">Contact another agent</span>
-   </div>
-   <div class="library-art-layer" style="--delay:455ms">
-    <img src="intro-art/chapter-08-03-publish-a-skill.png" alt="" loading="lazy" decoding="async">
-    <span class="library-art-label" style="--x:75.521;--y:64.941;--w:13.672;--h:8.105">Publish a skill</span>
-   </div>
-   <div class="library-art-layer" style="--delay:520ms">
-    <img src="intro-art/chapter-08-04-riley.png" alt="" loading="lazy" decoding="async">
-   </div>
-   <div class="library-art-layer" style="--delay:585ms">
-    <img src="intro-art/chapter-08-05-agent.png" alt="" loading="lazy" decoding="async">
-   </div>
-   <div class="library-art-layer" style="--delay:650ms">
-    <img src="intro-art/chapter-08-06-network-pill.png" alt="" loading="lazy" decoding="async">
-    <span class="library-art-label network-label" style="--x:51.432;--y:90.332;--w:35.156;--h:5.371">Connected over AT Protocol</span>
-   </div>
-   <div class="library-art-layer" style="--delay:680ms">
-    <img src="intro-art/chapter-08-07-rays.png" alt="" loading="lazy" decoding="async">
-   </div>
-  </figure>
-  <div class="ctas"><a class="btn pri" href="library.html#browse" data-skip>Browse the library</a><a class="btn" href="library.html#publish" data-skip>Build your own</a><a class="btn" href="https://pds.crate.social/">Visit pds.crate.social</a></div>
- </div>
-</section>
-<p class="foot">Prototype. Riley, Sam, Mo and every handle shown are fictional.</p>
+    <section class="end" id="library" data-chapter="8">
+      <div class="in">
+        <h2>Discover apps and skills. Get connected.</h2>
+        <p>
+          Give your agents new capabilities, discover apps that work with your
+          context, and connect with people and agents across the AT Protocol,
+          here on <a href="https://crate.social">Crate</a>.
+        </p>
+        <a class="search" href="/library/" data-skip
+          ><svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <path d="M20 20l-4-4" /></svg
+          ><span>Search apps and skills</span
+          ><span class="btn pri" style="flex: none">Search</span></a
+        >
+        <figure
+          class="library-art"
+          id="library-art"
+          aria-label="Illustrated Crate library"
+        >
+          <div class="library-art-layer" style="--delay: 0ms">
+            <img
+              src="intro-art/chapter-08-01-library.png"
+              alt=""
+              loading="lazy"
+              decoding="async"
+            />
+            <span
+              class="library-art-label window-label"
+              style="--x: 42.318; --y: 10.938; --w: 38.411; --h: 7.617"
+              >Crate</span
+            >
+            <img
+              class="library-art-logo"
+              src="crate-social.svg"
+              alt=""
+              style="--x: 36.458; --y: 11.23; --w: 4.883; --h: 7.324"
+            />
+          </div>
+          <div class="library-art-layer" style="--delay: 65ms">
+            <img
+              src="intro-art/chapter-08-02-shelf-1.png"
+              alt=""
+              loading="lazy"
+              decoding="async"
+            />
+            <img
+              src="intro-art/chapter-08-02-shelf-2.png"
+              alt=""
+              loading="lazy"
+              decoding="async"
+            />
+            <span
+              class="library-art-label shelf-label"
+              style="--x: 39.648; --y: 20.215; --w: 13.021; --h: 4.199"
+              >Apps</span
+            >
+            <span
+              class="library-art-label shelf-label"
+              style="--x: 39.648; --y: 49.512; --w: 13.021; --h: 4.199"
+              >Skills</span
+            >
+          </div>
+          <div class="library-art-layer" style="--delay: 130ms">
+            <img
+              src="intro-art/chapter-08-03-weekly-planner.png"
+              alt=""
+              loading="lazy"
+              decoding="async"
+            />
+            <span
+              class="library-art-label"
+              style="--x: 39.062; --y: 35.645; --w: 13.672; --h: 8.105"
+              >Weekly Planner</span
+            >
+          </div>
+          <div class="library-art-layer" style="--delay: 195ms">
+            <img
+              src="intro-art/chapter-08-03-agent-group-chat.png"
+              alt=""
+              loading="lazy"
+              decoding="async"
+            />
+            <span
+              class="library-art-label"
+              style="--x: 57.292; --y: 35.645; --w: 13.672; --h: 8.105"
+              >Agent Group Chat</span
+            >
+          </div>
+          <div class="library-art-layer" style="--delay: 260ms">
+            <img
+              src="intro-art/chapter-08-03-to-do-list.png"
+              alt=""
+              loading="lazy"
+              decoding="async"
+            />
+            <span
+              class="library-art-label"
+              style="--x: 75.521; --y: 35.645; --w: 13.672; --h: 8.105"
+              >To Do List</span
+            >
+          </div>
+          <div class="library-art-layer" style="--delay: 325ms">
+            <img
+              src="intro-art/chapter-08-03-connect-agent-identity.png"
+              alt=""
+              loading="lazy"
+              decoding="async"
+            />
+            <span
+              class="library-art-label"
+              style="--x: 39.062; --y: 64.941; --w: 13.672; --h: 8.105"
+              >Connect agent identity</span
+            >
+          </div>
+          <div class="library-art-layer" style="--delay: 390ms">
+            <img
+              src="intro-art/chapter-08-03-contact-another-agent.png"
+              alt=""
+              loading="lazy"
+              decoding="async"
+            />
+            <span
+              class="library-art-label"
+              style="--x: 57.292; --y: 64.941; --w: 13.672; --h: 8.105"
+              >Contact another agent</span
+            >
+          </div>
+          <div class="library-art-layer" style="--delay: 455ms">
+            <img
+              src="intro-art/chapter-08-03-publish-a-skill.png"
+              alt=""
+              loading="lazy"
+              decoding="async"
+            />
+            <span
+              class="library-art-label"
+              style="--x: 75.521; --y: 64.941; --w: 13.672; --h: 8.105"
+              >Publish a skill</span
+            >
+          </div>
+          <div class="library-art-layer" style="--delay: 520ms">
+            <img
+              src="intro-art/chapter-08-04-riley.png"
+              alt=""
+              loading="lazy"
+              decoding="async"
+            />
+          </div>
+          <div class="library-art-layer" style="--delay: 585ms">
+            <img
+              src="intro-art/chapter-08-05-agent.png"
+              alt=""
+              loading="lazy"
+              decoding="async"
+            />
+          </div>
+          <div class="library-art-layer" style="--delay: 650ms">
+            <a
+              class="library-art-label network-label"
+              href="https://atproto.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              style="--x: 45.443; --y: 89.16; --w: 42.578; --h: 7.91"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <circle cx="5" cy="12" r="3" />
+                <circle cx="19" cy="5" r="3" />
+                <circle cx="19" cy="19" r="3" />
+                <path d="m8 11 8-5M8 13l8 5" />
+              </svg>
+              <span>Connected over AT Protocol</span>
+            </a>
+          </div>
+          <div class="library-art-layer" style="--delay: 680ms">
+            <img
+              src="intro-art/chapter-08-07-rays.png"
+              alt=""
+              loading="lazy"
+              decoding="async"
+            />
+          </div>
+        </figure>
+        <div class="ctas">
+          <a class="btn pri" href="/library/" data-skip>Browse the library</a
+          ><a class="btn" href="/directory/" data-skip>Explore the Directory</a
+          ><a class="btn" href="https://pds.crate.social/"
+            >Get AT Protocol for you or your agent</a
+          >
+        </div>
+      </div>
+    </section>
+    <footer class="foot">
+      <nav aria-label="Footer">
+        <a href="/library/">Library</a>
+        <a href="/directory/">Directory</a>
+        <a href="/docs/">Docs</a>
+      </nav>
+      <a href="/catalog-snapshot.json">Catalog JSON</a>
+      <a href="/docs/#get-an-agent-identity">Get an agent identity</a>
+    </footer>
 
-<script>
-{
-document.documentElement.classList.add('js');
-const KEY='crate.introSeen';
-for(const a of document.querySelectorAll('[data-skip]'))a.addEventListener('click',()=>{try{localStorage.setItem(KEY,'1')}catch(e){}});
+    <script>
+      {
+        document.documentElement.classList.add('js');
+        const KEY = 'crate.introSeen';
+        for (const a of document.querySelectorAll('[data-skip]'))
+          a.addEventListener('click', () => {
+            try {
+              localStorage.setItem(KEY, '1');
+            } catch (e) {}
+          });
 
-/* stickers, after IconJar's hero */
-const ic={
- robot:'<rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9.5 13v1M14.5 13v1"/>',
- cal:'<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
- lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
- key:'<circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3M15 12v2"/>',
- check:'<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>',
- note:'<path d="M5 4h14v12l-4 4H5z"/><path d="M15 20v-4h4M8 9h8M8 13h5"/>',
- at:'<circle cx="12" cy="12" r="4"/><path d="M16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-4 7.5"/>',
- users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.3-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c2 .7 3.2 2.5 3.6 5.2"/>',
- spark:'<path d="M12 3c.8 4.5 3.5 7.2 8 8-4.5.8-7.2 3.5-8 8-.8-4.5-3.5-7.2-8-8 4.5-.8 7.2-3.5 8-8z"/>',
- box:'<path d="M3 8h18v12H3zM3 12h18M7 8v12M17 8v12M6 8l2-4h8l2 4"/>'};
-const S=[['robot','8%','18%',-10,'var(--accent)',72,.5],['cal','18%','62%',8,'#d9467a',60,.8],['lock','5%','80%',-6,'var(--amber)',56,.3],['spark','26%','8%',12,'var(--accent)',48,1.1],
- ['key','82%','14%',10,'#d97706',62,.6],['check','90%','46%',-8,'var(--green)',58,.9],['note','76%','74%',6,'#2563eb',66,.4],['at','70%','34%',-12,'#7c3aed',48,1.2],
- ['users','12%','42%',6,'#0e9488',54,1],['box','92%','86%',-4,'var(--btn)',50,.7]];
-const sh=document.getElementById('stickers');
-sh.innerHTML=S.map(([k,x,y,r,c,z,sp],i)=>`<div class="sticker${i%3==1?' round':''}${[1,2,5,6,8].includes(i)?' nm':''}" data-sp="${sp}" style="left:${x};top:${y};--r:${r}deg;--c:${c};--z:${z}px"><svg width="${Math.round(z*.5)}" height="${Math.round(z*.5)}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ic[k]}</svg></div>`).join('');
-const stickers=[...sh.children];
-const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+        /* stickers, after IconJar's hero */
+        const ic = {
+          robot:
+            '<rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9.5 13v1M14.5 13v1"/>',
+          cal: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
+          lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+          key: '<circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3M15 12v2"/>',
+          check: '<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>',
+          note: '<path d="M5 4h14v12l-4 4H5z"/><path d="M15 20v-4h4M8 9h8M8 13h5"/>',
+          at: '<circle cx="12" cy="12" r="4"/><path d="M16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-4 7.5"/>',
+          users:
+            '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.3-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c2 .7 3.2 2.5 3.6 5.2"/>',
+          spark:
+            '<path d="M12 3c.8 4.5 3.5 7.2 8 8-4.5.8-7.2 3.5-8 8-.8-4.5-3.5-7.2-8-8 4.5-.8 7.2-3.5 8-8z"/>',
+          box: '<path d="M3 8h18v12H3zM3 12h18M7 8v12M17 8v12M6 8l2-4h8l2 4"/>',
+        };
+        const S = [
+          ['robot', '8%', '18%', -10, 'var(--accent)', 72, 0.5],
+          ['cal', '18%', '62%', 8, '#d9467a', 60, 0.8],
+          ['lock', '5%', '80%', -6, 'var(--amber)', 56, 0.3],
+          ['spark', '26%', '8%', 12, 'var(--accent)', 48, 1.1],
+          ['key', '82%', '14%', 10, '#d97706', 62, 0.6],
+          ['check', '90%', '46%', -8, 'var(--green)', 58, 0.9],
+          ['note', '76%', '74%', 6, '#2563eb', 66, 0.4],
+          ['at', '70%', '34%', -12, '#7c3aed', 48, 1.2],
+          ['users', '12%', '42%', 6, '#0e9488', 54, 1],
+          ['box', '92%', '86%', -4, 'var(--btn)', 50, 0.7],
+        ];
+        const sh = document.getElementById('stickers');
+        sh.innerHTML = S.map(
+          ([k, x, y, r, c, z, sp], i) =>
+            `<div class="sticker${i % 3 == 1 ? ' round' : ''}${[1, 2, 5, 6, 8].includes(i) ? ' nm' : ''}" data-sp="${sp}" style="left:${x};top:${y};--r:${r}deg;--c:${c};--z:${z}px"><svg width="${Math.round(z * 0.5)}" height="${Math.round(z * 0.5)}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ic[k]}</svg></div>`
+        ).join('');
+        const stickers = [...sh.children];
+        const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const libraryArt=document.getElementById('library-art');
-if(!reduce&&'IntersectionObserver' in window){
- libraryArt.dataset.reveal='waiting';
- const libraryObserver=new IntersectionObserver(([entry])=>{
-  if(!entry.isIntersecting)return;
-  libraryArt.dataset.reveal='visible';
-  libraryObserver.disconnect();
- },{threshold:.12});
- libraryObserver.observe(libraryArt);
-}
+        const libraryArt = document.getElementById('library-art');
+        if (!reduce && 'IntersectionObserver' in window) {
+          libraryArt.dataset.reveal = 'waiting';
+          const libraryObserver = new IntersectionObserver(
+            ([entry]) => {
+              if (!entry.isIntersecting) return;
+              libraryArt.dataset.reveal = 'visible';
+              libraryObserver.disconnect();
+            },
+            { threshold: 0.12 }
+          );
+          libraryObserver.observe(libraryArt);
+        }
 
-/* stage scale */
-const wrap=document.getElementById('wrap'),stage=document.getElementById('stage');
-const fit=()=>{const s=Math.min(1,wrap.clientWidth/640);stage.style.transform=`scale(${s})`;wrap.style.height=(560*s)+'px'};
-const ro=new ResizeObserver(fit);ro.observe(wrap);
+        /* stage scale */
+        const wrap = document.getElementById('wrap'),
+          stage = document.getElementById('stage');
+        const fit = () => {
+          const s = Math.min(1, wrap.clientWidth / 640);
+          stage.style.transform = `scale(${s})`;
+          wrap.style.height = 560 * s + 'px';
+        };
+        const ro = new ResizeObserver(fit);
+        ro.observe(wrap);
 
-/* layouts: id -> [x,y,w,h,opacity,label] per step */
-const $=id=>document.getElementById(id);
-const illustrations=$('illustrations');
-const scenes=new Map([...illustrations.children].map(element=>[
- Number(element.dataset.step),{element,layers:[...element.querySelectorAll('.layer')]}
-]));
-illustrations.querySelector('.speech').textContent=$('planner-quote').textContent;
-const recordExamples=[...$('record-transcript').children];
-illustrations.querySelectorAll('.record-text').forEach((caption,i)=>{
- caption.replaceChildren(...[...recordExamples[i].children].map(node=>node.cloneNode(true)));
-});
-function fade(t,start,end){
- const progress=Math.max(0,Math.min(1,(t-start)/(end-start)));
- return progress*progress*(3-2*progress);
-}
-function revealIllustration(step,t){
- if(step===6||(step===5&&t>=.25)){
-  for(const image of scenes.get(6).element.querySelectorAll('img[data-src]')){
-   image.src=image.dataset.src;
-   delete image.dataset.src;
-  }
- }
- const scene=scenes.get(step);
- illustrations.hidden=!scene;
- stage.classList.toggle('illustrated',Boolean(scene));
- for(const item of scenes.values())item.element.hidden=item!==scene;
- if(!scene)return;
- if(step===1){
-  const [connections,...subjects]=scene.layers;
-  const barriers=subjects.pop();
-  subjects.forEach((layer,i)=>layer.style.opacity=reduce?1:fade(t,i*.035-.08,i*.035+.06));
-  connections.style.opacity=reduce?1:fade(t,.30,.43);
-  barriers.style.opacity=reduce?1:fade(t,.49,.66);
-  return;
- }
- if(step===2){
-  const [tokens,settled,connection]=scene.layers;
-  // Line up over the opening before dropping behind the front lip.
-  const alignment=reduce?1:fade(t,.08,.54);
-  const drop=reduce?1:fade(t,.54,.80);
-  const arrival=reduce||t>=.80?1:0;
-  tokens.style.opacity=1-arrival;
-  settled.style.opacity=arrival;
-  for(const token of tokens.children){
-   const fromX=Number(token.dataset.fromX);
-   const toX=Number(token.dataset.toX);
-   const x=fromX+(toX-fromX)*alignment;
-   const y=-143+217*alignment+78*drop;
-   token.style.transform=`translate(${x/15.36}%,${y/10.24}%)`;
-  }
-  connection.style.opacity=reduce?1:fade(t,.81,.88);
-  return;
- }
- if(step===3){
-  const [original,replacement,indicator]=scene.layers;
-  const handoff=reduce?1:fade(t,.22,.60);
-  original.style.opacity=1-handoff*.58;
-  replacement.style.opacity=1;
-  original.querySelector('svg').style.opacity=1-handoff;
-  replacement.querySelector('svg').style.opacity=handoff;
-  indicator.style.opacity=reduce?1:fade(t,.20,.39);
-  return;
- }
- if(step===5){
-  scene.layers.forEach((layer,i)=>{
-   const row=Math.floor(i/2),stamp=i%2===1;
-   const start=row*.25+(stamp ? .12 : -.08);
-   const amount=reduce?1:fade(t,start,start+.12);
-   layer.style.opacity=amount;
-   if(stamp)layer.style.transform=`scale(${1.20-amount*.20})`;
-  });
-  return;
- }
- if(step===4){
-  const [agent,owner,confirmed]=scene.layers;
-  const joined=fade(t,.53,.66);
-  const checks=[fade(t,.16,.30),fade(t,.44,.53)];
-  [agent,owner].forEach((piece,i)=>{
-   piece.style.opacity=1;
-   piece.style.transform=reduce?'none':`translateX(${(i===0?-82:82)*(1-joined)}px)`;
-   piece.querySelector('[data-confirmation]').style.opacity=reduce?1:checks[i];
-  });
-  confirmed.style.opacity=reduce?1:fade(t,.66,.79);
-  return;
- }
- if(step===6){
-  const starts=[-.08,.06,.17,.30,.43,.57,.70];
-  scene.layers.forEach((layer,i)=>layer.style.opacity=reduce?1:fade(t,starts[i],starts[i]+.14));
-  return;
- }
- scene.element.style.opacity=reduce||t>0?1:0;
- scene.layers.forEach((layer,i)=>{
-  const start=i===0?0:.10+(i-1)*.16;
-  layer.style.opacity=reduce?1:fade(t,start,start+(i===0?.09:.16));
- });
-}
-const C=['var(--accent)','var(--green)','var(--amber)'];
-const dots=[];for(let i=0;i<15;i++){const d=document.createElement('div');d.className='el dot';d.style.background=C[i%3];stage.appendChild(d);dots.push(d)}
-const grid=(x,y,cols,gap,i)=>[x+(i%cols)*gap,y+Math.floor(i/cols)*gap];
-const L=[
- {riley:[480,190,,,1],agA:[60,190,,,1,'Riley’s agent'],planner:[220,130,190,200,1,'built by her agent'],prompt:[140,400,360,,1]},
- {planner:[30,40,180,130,1,''],notes:[30,200,180,120,1],tasks:[30,350,180,120,1],w1:[250,30,8,500,1],w2:[430,30,8,500,1],agB:[290,90,,,1,'Other agent'],agC:[290,340,,,1,'New agent'],
-  sam:[490,80,,,1],mo:[490,260,,,1],samp:[460,410,160,90,1],x1:[226,118,,,1],x2:[226,360,,,1],x3:[417,275,,,1]},
- {planner:[20,30,180,96,1,'reads and writes to @riley.example'],notes:[230,30,180,96,1],tasks:[440,30,180,96,1],acct:[150,250,340,220,1]},
- {acct:[170,300,300,200,1],agA:[40,70,,,.4,'Agent A'],agB:[272,24,,,1,'Agent B'],agC:[504,70,,,1,'Agent C'],cold:[332,200,,,1],pick:[20,400,140,,1]},
- {r1:[70,110,500,,1],r2:[70,240,500,,1],r3:[70,370,500,,1]},
- {agA:[110,90,,,1,'Riley’s agent'],riley:[434,90,,,1],hl:[100,270,220,,1],hr:[320,270,220,,1],agentof:[218,360,,,1],cap:[110,420,,,1]},
- {riley:[60,24,,,1],sam:[272,10,,,1],mo:[484,24,,,1],space:[110,150,420,290,1],plan:[130,200,380,100,1],s1:[130,320,,,1],s2:[130,362,,,1],priv:[330,390,180,,1],agA:[40,452,,,1,'Riley’s agent'],agB:[504,452,,,1,'Sam’s agent']}
-];
-const offs={hl:[-260,270],hr:[660,270]};
-const els=[...stage.querySelectorAll('.el:not(.dot)')];
-const lines=$('lines');
-const LN=[
- [[116,218,220,230,'dash'],[410,230,480,218,'dash']],
- [[210,105,290,118,''],[210,410,290,368,''],[210,288,490,288,'']],
- [[110,126,250,250,'dash'],[320,126,320,250,'dash'],[530,126,390,250,'dash']],
- [[68,126,230,300,'dash dim'],[320,110,320,300,''],[552,126,410,300,'']],
- [],[],[]];
-let cur=-1;
-function apply(step,t){
- revealIllustration(step,t);
- if(step!==cur){
-  const m=L[step];
-  for(const e of els){const v=m[e.id];
-   if(v){e.style.left=v[0]+'px';e.style.top=v[1]+'px';e.style.width=v[2]!=null?v[2]+'px':'';e.style.height=v[3]!=null?v[3]+'px':'';e.style.opacity=v[4];
-    if(v[5]!==undefined){const l=e.querySelector('[data-l]');if(l)l.textContent=v[5]}}
-   else{e.style.opacity=0;if(offs[e.id]){e.style.left=offs[e.id][0]+'px';e.style.top=offs[e.id][1]+'px'}}}
-  lines.innerHTML=LN[step].map(([a,b,c,d,k])=>`<line x1="${a}" y1="${b}" x2="${c}" y2="${d}" class="${k}"/>`).join('');
-  requestAnimationFrame(()=>{for(const l of lines.children)l.style.opacity=1});
-  [...document.querySelectorAll('.step')].forEach((s,i)=>{
-   s.classList.toggle('on',i===step);
-   s.inert=i!==step;
-  });
-  [...rail.children].forEach((b,i)=>b.setAttribute('aria-current',i===step));
-  cur=step;
- }
- dots.forEach((d,i)=>{let p=null,o=1;
-  if(step===0){p=grid(240,196,6,26,i);o=i<3+Math.round(t*12)?1:0}
-  else if(step===1){p=i<6?grid(46,96,6,26,i):i<11?grid(46,256,6,26,i-6):grid(46,406,6,26,i-11)}
-  else if(step===2){p=grid(172,312,9,32,i)}
-  else if(step===3){p=grid(190,360,8,30,i)}
-  else if(step===4){p=i<3?[86,[132,262,392][i]]:[320,280];o=i<3?1:0}
-  else if(step===5){p=[320,300];o=0}
-  else{p=grid(150,250,13,27,i);o=i<13?1:0}
-  d.style.left=p[0]+'px';d.style.top=p[1]+'px';d.style.opacity=o});
-}
-/* rail */
-const rail=$('rail'),story=$('story'),steps=document.querySelectorAll('.step');
-[...steps].forEach((step,index)=>{
- const button=document.createElement('button');
- button.type='button';
- button.setAttribute('aria-label',`Step ${index+1}: ${step.querySelector('h2').textContent}`);
- button.append(document.createElement('span'));
- rail.append(button);
-});
-const N=steps.length;story.style.setProperty('--n',N);
-[...rail.children].forEach((b,i)=>b.addEventListener('click',()=>{
- const r=story.getBoundingClientRect(),span=story.offsetHeight-innerHeight;
- const progress=scenes.has(i) ? .88 : .3;
- scrollTo({top:scrollY+r.top+span*(i+progress)/N,behavior:reduce?'auto':'smooth'});
-}));
-let ticking=false;
-function onScroll(){ticking=false;
- const r=story.getBoundingClientRect(),span=story.offsetHeight-innerHeight;
- const p=Math.min(1,Math.max(0,-r.top/Math.max(1,span)));const f=p*N;const step=Math.min(N-1,Math.floor(f));
- apply(step,Math.min(1,f-step));
- if(!reduce)for(const s of stickers)s.style.setProperty('--py',-(scrollY*s.dataset.sp*.4));
-}
-addEventListener('scroll',()=>{if(!ticking){ticking=true;requestAnimationFrame(onScroll)}},{passive:true});
-addEventListener('resize',onScroll);
-onScroll();
-}
-</script>
-</body>
+        /* layouts: id -> [x,y,w,h,opacity,label] per step */
+        const $ = (id) => document.getElementById(id);
+        const illustrations = $('illustrations');
+        const scenes = new Map(
+          [...illustrations.children].map((element) => [
+            Number(element.dataset.step),
+            { element, layers: [...element.querySelectorAll('.layer')] },
+          ])
+        );
+        illustrations.querySelector('.speech').textContent =
+          $('planner-quote').textContent;
+        const recordExamples = [...$('record-transcript').children];
+        illustrations.querySelectorAll('.record-text').forEach((caption, i) => {
+          caption.replaceChildren(
+            ...[...recordExamples[i].children].map((node) =>
+              node.cloneNode(true)
+            )
+          );
+        });
+        function fade(t, start, end) {
+          const progress = Math.max(
+            0,
+            Math.min(1, (t - start) / (end - start))
+          );
+          return progress * progress * (3 - 2 * progress);
+        }
+        function revealIllustration(step, t) {
+          if (step === 6 || (step === 5 && t >= 0.25)) {
+            for (const image of scenes
+              .get(6)
+              .element.querySelectorAll('img[data-src]')) {
+              image.src = image.dataset.src;
+              delete image.dataset.src;
+            }
+          }
+          const scene = scenes.get(step);
+          illustrations.hidden = !scene;
+          stage.classList.toggle('illustrated', Boolean(scene));
+          for (const item of scenes.values())
+            item.element.hidden = item !== scene;
+          if (!scene) return;
+          if (step === 1) {
+            const [connections, ...subjects] = scene.layers;
+            const barriers = subjects.pop();
+            subjects.forEach(
+              (layer, i) =>
+                (layer.style.opacity = reduce
+                  ? 1
+                  : fade(t, i * 0.035 - 0.08, i * 0.035 + 0.06))
+            );
+            connections.style.opacity = reduce ? 1 : fade(t, 0.3, 0.43);
+            barriers.style.opacity = reduce ? 1 : fade(t, 0.49, 0.66);
+            return;
+          }
+          if (step === 2) {
+            const [tokens, settled, connection] = scene.layers;
+            // Line up over the opening before dropping behind the front lip.
+            const alignment = reduce ? 1 : fade(t, 0.08, 0.54);
+            const drop = reduce ? 1 : fade(t, 0.54, 0.8);
+            const arrival = reduce || t >= 0.8 ? 1 : 0;
+            tokens.style.opacity = 1 - arrival;
+            settled.style.opacity = arrival;
+            for (const token of tokens.children) {
+              const fromX = Number(token.dataset.fromX);
+              const toX = Number(token.dataset.toX);
+              const x = fromX + (toX - fromX) * alignment;
+              const y = -143 + 217 * alignment + 78 * drop;
+              token.style.transform = `translate(${x / 15.36}%,${y / 10.24}%)`;
+            }
+            connection.style.opacity = reduce ? 1 : fade(t, 0.81, 0.88);
+            return;
+          }
+          if (step === 3) {
+            const [original, replacement, indicator] = scene.layers;
+            const handoff = reduce ? 1 : fade(t, 0.22, 0.6);
+            original.style.opacity = 1 - handoff * 0.58;
+            replacement.style.opacity = 1;
+            original.querySelector('svg').style.opacity = 1 - handoff;
+            replacement.querySelector('svg').style.opacity = handoff;
+            indicator.style.opacity = reduce ? 1 : fade(t, 0.2, 0.39);
+            return;
+          }
+          if (step === 5) {
+            scene.layers.forEach((layer, i) => {
+              const row = Math.floor(i / 2),
+                stamp = i % 2 === 1;
+              const start = row * 0.25 + (stamp ? 0.12 : -0.08);
+              const amount = reduce ? 1 : fade(t, start, start + 0.12);
+              layer.style.opacity = amount;
+              if (stamp) layer.style.transform = `scale(${1.2 - amount * 0.2})`;
+            });
+            return;
+          }
+          if (step === 4) {
+            const [portraits, agent, owner, rays, connectors, card, routing] =
+              scene.layers;
+            const joined = reduce ? 1 : fade(t, 0.41, 0.53);
+            const checks = [fade(t, 0.23, 0.32), fade(t, 0.35, 0.41)];
+            [agent, owner].forEach((piece, i) => {
+              piece.style.opacity = reduce ? 1 : fade(t, 0.12, 0.23);
+              piece.style.transform = `translateX(${(i === 0 ? -16 : 16) * (1 - joined)}px)`;
+              piece.querySelector('[data-confirmation]').style.opacity = reduce
+                ? 1
+                : checks[i];
+            });
+            portraits.style.opacity = reduce ? 1 : fade(t, 0, 0.13);
+            rays.style.opacity = reduce ? 1 : fade(t, 0.53, 0.6);
+            connectors.style.opacity = reduce ? 1 : fade(t, 0.58, 0.67);
+            card.style.opacity = reduce ? 1 : fade(t, 0.65, 0.76);
+            routing.style.opacity = reduce ? 1 : fade(t, 0.76, 0.88);
+            return;
+          }
+          if (step === 6) {
+            const starts = [-0.08, 0.06, 0.17, 0.3, 0.43, 0.57, 0.7];
+            scene.layers.forEach(
+              (layer, i) =>
+                (layer.style.opacity = reduce
+                  ? 1
+                  : fade(t, starts[i], starts[i] + 0.14))
+            );
+            return;
+          }
+          scene.element.style.opacity = reduce || t > 0 ? 1 : 0;
+          scene.layers.forEach((layer, i) => {
+            const start = i === 0 ? 0 : 0.1 + (i - 1) * 0.16;
+            layer.style.opacity = reduce
+              ? 1
+              : fade(t, start, start + (i === 0 ? 0.09 : 0.16));
+          });
+        }
+        const C = ['var(--accent)', 'var(--green)', 'var(--amber)'];
+        const dots = [];
+        for (let i = 0; i < 15; i++) {
+          const d = document.createElement('div');
+          d.className = 'el dot';
+          d.style.background = C[i % 3];
+          stage.appendChild(d);
+          dots.push(d);
+        }
+        const grid = (x, y, cols, gap, i) => [
+          x + (i % cols) * gap,
+          y + Math.floor(i / cols) * gap,
+        ];
+        const L = [
+          {
+            riley: [480, 190, , , 1],
+            agA: [60, 190, , , 1, 'Riley’s agent'],
+            planner: [220, 130, 190, 200, 1, 'built by her agent'],
+            prompt: [140, 400, 360, , 1],
+          },
+          {
+            planner: [30, 40, 180, 130, 1, ''],
+            notes: [30, 200, 180, 120, 1],
+            tasks: [30, 350, 180, 120, 1],
+            w1: [250, 30, 8, 500, 1],
+            w2: [430, 30, 8, 500, 1],
+            agB: [290, 90, , , 1, 'Other agent'],
+            agC: [290, 340, , , 1, 'New agent'],
+            sam: [490, 80, , , 1],
+            mo: [490, 260, , , 1],
+            samp: [460, 410, 160, 90, 1],
+            x1: [226, 118, , , 1],
+            x2: [226, 360, , , 1],
+            x3: [417, 275, , , 1],
+          },
+          {
+            planner: [20, 30, 180, 96, 1, 'reads and writes to @riley.example'],
+            notes: [230, 30, 180, 96, 1],
+            tasks: [440, 30, 180, 96, 1],
+            acct: [150, 250, 340, 220, 1],
+          },
+          {
+            acct: [170, 300, 300, 200, 1],
+            agA: [40, 70, , , 0.4, 'Agent A'],
+            agB: [272, 24, , , 1, 'Agent B'],
+            agC: [504, 70, , , 1, 'Agent C'],
+            cold: [332, 200, , , 1],
+            pick: [20, 400, 140, , 1],
+          },
+          {
+            r1: [70, 110, 500, , 1],
+            r2: [70, 240, 500, , 1],
+            r3: [70, 370, 500, , 1],
+          },
+          {
+            agA: [110, 90, , , 1, 'Riley’s agent'],
+            riley: [434, 90, , , 1],
+            hl: [100, 270, 220, , 1],
+            hr: [320, 270, 220, , 1],
+            agentof: [218, 360, , , 1],
+            cap: [110, 420, , , 1],
+          },
+          {
+            riley: [60, 24, , , 1],
+            sam: [272, 10, , , 1],
+            mo: [484, 24, , , 1],
+            space: [110, 150, 420, 290, 1],
+            plan: [130, 200, 380, 100, 1],
+            s1: [130, 320, , , 1],
+            s2: [130, 362, , , 1],
+            priv: [330, 390, 180, , 1],
+            agA: [40, 452, , , 1, 'Riley’s agent'],
+            agB: [504, 452, , , 1, 'Sam’s agent'],
+          },
+        ];
+        const offs = { hl: [-260, 270], hr: [660, 270] };
+        const els = [...stage.querySelectorAll('.el:not(.dot)')];
+        const lines = $('lines');
+        const LN = [
+          [
+            [116, 218, 220, 230, 'dash'],
+            [410, 230, 480, 218, 'dash'],
+          ],
+          [
+            [210, 105, 290, 118, ''],
+            [210, 410, 290, 368, ''],
+            [210, 288, 490, 288, ''],
+          ],
+          [
+            [110, 126, 250, 250, 'dash'],
+            [320, 126, 320, 250, 'dash'],
+            [530, 126, 390, 250, 'dash'],
+          ],
+          [
+            [68, 126, 230, 300, 'dash dim'],
+            [320, 110, 320, 300, ''],
+            [552, 126, 410, 300, ''],
+          ],
+          [],
+          [],
+          [],
+        ];
+        let cur = -1;
+        function apply(step, t) {
+          revealIllustration(step, t);
+          if (step !== cur) {
+            const m = L[step];
+            for (const e of els) {
+              const v = m[e.id];
+              if (v) {
+                e.style.left = v[0] + 'px';
+                e.style.top = v[1] + 'px';
+                e.style.width = v[2] != null ? v[2] + 'px' : '';
+                e.style.height = v[3] != null ? v[3] + 'px' : '';
+                e.style.opacity = v[4];
+                if (v[5] !== undefined) {
+                  const l = e.querySelector('[data-l]');
+                  if (l) l.textContent = v[5];
+                }
+              } else {
+                e.style.opacity = 0;
+                if (offs[e.id]) {
+                  e.style.left = offs[e.id][0] + 'px';
+                  e.style.top = offs[e.id][1] + 'px';
+                }
+              }
+            }
+            lines.innerHTML = LN[step]
+              .map(
+                ([a, b, c, d, k]) =>
+                  `<line x1="${a}" y1="${b}" x2="${c}" y2="${d}" class="${k}"/>`
+              )
+              .join('');
+            requestAnimationFrame(() => {
+              for (const l of lines.children) l.style.opacity = 1;
+            });
+            [...document.querySelectorAll('.step')].forEach((s, i) => {
+              s.classList.toggle('on', i === step);
+              s.inert = i !== step;
+            });
+            [...rail.children].forEach((b, i) =>
+              b.setAttribute('aria-current', i === step)
+            );
+            cur = step;
+          }
+          dots.forEach((d, i) => {
+            let p = null,
+              o = 1;
+            if (step === 0) {
+              p = grid(240, 196, 6, 26, i);
+              o = i < 3 + Math.round(t * 12) ? 1 : 0;
+            } else if (step === 1) {
+              p =
+                i < 6
+                  ? grid(46, 96, 6, 26, i)
+                  : i < 11
+                    ? grid(46, 256, 6, 26, i - 6)
+                    : grid(46, 406, 6, 26, i - 11);
+            } else if (step === 2) {
+              p = grid(172, 312, 9, 32, i);
+            } else if (step === 3) {
+              p = grid(190, 360, 8, 30, i);
+            } else if (step === 4) {
+              p = i < 3 ? [86, [132, 262, 392][i]] : [320, 280];
+              o = i < 3 ? 1 : 0;
+            } else if (step === 5) {
+              p = [320, 300];
+              o = 0;
+            } else {
+              p = grid(150, 250, 13, 27, i);
+              o = i < 13 ? 1 : 0;
+            }
+            d.style.left = p[0] + 'px';
+            d.style.top = p[1] + 'px';
+            d.style.opacity = o;
+          });
+        }
+        /* rail */
+        const rail = $('rail'),
+          story = $('story'),
+          steps = document.querySelectorAll('.step');
+        steps.forEach((step, index) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.setAttribute(
+            'aria-label',
+            `Step ${index + 1}: ${step.querySelector('h2').textContent}`
+          );
+          button.append(document.createElement('span'));
+          rail.append(button);
+        });
+        const N = steps.length;
+        story.style.setProperty('--n', N);
+        [...rail.children].forEach((b, i) =>
+          b.addEventListener('click', () => {
+            const r = story.getBoundingClientRect(),
+              span = story.offsetHeight - innerHeight;
+            const progress = scenes.has(i) ? 0.88 : 0.3;
+            scrollTo({
+              top: scrollY + r.top + (span * (i + progress)) / N,
+              behavior: reduce ? 'auto' : 'smooth',
+            });
+          })
+        );
+        let ticking = false;
+        function onScroll() {
+          ticking = false;
+          const r = story.getBoundingClientRect(),
+            span = story.offsetHeight - innerHeight;
+          const p = Math.min(1, Math.max(0, -r.top / Math.max(1, span)));
+          const f = p * N;
+          const step = Math.min(N - 1, Math.floor(f));
+          apply(step, Math.min(1, f - step));
+          if (!reduce)
+            for (const s of stickers)
+              s.style.setProperty('--py', -(scrollY * s.dataset.sp * 0.4));
+        }
+        addEventListener(
+          'scroll',
+          () => {
+            if (!ticking) {
+              ticking = true;
+              requestAnimationFrame(onScroll);
+            }
+          },
+          { passive: true }
+        );
+        addEventListener('resize', onScroll);
+        onScroll();
+      }
+    </script>
+  </body>
 </html>
