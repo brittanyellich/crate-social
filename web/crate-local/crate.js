@@ -12,6 +12,15 @@ let availableCrates = [];
 let crateFiles = [];
 let newFile = false;
 let searchRequest = 0;
+const hosted = document.body.dataset.authMode === 'atproto';
+if (hosted) {
+  document.querySelector('.environment').textContent = 'Hosted pilot';
+  document.querySelector('.storage').hidden = true;
+  element('login-description').textContent = 'Continue with your ATProto account.';
+  element('fixture-password').remove();
+  element('sign-in').method = 'post';
+  element('sign-in').action = '/oauth/login';
+}
 
 async function api(path, body) {
   const response = await fetch('/api/' + path, {
@@ -347,7 +356,8 @@ function signedOut() {
 
 async function loadCrates() {
   const current = ++directoryRequest;
-  const { crates } = await operation('list_crates');
+  const { crates, incomplete } = await operation('list_crates');
+  if (incomplete) element('status').textContent = 'Some Crate memberships could not be refreshed.';
   if (current !== directoryRequest) return;
   if (selectedSpace && !crates.some(crate => crate.space === selectedSpace)) clearCrate();
   if (availableCrates.some(previous => !crates.some(crate => crate.space === previous.space))) closeSearch();
@@ -437,7 +447,7 @@ window.addEventListener('focus', action(async () => {
   if (!element('workspace').hidden) await loadCrates();
 }));
 
-element('sign-in').addEventListener('submit', action(async event => {
+if (!hosted) element('sign-in').addEventListener('submit', action(async event => {
   const form = event.currentTarget;
   const credentials = Object.fromEntries(new FormData(form));
   try {
@@ -449,7 +459,12 @@ element('sign-in').addEventListener('submit', action(async event => {
 
 element('sign-out').addEventListener('click', action(async () => {
   if (!discardChanges()) return;
-  await api('logout', {});
+  if (hosted) {
+    const response = await fetch('/oauth/logout', { method: 'POST' });
+    if (!response.ok) throw new Error('Could not sign out.');
+  } else {
+    await api('logout', {});
+  }
   location.reload();
 }));
 
