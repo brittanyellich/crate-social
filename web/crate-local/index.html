@@ -21,31 +21,43 @@
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="m4 16-1 5 5-1L20 8l-4-4zM14 6l4 4"/></symbol>
     <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></symbol>
   </svg>
+  <div id="splash" class="splash" role="status" aria-label="Opening Crate"><svg class="crate-logo" viewBox="0 0 64 64" aria-hidden="true"><path class="crate-body" d="M10 24v20l22 11 22-11V24L32 35z"/><path class="crate-seam" d="M32 35v20M10 24l22 11 22-11"/><g class="crate-lid"><path d="M8 20 32 9l24 11-24 11z"/></g></svg></div>
   <header class="topbar">
     <div class="branding">
+      <button id="nav-toggle" class="icon-button nav-toggle" type="button" aria-label="Show crates and files" aria-expanded="false" aria-controls="workspace" hidden><svg aria-hidden="true"><use href="#i-menu"/></svg></button>
       <a href="/" class="brand">Crate<span>.</span></a>
       <span class="environment">Local AT test kit</span>
     </div>
+    <button id="search-toggle" class="icon-button search-toggle" type="button" aria-label="Search all crates" aria-expanded="false" aria-controls="global-search" hidden><svg aria-hidden="true"><use href="#i-search"/></svg></button>
     <form id="global-search" class="global-search field" role="search" hidden>
       <svg aria-hidden="true"><use href="#i-search"/></svg>
       <input id="global-query" type="search" aria-label="Search all Crates" placeholder="Search all crates" maxlength="512">
       <kbd aria-hidden="true">⌘K</kbd>
     </form>
     <details id="account" class="account" hidden>
-      <summary><span id="account-avatar" class="avatar"></span><span id="identity"></span></summary>
-      <div class="menu"><button id="sign-out" type="button">Sign out</button></div>
+      <summary aria-label="Account"><span id="account-avatar" class="avatar"></span><span id="identity"></span></summary>
+      <div class="menu"><div class="menu-person"><strong id="account-name"></strong><span id="account-handle"></span></div><button id="sign-out" type="button">Sign out</button></div>
     </details>
   </header>
   <main>
     <section id="login" class="login" hidden>
-      <h1>Open your Crates</h1>
-      <p id="login-description">Sign in with an agent-app-kit disposable account.</p>
-      <form id="sign-in">
-        <label>Handle <input name="identifier" autocomplete="username" required></label>
-        <label id="fixture-password">Password <input name="password" type="password" autocomplete="current-password" required></label>
-        <button class="primary">Sign in</button>
-      </form>
+      <div class="login-card">
+        <svg class="crate-logo" viewBox="0 0 64 64" aria-hidden="true"><path class="crate-body" d="M10 24v20l22 11 22-11V24L32 35z"/><path class="crate-seam" d="M32 35v20M10 24l22 11 22-11"/><g class="crate-lid"><path d="M8 20 32 9l24 11-24 11z"/></g></svg>
+        <h1>Open your Crates</h1>
+        <p id="login-description">Sign in with an agent-app-kit disposable account.</p>
+        <form id="sign-in">
+          <label for="identifier">Handle</label>
+          <div class="handle-field"><span aria-hidden="true">@</span><input id="identifier" name="identifier" autocomplete="username" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="alice.bsky.social" required aria-describedby="login-help login-error"></div>
+          <label id="fixture-password">Password <input name="password" type="password" autocomplete="current-password" required></label>
+          <p id="login-error" class="login-error" role="alert" hidden></p>
+          <button id="sign-in-button" class="primary">Sign in</button>
+        </form>
+        <p id="login-help" class="login-help">Use your Bluesky handle or any atproto account. <a href="https://atproto.com/guides/identity" target="_blank" rel="noopener">What’s an atproto account?</a></p>
+      </div>
     </section>
     <div id="workspace" class="workspace" hidden>
       <aside class="crate-sidebar" aria-labelledby="crates-title">
@@ -55,15 +67,7 @@
           <button id="refresh-crates" class="icon-button" type="button" title="Refresh Crates" aria-label="Refresh Crates"><svg aria-hidden="true"><use href="#i-refresh"/></svg></button>
         </div>
         <nav id="crates" aria-label="Accessible Crates"></nav>
-        <details id="new-community" class="new-community" hidden>
-          <summary>New community crate</summary>
-          <form method="post" action="/oauth/group-login">
-            <label>Community handle <input name="group" required maxlength="512" placeholder="community.example" autocomplete="off"></label>
-            <label>Crate name <input name="name" required maxlength="120" placeholder="Reading list"></label>
-            <p>You’ll approve this as an admin of the community. Every member can read the crate and add documents.</p>
-            <button type="submit">Create crate</button>
-          </form>
-        </details>
+        <button id="new-crate" class="new-crate" type="button" title="New crate" aria-label="New crate" hidden><svg aria-hidden="true"><use href="#i-plus"/></svg><span>New crate</span></button>
         <div class="storage"><svg aria-hidden="true"><use href="#i-db"/></svg><span>Stored on the local PDS<br><strong>vlpds.test</strong></span></div>
       </aside>
       <section id="files" class="files" aria-labelledby="space-title">
@@ -87,6 +91,7 @@
         <div id="document-toolbar" class="toolbar" hidden>
           <nav id="document-path" class="breadcrumbs" aria-label="Document path"></nav>
           <div class="document-actions">
+            <button id="manage-people" class="quiet" type="button" hidden><svg aria-hidden="true"><use href="#i-users"/></svg> People</button>
             <details id="document-menu">
               <summary class="quiet icon-button" aria-label="More actions"><svg aria-hidden="true"><use href="#i-more"/></svg></summary>
               <div class="menu"><button id="copy-markdown" type="button">Copy Markdown</button><button id="copy-uri" type="button">Copy record URI</button></div>
@@ -123,5 +128,48 @@
     </div>
     <p id="status" role="status"></p>
   </main>
+  <dialog id="new-crate-dialog" class="sheet" aria-labelledby="new-crate-title">
+    <form id="new-crate-form" method="post" action="/oauth/owner-action">
+      <header><h2 id="new-crate-title">New crate</h2><button class="icon-button" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button></header>
+      <input type="hidden" name="action" value="create">
+      <fieldset class="choices">
+        <legend>Who is it for?</legend>
+        <label class="choice"><input type="radio" name="kind" value="private" checked><span><strong>Just for me</strong><small>Only you can read and write it.</small></span></label>
+        <label class="choice"><input type="radio" name="kind" value="invite"><span><strong>Me and people I invite</strong><small>You own it. People you invite can read it and add documents.</small></span></label>
+        <label class="choice" id="community-choice"><input type="radio" name="kind" value="community"><span><strong>A community</strong><small>Owned by a group you’re an admin of. Every member can read it and add documents.</small></span></label>
+      </fieldset>
+      <label id="community-field" hidden>Community handle <input name="group" maxlength="512" placeholder="community.example" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <label>Crate name <input name="name" required maxlength="120" placeholder="Reading list"></label>
+      <p id="new-crate-note" class="sheet-note">Next, your account’s server asks you to approve creating it.</p>
+      <button class="primary wide" type="submit">Create crate</button>
+    </form>
+  </dialog>
+  <dialog id="members-dialog" class="sheet" aria-labelledby="members-title">
+    <div class="sheet-body">
+      <header><h2 id="members-title">People</h2><button class="icon-button" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button></header>
+      <div id="invite-created" class="invite-created" hidden>
+        <p><strong>They can access this crate now.</strong> Send them this link so it shows up in their Crate list. It works once, only for that account, for 14 days.</p>
+        <div class="copy-row"><input id="invite-link" readonly aria-label="Invite link"><button id="copy-invite" type="button">Copy</button></div>
+      </div>
+      <form id="invite-form" method="post" action="/oauth/owner-action">
+        <input type="hidden" name="action" value="invite"><input type="hidden" name="space">
+        <label for="invite-handle">Invite by handle</label>
+        <div class="copy-row"><div class="handle-field"><span aria-hidden="true">@</span><input id="invite-handle" name="handle" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="friend.bsky.social"></div><button id="lookup-invite" type="button">Look up</button></div>
+        <div id="invite-person" class="person-card" hidden></div>
+        <button id="send-invite" class="primary wide" type="submit" disabled>Invite</button>
+      </form>
+      <h3>Members</h3>
+      <ul id="member-list" class="member-list"></ul>
+      <form id="refresh-members" method="post" action="/oauth/owner-action"><input type="hidden" name="action" value="members"><input type="hidden" name="space"><button type="submit" class="link-button">Check for expired invites</button></form>
+      <p class="sheet-note">Inviting, removing and checking each ask your account’s server for approval.</p>
+    </div>
+  </dialog>
+  <dialog id="invite-dialog" class="sheet" aria-labelledby="invite-title">
+    <div class="sheet-body">
+      <header><h2 id="invite-title">Crate invite</h2><button class="icon-button" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button></header>
+      <div id="invite-detail"></div>
+      <button id="accept-invite" class="primary wide" type="button" hidden>Add to my crates</button>
+    </div>
+  </dialog>
 </body>
 </html>
