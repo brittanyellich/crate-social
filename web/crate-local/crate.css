@@ -407,3 +407,5 @@ span.invited:not(.crate-icon) { border: 0; padding: 1px 7px; font-size: 11px; fo
 .mcp-identity.is-agent .muted { color: var(--ink); }
 .mcp-identity.is-person { border-color: var(--warn-ink); background: var(--warn-bg); color: var(--warn-ink); }
 .agent-popover.flip { left: auto; right: 0; }
+.avatar .robot { width: 66%; height: 66%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.avatar .robot circle { fill: currentColor; stroke: none; }

@@ -55,6 +55,8 @@ Agent avatars are squircles. People avatars stay circles. This applies everywher
 }
 ```
 
+When an agent has no profile avatar, show a robot glyph instead of an initial: an inline SVG with `aria-hidden="true"` that uses `currentColor`, so it follows the theme. When there is no display name, the handle is the name, and the handle is not repeated on a second line.
+
 ## Dark mode and contrast
 
 All colors are theme variables: `--chip`, `--ink`, `--border`, `--card`, `--link`, `--muted`, `--accent`, `--selected`, `--warn-bg` and `--warn-ink`. Light and dark both work with no extra rules. `scripts/crate-hosted/theme.test.mjs` checks every pair for WCAG AA in both themes, including tag text on its chip (`ink` on `chip`) and the link (`link` on `chip`).

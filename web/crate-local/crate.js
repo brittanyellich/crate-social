@@ -235,18 +235,39 @@ document.addEventListener('keydown', event => {
   if (badge.contains(document.activeElement)) badge.querySelector('.agent-tag').focus();
 }, true);
 
+const svgNs = 'http://www.w3.org/2000/svg';
+function robotGlyph() {
+  const svg = document.createElementNS(svgNs, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.classList.add('robot');
+  for (const d of ['M12 3v3', 'M5 8h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z', 'M9 16h6', 'M2 12v3M22 12v3']) {
+    const path = document.createElementNS(svgNs, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  for (const cx of [9, 15]) {
+    const eye = document.createElementNS(svgNs, 'circle');
+    eye.setAttribute('cx', cx); eye.setAttribute('cy', 12); eye.setAttribute('r', 1.4);
+    svg.append(eye);
+  }
+  return svg;
+}
+
 function setAvatar(target, label, profile) {
   target.replaceChildren();
-  target.classList.toggle('agent', Boolean(profile?.agent?.principals?.length));
+  const agent = Boolean(profile?.agent?.principals?.length);
+  target.classList.toggle('agent', agent);
+  const fallback = () => agent ? target.replaceChildren(robotGlyph()) : (target.textContent = label[0].toUpperCase());
   if (profile?.avatar) {
     const image = document.createElement('img');
     image.src = profile.avatar;
     image.alt = (profile.displayName || label) + '’s avatar';
     image.referrerPolicy = 'no-referrer';
-    image.addEventListener('error', () => { target.textContent = label[0].toUpperCase(); });
+    image.addEventListener('error', fallback);
     target.append(image);
   } else {
-    target.textContent = label[0].toUpperCase();
+    fallback();
   }
 }
 
@@ -703,7 +724,8 @@ function personCard(person, extra) {
   name.append(person.displayName || person.handle, agentBadge(person));
   const handle = document.createElement('small');
   handle.textContent = person.handle === person.did ? person.did : '@' + person.handle;
-  text.append(name, handle);
+  text.append(name);
+  if (person.displayName) text.append(handle);
   card.append(avatar, text);
   if (extra) card.append(extra);
   return card;
