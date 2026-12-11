@@ -13,7 +13,8 @@
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
     <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
-    <symbol id="i-crate" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5m-9 5v8"/></symbol>
+    <symbol id="i-logo" viewBox="0 0 256 256"><g fill="#ffffff" stroke="#3730a3" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"><path d="M26 68 128 25 230 68 230 190 128 233 26 190Z"/><path d="M26 68 128 111 230 68M128 111V233" fill="none"/><path d="M60 82 162 39M94 97 196 54" fill="none"/><path d="M43 101V174M111 129V204M145 129V204M213 101V174" fill="none"/><path d="M43 165 94 116 111 134 60 184Z"/><path d="M145 165 213 136" fill="none"/><path d="M26 68 128 111 230 68V95L128 138 26 95Z"/><path d="M26 174 128 217 230 174V201L128 244 26 201Z" transform="translate(0 -11)"/></g><g fill="#3730a3"><circle cx="40" cy="87" r="4.5"/><circle cx="114" cy="118" r="4.5"/><circle cx="142" cy="118" r="4.5"/><circle cx="216" cy="87" r="4.5"/><circle cx="40" cy="181" r="4.5"/><circle cx="114" cy="212" r="4.5"/><circle cx="142" cy="212" r="4.5"/><circle cx="216" cy="181" r="4.5"/></g></symbol>
+    <symbol id="i-crate" viewBox="0 0 256 256"><path d="M26 68 128 25 230 68 230 190 128 233 26 190ZM26 68 128 111 230 68M128 111V233M60 82 162 39M94 97 196 54M77 115V196M179 115V196"/></symbol>
     <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></symbol>
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
     <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0"/></symbol>
@@ -25,11 +26,11 @@
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
     <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></symbol>
   </svg>
-  <div id="splash" class="splash" role="status" aria-label="Opening Crate"><svg class="crate-logo" viewBox="0 0 64 64" aria-hidden="true"><path class="crate-body" d="M10 24v20l22 11 22-11V24L32 35z"/><path class="crate-seam" d="M32 35v20M10 24l22 11 22-11"/><g class="crate-lid"><path d="M8 20 32 9l24 11-24 11z"/></g></svg></div>
+  <div id="splash" class="splash" role="status" aria-label="Opening Crate"><svg class="crate-logo" viewBox="0 0 256 256" aria-hidden="true"><g class="crate-body"><path d="M26 68 128 111 230 68 230 190 128 233 26 190Z"/><path class="line" d="M128 111V233M43 101V174M111 129V204M145 129V204M213 101V174M145 165 213 136"/><path d="M43 165 94 116 111 134 60 184Z"/><path d="M26 68 128 111 230 68V95L128 138 26 95Z"/><path d="M26 163 128 206 230 163V190L128 233 26 190Z"/></g><g class="crate-lid"><path d="M26 68 128 25 230 68 128 111Z"/><path class="line" d="M60 82 162 39M94 97 196 54"/></g><g class="crate-dots"><circle cx="40" cy="87" r="4.5"/><circle cx="114" cy="118" r="4.5"/><circle cx="142" cy="118" r="4.5"/><circle cx="216" cy="87" r="4.5"/><circle cx="40" cy="181" r="4.5"/><circle cx="114" cy="212" r="4.5"/><circle cx="142" cy="212" r="4.5"/><circle cx="216" cy="181" r="4.5"/></g></svg></div>
   <header class="topbar">
     <div class="branding">
       <button id="nav-toggle" class="icon-button nav-toggle" type="button" aria-label="Show crates and files" aria-expanded="false" aria-controls="workspace" hidden><svg aria-hidden="true"><use href="#i-menu"/></svg></button>
-      <a href="/" class="brand">Crate<span>.</span></a>
+      <a href="/" class="brand"><svg class="brand-logo" aria-hidden="true"><use href="#i-logo"/></svg>Crate<span>.</span></a>
       <span class="environment">Local AT test kit</span>
     </div>
     <button id="search-toggle" class="icon-button search-toggle" type="button" aria-label="Search all crates" aria-expanded="false" aria-controls="global-search" hidden><svg aria-hidden="true"><use href="#i-search"/></svg></button>
@@ -46,7 +47,7 @@
   <main>
     <section id="login" class="login" hidden>
       <div class="login-card">
-        <svg class="crate-logo" viewBox="0 0 64 64" aria-hidden="true"><path class="crate-body" d="M10 24v20l22 11 22-11V24L32 35z"/><path class="crate-seam" d="M32 35v20M10 24l22 11 22-11"/><g class="crate-lid"><path d="M8 20 32 9l24 11-24 11z"/></g></svg>
+        <svg class="crate-logo" viewBox="0 0 256 256" aria-hidden="true"><g class="crate-body"><path d="M26 68 128 111 230 68 230 190 128 233 26 190Z"/><path class="line" d="M128 111V233M43 101V174M111 129V204M145 129V204M213 101V174M145 165 213 136"/><path d="M43 165 94 116 111 134 60 184Z"/><path d="M26 68 128 111 230 68V95L128 138 26 95Z"/><path d="M26 163 128 206 230 163V190L128 233 26 190Z"/></g><g class="crate-lid"><path d="M26 68 128 25 230 68 128 111Z"/><path class="line" d="M60 82 162 39M94 97 196 54"/></g><g class="crate-dots"><circle cx="40" cy="87" r="4.5"/><circle cx="114" cy="118" r="4.5"/><circle cx="142" cy="118" r="4.5"/><circle cx="216" cy="87" r="4.5"/><circle cx="40" cy="181" r="4.5"/><circle cx="114" cy="212" r="4.5"/><circle cx="142" cy="212" r="4.5"/><circle cx="216" cy="181" r="4.5"/></g></svg>
         <h1>Open your Crates</h1>
         <p id="login-description">Sign in with an agent-app-kit disposable account.</p>
         <form id="sign-in">
