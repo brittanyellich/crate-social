@@ -6,7 +6,12 @@
   "preview_urls": false,
   "routes": [
     { "pattern": "crate.social/", "zone_name": "crate.social" },
-    { "pattern": "crate.social/community-landing/*", "zone_name": "crate.social" }
+    { "pattern": "crate.social/community-landing/*", "zone_name": "crate.social" },
+    { "pattern": "crate.social/library*", "zone_name": "crate.social" },
+    { "pattern": "crate.social/directory*", "zone_name": "crate.social" },
+    { "pattern": "crate.social/docs*", "zone_name": "crate.social" },
+    { "pattern": "crate.social/account*", "zone_name": "crate.social" },
+    { "pattern": "crate.social/catalog*", "zone_name": "crate.social" }
   ],
   "assets": {
     "directory": "./dist",

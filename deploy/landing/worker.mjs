@@ -12,6 +12,10 @@ export default {
       return response;
     }
     if (url.pathname.startsWith('/community-landing/')) return env.ASSETS.fetch(request);
+    // The catalog, directory, docs and account pages are retired; Crate is the app.
+    if (/^\/(library|directory|docs|account|catalog)(\/|\.html$|$)|^\/catalog-snapshot\.json$/.test(url.pathname)) {
+      return Response.redirect(new URL('/app/', url), 302);
+    }
     return new Response('Not found', { status: 404 });
   },
 };

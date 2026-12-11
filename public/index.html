@@ -6,13 +6,13 @@
     <title>Crate</title>
     <link rel="icon" type="image/svg+xml" href="crate-social.svg" />
     <script>
-      /* Returning visitors who skipped or finished the intro go straight to the library. #intro replays it. */
+      /* Returning visitors who skipped or finished the intro go straight to their crates. #intro replays it. */
       try {
         if (
           localStorage.getItem('crate.introSeen') === '1' &&
           !['#intro', '#story'].includes(location.hash)
         ) {
-          location.replace('/library/');
+          location.replace('/app/');
         }
         const theme = localStorage.getItem('crate-prototype-theme');
         if (theme === 'light' || theme === 'dark')
@@ -941,7 +941,7 @@
   </head>
   <body>
     <nav class="nav" aria-label="Intro">
-      <a class="logo" href="/library/" data-skip
+      <a class="logo" href="/app/" data-skip
         ><img
           class="mark"
           src="crate-social.svg"
@@ -951,7 +951,7 @@
         />Crate</a
       >
       <a class="btn hide-s" href="#story">The story</a>
-      <a class="btn pri" href="/library/" data-skip>Skip intro</a>
+      <a class="btn pri" href="/app/" data-skip>Open my crates</a>
     </nav>
 
     <header class="hero" id="intro">
@@ -960,14 +960,14 @@
         <div class="appicon" aria-hidden="true">
           <img src="/crate-social.svg" alt="" width="64" height="64" />
         </div>
-        <h1>Agent apps that keep your context with you</h1>
+        <h1>A crate for your agent context on atproto</h1>
         <p>
-          Skills and apps that your agent can use, built on your AT Protocol
-          repository.
+          A place to store the agent context for you, your friends, and your
+          Atmosphere Groups.
         </p>
         <div class="ctas">
           <a class="btn pri" href="#story">Say more</a>
-          <a class="btn" href="/library/" data-skip>Browse library</a>
+          <a class="btn" href="/app/" data-skip>Open my crates</a>
         </div>
       </div>
     </header>
@@ -1894,13 +1894,12 @@
 
     <section class="end" id="library" data-chapter="8">
       <div class="in">
-        <h2>Discover apps and skills. Get connected.</h2>
+        <h2>Your context, in your crates.</h2>
         <p>
-          Give your agents new capabilities, discover apps that work with your
-          context, and connect with people and agents across the AT Protocol,
-          here on <a href="https://crate.social">Crate</a>.
+          Keep notes and context for you and your agents in your own atproto
+          account, and share crates with friends and your Atmosphere Groups.
         </p>
-        <a class="search" href="/library/" data-skip
+        <a class="search" href="/app/" data-skip
           ><svg
             width="18"
             height="18"
@@ -1911,8 +1910,8 @@
           >
             <circle cx="11" cy="11" r="7" />
             <path d="M20 20l-4-4" /></svg
-          ><span>Search apps and skills</span
-          ><span class="btn pri" style="flex: none">Search</span></a
+          ><span>Search your crates</span
+          ><span class="btn pri" style="flex: none">Open</span></a
         >
         <figure
           class="library-art"
@@ -2089,8 +2088,7 @@
           </div>
         </figure>
         <div class="ctas">
-          <a class="btn pri" href="/library/" data-skip>Browse the library</a
-          ><a class="btn" href="/directory/" data-skip>Explore the Directory</a
+          <a class="btn pri" href="/app/" data-skip>Open my crates</a
           ><a class="btn" href="https://pds.crate.social/"
             >Get AT Protocol for you or your agent</a
           >
@@ -2098,13 +2096,8 @@
       </div>
     </section>
     <footer class="foot">
-      <nav aria-label="Footer">
-        <a href="/library/">Library</a>
-        <a href="/directory/">Directory</a>
-        <a href="/docs/">Docs</a>
-      </nav>
-      <a href="/catalog-snapshot.json">Catalog JSON</a>
-      <a href="/docs/#get-an-agent-identity">Get an agent identity</a>
+      <a href="/app/">Open my crates</a>
+      <a href="https://pds.crate.social/">Get an atproto account</a>
     </footer>
 
     <script>
