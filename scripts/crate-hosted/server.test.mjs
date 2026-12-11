@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+
+test('configured hosted launcher preserves landing bytes and guards private routes', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'crate-host-check-'));
+  const socket = createServer().listen(0, '127.0.0.1');
+  await once(socket, 'listening');
+  const port = socket.address().port;
+  await new Promise(resolve => socket.close(resolve));
+  const origin = 'https://crate.example';
+  const storageKeyFile = join(dir, 'storage-key');
+  const signingKeysFile = join(dir, 'oauth-keys.json');
+  const config = join(dir, 'config.json');
+  const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  await writeFile(storageKeyFile, randomBytes(32), { mode: 0o600 });
+  await writeFile(signingKeysFile, JSON.stringify([{ ...privateKey.export({ format: 'jwk' }), kid: 'pilot' }]), { mode: 0o600 });
+  await writeFile(config, JSON.stringify({
+    origin, storageKeyFile, signingKeysFile, database: join(dir, 'sessions.sqlite'),
+    entries: [{
+      name: 'Private fixture', mode: 'invited', recipientDid: 'did:plc:invitee',
+      space: 'at:space/did:plc:owner/social.crate.experimental.documents/notes',
+    }],
+    groupHosts: [],
+  }), { mode: 0o600 });
+
+  const child = spawn(process.execPath, ['scripts/crate-hosted/server.mjs'], {
+    env: { ...process.env, PORT: String(port), CRATE_HOSTED_CONFIG: config },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  try {
+    for await (const chunk of child.stdout) {
+      if (chunk.toString().includes('listening')) break;
+    }
+    const request = (path, options = {}) => new Promise((resolve, reject) => {
+      const incoming = httpRequest({
+        hostname: '127.0.0.1', port, path, method: options.method,
+        headers: { Host: 'crate.example', ...options.headers },
+      }, response => {
+        const chunks = [];
+        response.on('data', chunk => chunks.push(chunk));
+        response.on('end', () => resolve(new Response(Buffer.concat(chunks), {
+          status: response.statusCode, headers: response.headers,
+        })));
+        response.on('error', reject);
+      });
+      incoming.on('error', reject);
+      incoming.end();
+    });
+    const root = await request('/');
+    assert.equal(root.status, 200);
+    assert.deepEqual(Buffer.from(await root.arrayBuffer()), await readFile('public/index.html'));
+    const workspace = await request('/app/');
+    assert.equal(workspace.headers.get('cache-control'), 'private, no-store');
+    assert.match(await workspace.text(), /data-auth-mode="atproto"/);
+    assert.equal((await request('/assets/markdown-it.js')).status, 200);
+    const metadata = await (await request('/oauth/client-metadata.json')).json();
+    assert.equal(metadata.client_id, origin + '/oauth/client-metadata.json');
+    assert.equal(metadata.token_endpoint_auth_method, 'private_key_jwt');
+    assert.deepEqual(metadata.redirect_uris, [origin + '/oauth/callback']);
+    const jwks = await (await request('/oauth/jwks.json')).json();
+    assert.equal(jwks.keys[0].kid, 'pilot');
+    assert.equal(jwks.keys[0].d, undefined);
+    assert.equal((await request('/api/session')).status, 401);
+    assert.equal((await request('/api/crates')).status, 401);
+    assert.equal((await request('/oauth/login', { method: 'POST', headers: { Origin: 'https://other.example' } })).status, 403);
+    assert.equal((await request('/app/', { headers: { Host: 'other.example' } })).status, 421);
+  } finally {
+    if (child.exitCode === null && child.pid) {
+      child.kill();
+      await once(child, 'exit');
+    }
+    await rm(dir, { recursive: true, force: true });
+  }
+});
