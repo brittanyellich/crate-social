@@ -2,6 +2,7 @@ import { Router, json, urlencoded } from 'express';
 import { createBrowserOAuth } from './browser-oauth.mjs';
 import { communityCreation, communityRegistry } from './community.mjs';
 import { actorGroups, clientScope, createDiscovery, discoveryScope, groupCreationScope } from './discovery.mjs';
+import { agentFields, agentVerifier } from './agents.mjs';
 import { handleResolver } from './handles.mjs';
 import { publicFetch } from './public-network.mjs';
 import { inviteAcceptance, inviteRequests, ownedStore, ownerActions, ownerScope, OwnerError } from './owned.mjs';
@@ -13,6 +14,8 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
   const registry = communityRegistry(storage);
   const discovery = createDiscovery({ entries, groupHosts, registry: registry.list });
   const handles = handleResolver();
+  const verifyAgent = agentVerifier({ handleOf: handles, profile: handles.profile });
+  const agentOf = agentFields(verifyAgent);
   const store = ownedStore(storage);
   const actions = ownerActions({ store });
   const invites = inviteAcceptance({ store });
@@ -69,11 +72,14 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
   });
   const router = Router();
   const workspace = createHostedWorkspace({ discovery, handleOf: handles });
-  router.use(mcpRoutes({ origin, oauth, storage, scope: discoveryScope(groupHosts), workspace, handleOf: handles }).router);
+  router.use(mcpRoutes({ origin, oauth, storage, scope: discoveryScope(groupHosts), workspace, handleOf: handles, agentOf }).router);
   router.use('/oauth', urlencoded({ extended: false, limit: '4kb' }));
   router.use(oauth.router);
   router.use(discoveryRoutes({ viewer: oauth.viewer, discovery }));
-  const person = async did => ({ did, handle: await handles(did), ...(await handles.profile(did)) });
+  const person = async did => {
+    const [handle, profile, agent] = await Promise.all([handles(did), handles.profile(did), agentOf(did)]);
+    return { did, handle, ...profile, ...agent };
+  };
   const asked = run => async (viewer, body) => {
     try {
       return await run(viewer, body);
@@ -137,7 +143,7 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
   router.get('/api/session', async (req, res) => {
     const viewer = await oauth.viewer(req);
     if (!viewer) return res.status(401).json({ error: 'Sign in to see your Crates.' });
-    return res.json({ did: viewer.did, handle: viewer.handle, ...(await handles.profile(viewer.did)), canCreateCommunity: groupHosts.length > 0 });
+    return res.json({ did: viewer.did, handle: viewer.handle, ...(await handles.profile(viewer.did)), ...(await agentOf(viewer.did)), canCreateCommunity: groupHosts.length > 0 });
   });
   router.post('/api/operations/:name', json({ limit: '8kb' }), async (req, res) => {
     if (req.headers.origin !== origin) return res.sendStatus(403);

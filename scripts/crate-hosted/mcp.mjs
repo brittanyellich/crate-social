@@ -61,7 +61,7 @@ written to that account's repository, signed as you.
    your account from the People panel at https://crate.social/app/.
 `;
 
-export function mcpRoutes({ origin, oauth, storage, scope, workspace, handleOf }) {
+export function mcpRoutes({ origin, oauth, storage, scope, workspace, handleOf, agentOf = async () => ({}) }) {
   const resource = origin + '/mcp';
   const resourceMetadata = origin + '/.well-known/oauth-protected-resource/mcp';
   const callback = origin + '/oauth/mcp-callback';
@@ -113,9 +113,9 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, handleOf }
   });
 
   function page(res, status, title, body) {
-    return res.status(status).type('html').set({ 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'", 'X-Frame-Options': 'DENY' }).send(
+    return res.status(status).type('html').set({ 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'self'; img-src 'self' https://cdn.bsky.app; frame-ancestors 'none'", 'X-Frame-Options': 'DENY' }).send(
       '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
-      '<title>' + escape(title) + ' · Crate</title><link rel="stylesheet" href="/app/crate.css"></head><body><main class="notice">' + body + '</main></body></html>');
+      '<title>' + escape(title) + ' · Crate</title><link rel="stylesheet" href="/app/crate.css"><script src="/app/mcp-connect.js"></script></head><body><main class="notice">' + body + '</main></body></html>');
   }
 
   async function validRequest(query) {
@@ -146,12 +146,31 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, handleOf }
     const hint = typeof req.query.login_hint === 'string' && identifierPattern.test(req.query.login_hint.replace(/^@/, '')) ? req.query.login_hint.replace(/^@/, '') : '';
     res.cookie(flowCookie, flow, { ...cookieOptions, maxAge: flowTtl });
     return page(res, 200, 'Connect an agent',
-      '<h1>Connect ' + escape(checked.client.client_name) + ' to Crate</h1>' +
-      '<p>Sign in with <strong>the agent’s own atproto account</strong>. It will see the crates that account is a member of, and anything it saves is written to that account and shows as written by it.</p>' +
-      '<form method="post" action="/oauth/mcp/authorize" class="mcp-connect"><label>Agent’s handle <div class="handle-field"><span aria-hidden="true">@</span>' +
-      '<input name="identifier" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="agent.example.com" value="' + escape(hint) + '"></div></label>' +
+      '<h1>Sign your agent in</h1>' +
+      '<p>Connecting <strong>' + escape(checked.client.client_name) + '</strong> to Crate. Enter your agent’s handle (e.g. otto.yourhandle), not your own.</p>' +
+      '<form method="post" action="/oauth/mcp/authorize" class="mcp-connect"><label for="mcp-identifier">Agent’s handle</label><div class="handle-field"><span aria-hidden="true">@</span>' +
+      '<input id="mcp-identifier" name="identifier" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="otto.yourhandle" aria-describedby="mcp-identity" value="' + escape(hint) + '"></div>' +
+      '<div id="mcp-identity" class="mcp-identity" aria-live="polite"></div>' +
       '<button class="primary" type="submit">Continue</button></form>' +
-      '<p class="hint">Not your agent? Close this page. You can disconnect the agent from Crate at any time from the agent’s MCP settings.</p>');
+      '<p class="hint">It will see the crates the agent’s account is a member of, and anything it saves is written to that account. Not your agent? Close this page. You can disconnect it at any time from the agent’s MCP settings.</p>');
+  });
+
+  // Lets the connect page show whether a handle is an ident.link-verified
+  // agent. Public information only, resolved from handles, rate limited.
+  const lookups = new Map();
+  app.get('/oauth/mcp/identity', noStore, async (req, res) => {
+    const key = req.ip ?? 'unknown';
+    const now = Date.now();
+    const recent = (lookups.get(key) ?? []).filter(at => at > now - 60_000);
+    if (recent.length >= 30) return res.status(429).json({ error: 'Too many lookups. Try again in a minute.' });
+    lookups.delete(key);
+    lookups.set(key, [...recent, now]);
+    if (lookups.size > 5000) lookups.delete(lookups.keys().next().value);
+    const handle = typeof req.query.handle === 'string' ? req.query.handle.trim().replace(/^@/, '').toLowerCase() : '';
+    const did = handle.length <= 253 && !handle.startsWith('did:') && identifierPattern.test(handle) ? await handleOf.didOf?.(handle).catch(() => undefined) : undefined;
+    if (!did) return res.status(404).json({ found: false });
+    const { agent } = await agentOf(did).catch(() => ({}));
+    return res.json({ found: true, handle, agent: agent ? { principals: agent.principals.map(({ handle, avatar }) => ({ handle, ...(avatar && { avatar }) })) } : null });
   });
 
   app.post('/oauth/mcp/authorize', noStore, urlencoded({ extended: false, limit: '4kb' }), async (req, res) => {

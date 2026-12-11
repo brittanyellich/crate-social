@@ -25,6 +25,11 @@ function memoryBackend() {
 
 const agentDid = 'did:plc:agent';
 
+const people = { 'otto.example.com': 'did:plc:otto', 'person.example.com': 'did:plc:person' };
+const handleOf = Object.assign(async () => 'agent.example.com', { didOf: async handle => people[handle] });
+const agentOf = async did => did === 'did:plc:otto'
+  ? { agent: { principals: [{ did: 'did:plc:person', handle: 'person.example.com', avatar: 'https://cdn.bsky.app/a.jpg' }] } } : {};
+
 async function fixture() {
   const storage = createOAuthStorage(memoryBackend(), Buffer.alloc(32, 9));
   const revoked = new Set();
@@ -58,7 +63,7 @@ async function fixture() {
     },
   };
   const app = express();
-  app.use(mcpRoutes({ origin: 'https://crate.test', oauth, storage, scope: 'atproto', workspace, handleOf: async () => 'agent.example.com' }).router);
+  app.use(mcpRoutes({ origin: 'https://crate.test', oauth, storage, scope: 'atproto', workspace, handleOf, agentOf }).router);
   const server = app.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
   const base = 'http://127.0.0.1:' + server.address().port;
@@ -85,7 +90,11 @@ async function connect(f, { verifier = randomBytes(32).toString('base64url') } =
   });
   const prompt = await f.call('/oauth/mcp/authorize?' + query);
   assert.equal(prompt.status, 200);
-  assert.match(await prompt.text(), /Connect Test agent to Crate/);
+  const page = await prompt.text();
+  assert.match(page, /<h1>Sign your agent in<\/h1>/);
+  assert.match(page, /Enter your agent’s handle \(e\.g\. otto\.yourhandle\), not your own\./);
+  assert.match(page, /Connecting <strong>Test agent<\/strong>/);
+  assert.match(page, /<script src="\/app\/mcp-connect\.js"><\/script>/);
   const cookie = prompt.headers.get('set-cookie').split(';')[0];
   const started = await f.call('/oauth/mcp/authorize', { ...form({ identifier: '@agent.example.com' }), headers: { ...form({}).headers, cookie } });
   assert.equal(started.status, 303);
@@ -158,4 +167,35 @@ test('rejects a wrong PKCE verifier, a foreign redirect and an unregistered clie
     assert.equal(allowedRedirect('http://evil.example/cb'), false);
     assert.equal(allowedRedirect('com.example.app:/cb'), true);
   } finally { f.close(); }
+});
+
+test('the identity lookup tells agents from people, and never blocks a person from continuing', async () => {
+  const f = await fixture();
+  try {
+    const agent = await (await f.call('/oauth/mcp/identity?handle=@Otto.example.com')).json();
+    assert.deepEqual(agent, { found: true, handle: 'otto.example.com', agent: { principals: [{ handle: 'person.example.com', avatar: 'https://cdn.bsky.app/a.jpg' }] } });
+    const person = await (await f.call('/oauth/mcp/identity?handle=person.example.com')).json();
+    assert.deepEqual(person, { found: true, handle: 'person.example.com', agent: null });
+    assert.equal((await f.call('/oauth/mcp/identity?handle=nobody.example.com')).status, 404);
+    assert.equal((await f.call('/oauth/mcp/identity?handle=did:plc:otto')).status, 404);
+
+    const registered = await (await f.call('/oauth/mcp/register', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ client_name: 'Test agent', redirect_uris: ['http://127.0.0.1:7777/cb'] }),
+    })).json();
+    const prompt = await f.call('/oauth/mcp/authorize?' + new URLSearchParams({
+      response_type: 'code', client_id: registered.client_id, redirect_uri: 'http://127.0.0.1:7777/cb',
+      code_challenge: 'a'.repeat(43), code_challenge_method: 'S256',
+    }));
+    const cookie = prompt.headers.get('set-cookie').split(';')[0];
+    const started = await f.call('/oauth/mcp/authorize', { ...form({ identifier: 'person.example.com' }), headers: { ...form({}).headers, cookie } });
+    assert.equal(started.status, 303);
+    assert.ok(f.calls.some(call => call[0] === 'authorize' && call[1] === 'person.example.com'));
+
+    let limited;
+    for (let i = 0; i < 40 && !limited; i++) limited = (await f.call('/oauth/mcp/identity?handle=otto.example.com')).status === 429;
+    assert.ok(limited);
+  } finally {
+    f.close();
+  }
 });

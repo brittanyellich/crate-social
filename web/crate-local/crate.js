@@ -157,8 +157,83 @@ function profileOf(did) {
   return profiles.get(did);
 }
 
+let agentPopovers = 0;
+let openAgentBadge;
+function closeAgentBadge(badge = openAgentBadge) {
+  if (!badge) return;
+  badge.querySelector('.agent-popover').hidden = true;
+  badge.querySelector('.agent-tag').setAttribute('aria-expanded', 'false');
+  if (openAgentBadge === badge) openAgentBadge = undefined;
+}
+// The "Agent" tag for accounts whose ident.link relationship the server
+// verified both ways. Hover, focus or tap shows who the agent acts for.
+function agentBadge(person) {
+  const principals = person?.agent?.principals;
+  if (!principals?.length) return document.createDocumentFragment();
+  const badge = document.createElement('span');
+  badge.className = 'agent-badge';
+  const id = 'agent-popover-' + ++agentPopovers;
+  const tag = document.createElement('button');
+  tag.type = 'button';
+  tag.className = 'agent-tag';
+  tag.setAttribute('aria-expanded', 'false');
+  tag.setAttribute('aria-controls', id);
+  tag.setAttribute('aria-describedby', id);
+  const hidden = text => { const span = document.createElement('span'); span.className = 'visually-hidden'; span.textContent = text; return span; };
+  tag.append(hidden(' ('), 'Agent', hidden(')'));
+  const popover = document.createElement('span');
+  popover.className = 'agent-popover';
+  popover.id = id;
+  popover.setAttribute('role', 'group');
+  popover.setAttribute('aria-label', 'Agent of');
+  popover.hidden = true;
+  const title = document.createElement('strong');
+  title.textContent = 'Agent of';
+  popover.append(title);
+  for (const principal of principals) {
+    const row = document.createElement('span');
+    row.className = 'agent-principal';
+    const avatar = document.createElement('span');
+    avatar.className = 'avatar';
+    setAvatar(avatar, principal.handle || principal.did, principal);
+    const link = document.createElement('a');
+    link.href = 'https://bsky.app/profile/' + encodeURIComponent(principal.handle || principal.did);
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = principal.handle === principal.did ? principal.did : '@' + principal.handle;
+    row.append(avatar, link);
+    popover.append(row);
+  }
+  badge.append(tag, popover);
+  const open = () => {
+    if (openAgentBadge && openAgentBadge !== badge) closeAgentBadge();
+    popover.hidden = false;
+    tag.setAttribute('aria-expanded', 'true');
+    openAgentBadge = badge;
+  };
+  tag.addEventListener('click', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (tag.getAttribute('aria-expanded') === 'true' && !badge.matches(':hover')) closeAgentBadge(badge); else open();
+  });
+  badge.addEventListener('mouseenter', open);
+  badge.addEventListener('mouseleave', () => { if (!badge.contains(document.activeElement)) closeAgentBadge(badge); });
+  badge.addEventListener('focusin', open);
+  badge.addEventListener('focusout', event => { if (!badge.contains(event.relatedTarget)) closeAgentBadge(badge); });
+  badge.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || popover.hidden) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeAgentBadge(badge);
+    tag.focus();
+  });
+  return badge;
+}
+document.addEventListener('click', event => { if (openAgentBadge && !openAgentBadge.contains(event.target)) closeAgentBadge(); });
+
 function setAvatar(target, label, profile) {
   target.replaceChildren();
+  target.classList.toggle('agent', Boolean(profile?.agent?.principals?.length));
   if (profile?.avatar) {
     const image = document.createElement('img');
     image.src = profile.avatar;
@@ -188,7 +263,9 @@ function showDocument(record) {
   element('copy-markdown').hidden = false;
   setAvatar(element('author-avatar'), record.authorHandle, {});
   profileOf(record.authorDid).then(profile => {
-    if (openRecord === record) setAvatar(element('author-avatar'), record.authorHandle, profile);
+    if (openRecord !== record) return;
+    setAvatar(element('author-avatar'), record.authorHandle, profile);
+    element('attribution').append(agentBadge(profile));
   });
   const author = document.createElement('strong');
   author.textContent = record.authorHandle;
@@ -454,7 +531,7 @@ async function signedIn(viewer) {
   element('account').hidden = false;
   element('identity').textContent = viewer.handle;
   setAvatar(element('account-avatar'), viewer.handle, viewer);
-  element('account-name').textContent = viewer.displayName || viewer.handle;
+  element('account-name').replaceChildren(viewer.displayName || viewer.handle, agentBadge(viewer));
   element('account-handle').textContent = '@' + viewer.handle;
   element('account-handle').hidden = !viewer.displayName;
   element('global-search').hidden = false;
@@ -474,7 +551,7 @@ async function signedIn(viewer) {
     if (requested || params.has('invite')) history.replaceState(null, '', location.pathname);
     if (created) {
       await openCrate(created);
-      if (params.has('manage')) await openPeople(created, hash.get('invite'), params.get('expired'));
+      if (params.has('manage')) await openPeople(created, hash.get('invite'), params.get('expired'), hash.get('for'));
     }
     let pendingInvite = params.get('invite');
     try {
@@ -619,7 +696,7 @@ function personCard(person, extra) {
   setAvatar(avatar, person.handle || person.did, person);
   const text = document.createElement('span');
   const name = document.createElement('strong');
-  name.textContent = person.displayName || person.handle;
+  name.append(person.displayName || person.handle, agentBadge(person));
   const handle = document.createElement('small');
   handle.textContent = person.handle === person.did ? person.did : '@' + person.handle;
   text.append(name, handle);
@@ -717,7 +794,7 @@ async function loadRequests(crate) {
   }
 }
 
-async function openPeople(crate, token, expired) {
+async function openPeople(crate, token, expired, recipient) {
   peopleSpace = crate.space;
   if (crate.mode === 'invited') return openMemberPeople(crate);
   element('owner-people').hidden = false;
@@ -727,9 +804,20 @@ async function openPeople(crate, token, expired) {
   element('members-title').textContent = 'People in ' + crate.name;
   element('invite-created').hidden = !token;
   if (token) element('invite-link').value = location.origin + '/app/?invite=' + encodeURIComponent(token);
+  const added = element('invite-added');
+  added.replaceChildren('They can access this crate now.');
+  if (token && recipient) profileOf(recipient).then(person => {
+    if (!person.handle) return;
+    const name = document.createElement('span');
+    name.textContent = person.displayName || person.handle;
+    added.replaceChildren(name, agentBadge(person), ' was added. They can access this crate now.');
+  });
   element('invite-form').reset();
   element('invite-form').elements.space.value = crate.space;
   element('invite-person').hidden = true;
+  element('invite-agent-hint').hidden = true;
+  element('invite-handle').placeholder = 'friend.bsky.social';
+  element('invite-handle').removeAttribute('aria-describedby');
   element('send-invite').disabled = true;
   element('member-list').textContent = 'Loading…';
   element('members-dialog').showModal();
@@ -794,6 +882,12 @@ element('ask-form').addEventListener('submit', action(async () => {
   if (crate) await openMemberPeople(crate);
   element('status').textContent = 'Request sent to the owner.';
 }));
+element('invite-agent').addEventListener('click', () => {
+  element('invite-agent-hint').hidden = false;
+  element('invite-handle').placeholder = 'otto.yourhandle';
+  element('invite-handle').setAttribute('aria-describedby', 'invite-agent-hint');
+  element('invite-handle').focus();
+});
 element('invite-handle').addEventListener('input', () => {
   invitee = undefined;
   element('send-invite').disabled = true;
