@@ -13,6 +13,23 @@ let availableCrates = [];
 let crateFiles = [];
 let newFile = false;
 let searchRequest = 0;
+const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+function themeChoice() {
+  try { const saved = localStorage.getItem('crate.theme'); if (['light', 'dark', 'system'].includes(saved)) return saved; } catch {}
+  return 'system';
+}
+function applyTheme(choice = themeChoice()) {
+  const theme = choice === 'system' ? (darkQuery.matches ? 'dark' : 'light') : choice;
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name=theme-color]').content = theme === 'dark' ? '#13111d' : '#f8f7fc';
+  for (const input of document.querySelectorAll('input[name=theme]')) input.checked = input.value === choice;
+}
+applyTheme();
+darkQuery.addEventListener('change', () => applyTheme());
+for (const input of document.querySelectorAll('input[name=theme]')) input.addEventListener('change', () => {
+  try { localStorage.setItem('crate.theme', input.value); } catch {}
+  applyTheme(input.value);
+});
 const hosted = document.body.dataset.authMode === 'atproto';
 if (hosted) {
   document.querySelector('.environment').remove();
@@ -780,3 +797,48 @@ try {
 handleTypeahead(element('identifier'));
 handleTypeahead(newCrateForm.elements.group);
 handleTypeahead(element('invite-handle'), { onSelect: () => element('lookup-invite').click() });
+
+const mcpUrl = location.origin + '/mcp';
+element('mcp-url').value = mcpUrl;
+for (const span of document.querySelectorAll('[data-mcp-url]')) span.textContent = mcpUrl;
+element('connect-agent').addEventListener('click', () => {
+  element('account').open = false;
+  element('agent-dialog').showModal();
+  element('copy-mcp-url').focus();
+});
+element('agent-dialog').addEventListener('close', () => setTimeout(() => document.querySelector('#account summary').focus()));
+for (const button of document.querySelectorAll('#agent-dialog [data-copy]')) button.addEventListener('click', async () => {
+  const source = element(button.dataset.copy);
+  const text = source.value ?? source.textContent;
+  let copied = false;
+  try { await navigator.clipboard.writeText(text); copied = true; } catch {}
+  if (!copied) {
+    if (source.select) source.select(); else getSelection().selectAllChildren(source);
+    try { copied = document.execCommand('copy'); } catch {}
+  }
+  element('copy-status').textContent = copied ? 'Copied!' : 'Press Ctrl+C or ⌘C to copy the selected text';
+  if (!copied) return;
+  button.textContent = 'Copied!';
+  setTimeout(() => { button.textContent = 'Copy'; element('copy-status').textContent = ''; }, 2000);
+});
+const tabs = [...document.querySelectorAll('#agent-dialog [role=tab]')];
+function selectTab(tab) {
+  for (const other of tabs) {
+    const selected = other === tab;
+    other.setAttribute('aria-selected', selected);
+    other.tabIndex = selected ? 0 : -1;
+    element(other.getAttribute('aria-controls')).hidden = !selected;
+  }
+  tab.focus();
+}
+for (const tab of tabs) {
+  tab.addEventListener('click', () => selectTab(tab));
+  tab.addEventListener('keydown', event => {
+    const at = tabs.indexOf(tab);
+    const next = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    selectTab(tabs[(next + tabs.length) % tabs.length]);
+  });
+}
+window.addEventListener('storage', event => { if (event.key === 'crate.theme') applyTheme(); });

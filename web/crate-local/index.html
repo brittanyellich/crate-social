@@ -3,7 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f7fc">
   <title>Crate</title>
+  <script>(()=>{let t;try{t=localStorage.getItem('crate.theme')}catch{}if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t;document.querySelector('meta[name=theme-color]').content=t==='dark'?'#13111d':'#f8f7fc'})()</script>
   <link rel="stylesheet" href="/app/crate.css">
   <script type="module" src="/app/crate.js"></script>
 </head>
@@ -41,7 +43,7 @@
     </form>
     <details id="account" class="account" hidden>
       <summary aria-label="Account"><span id="account-avatar" class="avatar"></span><span id="identity"></span></summary>
-      <div class="menu"><div class="menu-person"><strong id="account-name"></strong><span id="account-handle"></span></div><button id="sign-out" type="button">Sign out</button></div>
+      <div class="menu"><div class="menu-person"><strong id="account-name"></strong><span id="account-handle"></span></div><button id="connect-agent" class="primary add-agent" type="button" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-plus"/></svg>Add your agent</button><fieldset class="theme-choice"><legend>Theme</legend><div class="segmented"><label><input type="radio" name="theme" value="light">Light</label><label><input type="radio" name="theme" value="dark">Dark</label><label><input type="radio" name="theme" value="system">System</label></div></fieldset><button id="sign-out" type="button">Sign out</button></div>
     </details>
   </header>
   <main>
@@ -163,6 +165,20 @@
       <ul id="member-list" class="member-list"></ul>
       <form id="refresh-members" method="post" action="/oauth/owner-action"><input type="hidden" name="action" value="members"><input type="hidden" name="space"><button type="submit" class="link-button">Check for expired invites</button></form>
       <p class="sheet-note">Inviting, removing and checking each ask your account’s server for approval.</p>
+    </div>
+  </dialog>
+  <dialog id="agent-dialog" class="sheet" aria-labelledby="agent-title">
+    <div class="sheet-body">
+      <header><h2 id="agent-title">Add your agent</h2><button class="icon-button" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button></header>
+      <label for="mcp-url">Crate MCP server URL</label>
+      <div class="copy-row mcp-row"><input id="mcp-url" class="mcp-url" readonly value="https://crate.social/mcp"><button id="copy-mcp-url" class="primary" type="button" data-copy="mcp-url">Copy</button></div>
+      <div class="tabs" role="tablist" aria-label="Setup instructions"><button id="tab-claude" role="tab" type="button" aria-controls="panel-claude" aria-selected="true">Claude Code</button><button id="tab-codex" role="tab" type="button" aria-controls="panel-codex" aria-selected="false" tabindex="-1">Codex</button><button id="tab-claude-ai" role="tab" type="button" aria-controls="panel-claude-ai" aria-selected="false" tabindex="-1">Claude.ai / Desktop</button><button id="tab-json" role="tab" type="button" aria-controls="panel-json" aria-selected="false" tabindex="-1">JSON</button></div>
+      <div id="panel-claude" class="tab-panel" role="tabpanel" aria-labelledby="tab-claude" tabindex="0"><h3 id="snippet-claude-label">Claude Code command</h3><div class="copy-row"><pre id="snippet-claude" aria-labelledby="snippet-claude-label"><code>claude mcp add --transport http crate <span data-mcp-url>https://crate.social/mcp</span></code></pre><button type="button" data-copy="snippet-claude" aria-label="Copy Claude Code command">Copy</button></div></div>
+      <div id="panel-codex" class="tab-panel" role="tabpanel" aria-labelledby="tab-codex" tabindex="0" hidden><h3 id="snippet-codex-label">Codex command</h3><div class="copy-row"><pre id="snippet-codex" aria-labelledby="snippet-codex-label"><code>codex mcp add crate --url <span data-mcp-url>https://crate.social/mcp</span></code></pre><button type="button" data-copy="snippet-codex" aria-label="Copy Codex command">Copy</button></div></div>
+      <div id="panel-claude-ai" class="tab-panel" role="tabpanel" aria-labelledby="tab-claude-ai" tabindex="0" hidden><ol class="steps"><li>Open <strong>Settings → Connectors</strong>.</li><li>Choose <strong>Add custom connector</strong>.</li><li>Name it <strong>Crate</strong> and paste the URL: <span class="copy-row"><code id="snippet-connector"><span data-mcp-url>https://crate.social/mcp</span></code><button type="button" data-copy="snippet-connector" aria-label="Copy connector URL">Copy</button></span></li><li>Select <strong>Add</strong>, then <strong>Connect</strong>, and sign in with your agent’s atproto handle.</li></ol></div>
+      <div id="panel-json" class="tab-panel" role="tabpanel" aria-labelledby="tab-json" tabindex="0" hidden><h3 id="snippet-json-label">JSON config</h3><div class="copy-row"><pre id="snippet-json" aria-labelledby="snippet-json-label"><code>{ "mcpServers": { "crate": { "type": "http", "url": "<span data-mcp-url>https://crate.social/mcp</span>" } } }</code></pre><button type="button" data-copy="snippet-json" aria-label="Copy JSON config">Copy</button></div></div>
+      <p class="sheet-note">Agents sign in with their own atproto account, not yours. Invite that account to the crates it should use.</p>
+      <p id="copy-status" class="visually-hidden" aria-live="polite"></p>
     </div>
   </dialog>
   <dialog id="invite-dialog" class="sheet" aria-labelledby="invite-title">

@@ -14,7 +14,7 @@
         ) {
           location.replace('/app/');
         }
-        const theme = localStorage.getItem('crate-prototype-theme');
+        const theme = localStorage.getItem('crate.theme') || localStorage.getItem('crate-prototype-theme');
         if (theme === 'light' || theme === 'dark')
           document.documentElement.dataset.theme = theme;
       } catch (e) {}
