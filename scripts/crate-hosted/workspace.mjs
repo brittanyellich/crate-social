@@ -2,6 +2,7 @@ import { SpaceReader } from '@atproto/lex-space';
 import { SpaceRef } from '@atproto/syntax';
 import lexicon from '../../lexicons/social.crate.experimental.document.json' with { type: 'json' };
 import { discoveryCredentials } from './discovery.mjs';
+import { handleResolver } from './handles.mjs';
 import { publicFetch } from './public-network.mjs';
 
 const spaceType = 'social.crate.experimental.documents';
@@ -66,7 +67,8 @@ async function writeOwn(viewer, nsid, body) {
   return result;
 }
 
-export function createHostedWorkspace({ discovery, reader = readSpace }) {
+export function createHostedWorkspace({ discovery, reader = readSpace, handleOf = handleResolver() }) {
+  const named = async items => Promise.all(items.map(async item => ({ ...item, authorHandle: await handleOf(item.authorDid) })));
   async function find(viewer, space) {
     const { crates, incomplete } = await discovery.list(viewer);
     const crate = crates.find(crate => crate.space === space);
@@ -124,7 +126,7 @@ export function createHostedWorkspace({ discovery, reader = readSpace }) {
         const crate = await find(viewer, space);
         const canWrite = crate.mode === 'group';
         return {
-          documents: (await records(viewer, space)).map(record => metadata({ ...record, canEdit: canWrite && record.authorDid === viewer.did })),
+          documents: await named((await records(viewer, space)).map(record => metadata({ ...record, canEdit: canWrite && record.authorDid === viewer.did }))),
           canWrite,
         };
       }
@@ -158,9 +160,9 @@ export function createHostedWorkspace({ discovery, reader = readSpace }) {
           throw new WorkspaceError(400, 'Enter a search query.');
         }
         const term = query.trim().toLowerCase();
-        return { matches: (await records(viewer, space))
+        return { matches: await named((await records(viewer, space))
           .filter(record => (record.path + '\n' + record.markdown).toLowerCase().includes(term))
-          .slice(0, 50).map(metadata) };
+          .slice(0, 50).map(metadata)) };
       }
       if (operation === 'get_record') {
         if (typeof space !== 'string' || typeof uri !== 'string' || !uri.startsWith(space + '/')) {
@@ -175,7 +177,7 @@ export function createHostedWorkspace({ discovery, reader = readSpace }) {
         const record = showRecord({ ...body, repo });
         if (!record || record.uri !== uri) throw new WorkspaceError(404, 'Document unavailable.');
         const crate = await find(viewer, space);
-        return { ...record, canEdit: crate.mode === 'group' && repo === viewer.did };
+        return { ...record, authorHandle: await handleOf(repo), canEdit: crate.mode === 'group' && repo === viewer.did };
       }
       throw new WorkspaceError(400, 'Unknown operation.');
     },
