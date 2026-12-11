@@ -28,13 +28,20 @@ export function discoveryCredentials(session, fetch = publicFetch) {
   });
 }
 
+// OAuth rpc: scopes and service auth name the host's #atgrp service, not just its DID.
+export function serviceAudience(host) {
+  return host.audience.includes('#') ? host.audience : host.audience + '#atgrp';
+}
+
+const lookupError = (reason, status) => Object.assign(new Error('Group Host membership unavailable: ' + reason), { reason, status });
+
 export async function actorGroups(viewer, host, fetch) {
-  const authorization = new URLSearchParams({ aud: host.audience, lxm: groupMembershipMethod });
+  const authorization = new URLSearchParams({ aud: serviceAudience(host), lxm: groupMembershipMethod });
   const tokenResponse = await viewer.session.fetchHandler('/xrpc/com.atproto.server.getServiceAuth?' + authorization, {
     signal: AbortSignal.timeout(5000),
   });
   const token = tokenResponse.ok && (await tokenResponse.json()).token;
-  if (typeof token !== 'string') throw new Error('Group Host service authorization unavailable');
+  if (typeof token !== 'string') throw lookupError('service-auth', tokenResponse.status);
 
   let cursor;
   const memberships = new Set();
@@ -46,7 +53,7 @@ export async function actorGroups(viewer, host, fetch) {
       signal: AbortSignal.timeout(5000),
       redirect: 'error',
     });
-    if (!response.ok) throw new Error('Group Host membership unavailable');
+    if (!response.ok) throw lookupError('host', response.status);
     const body = await response.json();
     for (const group of body.groups) {
       if (didPattern.test(group.did) && !group.deactivated) memberships.add(group.did);
@@ -59,7 +66,7 @@ export async function actorGroups(viewer, host, fetch) {
 
 export function discoveryScope(groupHosts = []) {
   const groupScopes = groupHosts.map(host =>
-    'rpc:' + groupMembershipMethod + '?' + new URLSearchParams({ aud: host.audience }));
+    'rpc:' + groupMembershipMethod + '?' + new URLSearchParams({ aud: serviceAudience(host) }));
   return ['atproto', viewerSpaceScope, ...new Set(groupScopes)].join(' ');
 }
 
@@ -108,6 +115,7 @@ export function createDiscovery({ entries, groupHosts, registry = async () => []
       const groups = new Map();
       const crates = new Map();
       let incomplete = false;
+      const reasons = new Set();
       const known = new Set(configured.map(entry => entry.ref.toString()));
       const created = [];
       for (const entry of await registry()) {
@@ -124,9 +132,11 @@ export function createDiscovery({ entries, groupHosts, registry = async () => []
           if (!groups.has(entry.host.audience)) {
             try {
               groups.set(entry.host.audience, await actorGroups(viewer, entry.host, fetch));
-            } catch {
+            } catch (failure) {
               groups.set(entry.host.audience, new Set());
               incomplete = true;
+              reasons.add('group-host:' + (failure.reason ?? 'error'));
+              console.error('Group membership lookup failed:', failure.reason, failure.status ?? '');
             }
           }
           if (!groups.get(entry.host.audience).has(entry.groupDid)) continue;
@@ -139,13 +149,16 @@ export function createDiscovery({ entries, groupHosts, registry = async () => []
         } catch (failure) {
           const denied = ['SpaceNotFound', 'SpaceDeleted', 'NotAuthorized', 'AppNotAuthorized', 'UserNotAuthorized']
             .includes(failure.error);
-          if (!denied) incomplete = true;
+          if (!denied) {
+            incomplete = true;
+            reasons.add('space:' + (failure.error ?? 'error'));
+          }
           continue;
         }
         const space = entry.ref.toString();
         crates.set(space, { space, name: entry.name, mode: entry.mode });
       }
-      return { crates: [...crates.values()], incomplete };
+      return { crates: [...crates.values()], incomplete, ...(reasons.size && { reasons: [...reasons] }) };
     },
   };
 }
