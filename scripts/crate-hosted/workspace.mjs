@@ -2,6 +2,7 @@ import { SpaceReader } from '@atproto/lex-space';
 import { SpaceRef } from '@atproto/syntax';
 import lexicon from '../../lexicons/social.crate.experimental.document.json' with { type: 'json' };
 import { discoveryCredentials } from './discovery.mjs';
+import { handleResolver } from './handles.mjs';
 import { publicFetch } from './public-network.mjs';
 
 const spaceType = 'social.crate.experimental.documents';
@@ -9,6 +10,13 @@ const collection = lexicon.id;
 const limits = lexicon.defs.main.record.properties;
 const recordKey = /^[234567abcdefghij][234567abcdefghijklmnopqrstuvwxyz]{12}$/;
 const didPattern = /^did:[a-z0-9]+:[A-Za-z0-9.:%_-]+$/;
+
+// Write receipts name the record in the writer's repo; Crate addresses it
+// within the Space, as reads do.
+function toSpaceUri(space, uri, repo) {
+  const key = String(uri).split('/').pop();
+  return [space, repo, collection, key].join('/');
+}
 
 export class WorkspaceError extends Error {
   constructor(status, message) {
@@ -37,13 +45,42 @@ function showRecord({ uri, cid, repo, value }) {
   };
 }
 
-export function createReadOnlyWorkspace({ discovery, reader = readSpace }) {
-  async function open(viewer, space) {
+function validDocument(path, markdown) {
+  if (typeof path !== 'string' || !path.trim() || Buffer.byteLength(path) > limits.path.maxLength ||
+      /[\\\x00-\x1f\x7f]/.test(path) || path.split('/').some(segment => !segment.trim() || segment === '.' || segment === '..')) {
+    throw new WorkspaceError(400, 'Enter a file path like notes/plan.md.');
+  }
+  if (typeof markdown !== 'string' || Buffer.byteLength(markdown) > limits.markdown.maxLength) {
+    throw new WorkspaceError(400, 'The document is too long.');
+  }
+}
+
+async function writeOwn(viewer, nsid, body) {
+  const response = await viewer.session.fetchHandler('/xrpc/' + nsid, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    console.error('Crate write failed:', nsid, response.status, result.error, result.message);
+    throw new WorkspaceError(response.status === 403 ? 403 : 503, 'The document could not be saved.');
+  }
+  return result;
+}
+
+export function createHostedWorkspace({ discovery, reader = readSpace, handleOf = handleResolver() }) {
+  const named = async items => Promise.all(items.map(async item => ({ ...item, authorHandle: await handleOf(item.authorDid) })));
+  async function find(viewer, space) {
     const { crates, incomplete } = await discovery.list(viewer);
-    if (!crates.some(crate => crate.space === space)) {
+    const crate = crates.find(crate => crate.space === space);
+    if (!crate) {
       if (incomplete) throw new WorkspaceError(503, 'Crate access could not be confirmed.');
       throw new WorkspaceError(403, 'Crate access denied.');
     }
+    return crate;
+  }
+
+  async function open(viewer, space) {
+    await find(viewer, space);
     return reader(viewer, space);
   }
 
@@ -57,11 +94,23 @@ export function createReadOnlyWorkspace({ discovery, reader = readSpace }) {
       else writers.add(entry.repo);
       if (writers.size > 100) throw new WorkspaceError(503, 'This Crate exceeds the pilot search limit.');
     }
+    // The authority drops a member from the writer set when they leave the
+    // group, and adds them back only at their next write. Their documents stay
+    // in their own repo, so a returning member still sees their own.
+    const self = !writers.has(viewer.did);
+    if (self) writers.add(viewer.did);
     const records = [];
     for (const repo of writers) {
+      const own = self && repo === viewer.did;
       let cursor;
       for (let page = 0; page < 10; page++) {
-        const result = await client.listRecords({ repo, collection, cursor, limit: 100, signal });
+        let result;
+        try {
+          result = await client.listRecords({ repo, collection, cursor, limit: 100, signal });
+        } catch (error) {
+          if (own) break;
+          throw error;
+        }
         for (const row of result.body.records) {
           if (row.collection !== collection || !recordKey.test(row.rkey)) continue;
           const uri = [space, repo, collection, row.rkey].join('/');
@@ -83,19 +132,49 @@ export function createReadOnlyWorkspace({ discovery, reader = readSpace }) {
   const metadata = ({ markdown: _markdown, ...record }) => record;
 
   return {
-    async run(viewer, operation, { space, uri, query } = {}) {
+    async run(viewer, operation, { space, uri, query, path, markdown, expectedCid } = {}) {
       if (operation === 'list_crates') return discovery.list(viewer);
       if (operation === 'list_documents') {
-        return { documents: (await records(viewer, space)).map(metadata), canWrite: false };
+        const crate = await find(viewer, space);
+        const canWrite = crate.mode === 'group';
+        return {
+          documents: await named((await records(viewer, space)).map(record => metadata({ ...record, canEdit: canWrite && record.authorDid === viewer.did }))),
+          canWrite,
+        };
+      }
+      if (operation === 'add_record' || operation === 'update_record') {
+        const crate = await find(viewer, space);
+        if (crate.mode !== 'group') throw new WorkspaceError(403, 'This Crate is read-only for you.');
+        if (operation === 'add_record') {
+          validDocument(path, markdown);
+          const record = { $type: collection, path: path.trim(), markdown, createdAt: new Date().toISOString() };
+          const { uri, cid } = await writeOwn(viewer, 'com.atproto.space.createRecord', { space, repo: viewer.did, collection, record });
+          return { uri: toSpaceUri(space, uri, viewer.did), cid };
+        }
+        const [repo, nsid, key, ...rest] = (typeof uri === 'string' && uri.startsWith(space + '/') ? uri.slice(space.length + 1) : '').split('/');
+        if (repo !== viewer.did || nsid !== collection || !recordKey.test(key ?? '') || rest.length) {
+          throw new WorkspaceError(403, 'You can only edit your own documents.');
+        }
+        const client = await open(viewer, space);
+        const { body } = await client.getRecord(collection, key, { repo, signal: AbortSignal.timeout(8000) });
+        const current = showRecord({ ...body, repo });
+        if (!current) throw new WorkspaceError(404, 'Document unavailable.');
+        if (expectedCid && body.cid !== expectedCid) {
+          throw new WorkspaceError(409, 'This document changed since you opened it. Reload and try again.');
+        }
+        validDocument(current.path, markdown);
+        const record = { $type: collection, path: current.path, markdown, createdAt: current.createdAt };
+        const result = await writeOwn(viewer, 'com.atproto.space.putRecord', { space, repo: viewer.did, collection, rkey: key, record });
+        return { uri, cid: result.cid };
       }
       if (operation === 'search_crate') {
         if (typeof query !== 'string' || !query.trim() || query.length > 512) {
           throw new WorkspaceError(400, 'Enter a search query.');
         }
         const term = query.trim().toLowerCase();
-        return { matches: (await records(viewer, space))
+        return { matches: await named((await records(viewer, space))
           .filter(record => (record.path + '\n' + record.markdown).toLowerCase().includes(term))
-          .slice(0, 50).map(metadata) };
+          .slice(0, 50).map(metadata)) };
       }
       if (operation === 'get_record') {
         if (typeof space !== 'string' || typeof uri !== 'string' || !uri.startsWith(space + '/')) {
@@ -109,9 +188,10 @@ export function createReadOnlyWorkspace({ discovery, reader = readSpace }) {
         const { body } = await client.getRecord(collection, key, { repo, signal: AbortSignal.timeout(8000) });
         const record = showRecord({ ...body, repo });
         if (!record || record.uri !== uri) throw new WorkspaceError(404, 'Document unavailable.');
-        return record;
+        const crate = await find(viewer, space);
+        return { ...record, authorHandle: await handleOf(repo), canEdit: crate.mode === 'group' && repo === viewer.did };
       }
-      throw new WorkspaceError(403, 'The hosted pilot grants document reads only.');
+      throw new WorkspaceError(400, 'Unknown operation.');
     },
   };
 }

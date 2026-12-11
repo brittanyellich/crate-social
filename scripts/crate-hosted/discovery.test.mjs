@@ -44,7 +44,7 @@ function fixture() {
       async fetchHandler(path) {
         const rpc = new URL(path, 'https://pds.example');
         assert.equal(rpc.pathname, '/xrpc/com.atproto.server.getServiceAuth');
-        assert.equal(rpc.searchParams.get('aud'), host.audience);
+        assert.equal(rpc.searchParams.get('aud'), host.audience + '#atgrp');
         assert.equal(rpc.searchParams.get('lxm'), groupMembershipMethod);
         return Response.json({ token: 'fixture-service-jwt' });
       },
@@ -83,10 +83,10 @@ test('Group Host failure hides group candidates while leaving independently auth
   f.failHost();
   const result = await f.discovery.list(f.viewer(member));
   assert.deepEqual(result, {
-    crates: [{ space: inviteSpace, name: 'Notes', mode: 'invited' }], incomplete: true,
+    crates: [{ space: inviteSpace, name: 'Notes', mode: 'invited' }], incomplete: true, reasons: ['group-host:host'],
   });
   await assert.rejects(f.discovery.list({ ...f.viewer(member), did: outsider }), /verified viewer/);
-  assert.ok(discoveryScope([host]).includes('aud=did%3Aweb%3Agroups.example'));
+  assert.ok(discoveryScope([host]).includes('aud=did%3Aweb%3Agroups.example%23atgrp'));
   assert.ok(!discoveryScope([host]).includes(member));
   assert.throws(() => createDiscovery({
     entries: [{ ...entries[0], groupDid: outsider }], groupHosts: [host],

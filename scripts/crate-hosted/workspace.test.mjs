@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createReadOnlyWorkspace } from './workspace.mjs';
+import { createHostedWorkspace } from './workspace.mjs';
 
 test('read-only workspace checks current discovery before using a reader', async () => {
   const space = 'at:space/did:plc:owner/social.crate.experimental.documents/notes';
@@ -15,7 +15,8 @@ test('read-only workspace checks current discovery before using a reader', async
   const viewer = { did: 'did:plc:reader' };
   let allowed = true;
   let readers = 0;
-  const workspace = createReadOnlyWorkspace({
+  const workspace = createHostedWorkspace({
+    handleOf: async did => did === 'did:plc:writer' ? 'writer.example' : did,
     discovery: {
       async list(actor) {
         assert.equal(actor, viewer);
@@ -28,7 +29,7 @@ test('read-only workspace checks current discovery before using a reader', async
       readers++;
       return {
         async *writers() { yield { repo }; },
-        async listRecords() { return { body: { records: [{ collection, rkey, cid: 'revision', value }] } }; },
+        async listRecords(options) { return { body: { records: options.repo === repo ? [{ collection, rkey, cid: 'revision', value }] : [] } }; },
         async getRecord(type, key, options) {
           assert.equal(type, collection);
           assert.equal(key, rkey);
@@ -49,4 +50,77 @@ test('read-only workspace checks current discovery before using a reader', async
   await assert.rejects(workspace.run(viewer, 'list_documents', { space }), { status: 403 });
   await assert.rejects(workspace.run(viewer, 'get_record', { space, uri }), { status: 403 });
   assert.equal(readers, 3);
+});
+
+test('community crates let members add their own documents; invited crates stay read-only', async () => {
+  const group = 'at:space/did:plc:group/social.crate.experimental.documents/team';
+  const invited = 'at:space/did:plc:owner/social.crate.experimental.documents/notes';
+  const writes = [];
+  const viewer = {
+    did: 'did:plc:member',
+    session: {
+      async fetchHandler(path, init) {
+        writes.push([path, JSON.parse(init.body)]);
+        return Response.json({ uri: 'at://did:plc:member/social.crate.experimental.document/3mbyjror2u222', cid: 'bafy' });
+      },
+    },
+  };
+  const workspace = createHostedWorkspace({
+    handleOf: async did => did === 'did:plc:writer' ? 'writer.example' : did,
+    discovery: { async list() { return { crates: [{ space: group, mode: 'group' }, { space: invited, mode: 'invited' }], incomplete: false }; } },
+    reader() { throw new Error('unused'); },
+  });
+  const receipt = await workspace.run(viewer, 'add_record', { space: group, path: 'notes/a.md', markdown: '# A' });
+  assert.equal(receipt.uri, group + '/did:plc:member/social.crate.experimental.document/3mbyjror2u222');
+  assert.equal(writes[0][0], '/xrpc/com.atproto.space.createRecord');
+  assert.equal(writes[0][1].repo, 'did:plc:member');
+  await assert.rejects(workspace.run(viewer, 'add_record', { space: invited, path: 'a.md', markdown: 'x' }), { status: 403 });
+  await assert.rejects(workspace.run(viewer, 'add_record', { space: group, path: '../a.md', markdown: 'x' }), { status: 400 });
+  assert.equal(writes.length, 1);
+});
+
+test('a returning member still sees their own documents after the authority drops them from the writer set', async () => {
+  const space = 'at:space/did:plc:group/social.crate.experimental.documents/team';
+  const collection = 'social.crate.experimental.document';
+  const member = 'did:plc:member';
+  const repos = {
+    'did:plc:group': [{ rkey: '3mbyjror2u222', path: 'README.md' }],
+    [member]: [{ rkey: '3mbyjror2u223', path: 'test-file.md' }],
+  };
+  const reader = () => ({
+    async *writers() {
+      yield { $type: 'com.atproto.space.defs#repoWrite', repo: 'did:plc:group' };
+      yield { $type: 'com.atproto.space.defs#repoRemoved', repo: member };
+    },
+    async listRecords({ repo }) {
+      return { body: { records: (repos[repo] ?? []).map(({ rkey, path }) => ({
+        collection, rkey, cid: 'bafy' + rkey,
+        value: { $type: collection, path, markdown: '# ' + path, createdAt: '2026-12-11T00:00:00Z' },
+      })) } };
+    },
+  });
+  const workspace = (viewerDid) => createHostedWorkspace({
+    handleOf: async did => did,
+    discovery: { async list() { return { crates: [{ space, mode: 'group' }], incomplete: false }; } },
+    reader,
+  });
+  const paths = async did => (await workspace(did).run({ did }, 'list_documents', { space })).documents.map(d => d.path).sort();
+  assert.deepEqual(await paths(member), ['README.md', 'test-file.md']);
+  assert.deepEqual(await paths('did:plc:other'), ['README.md']);
+});
+
+test('a member removed from the group cannot write, even by calling the operation directly', async () => {
+  const space = 'at:space/did:plc:group/social.crate.experimental.documents/team';
+  let writes = 0;
+  const viewer = { did: 'did:plc:member', session: { async fetchHandler() { writes++; return Response.json({}); } } };
+  const workspace = createHostedWorkspace({
+    handleOf: async did => did,
+    discovery: { async list() { return { crates: [], incomplete: false }; } },
+    reader() { throw new Error('unused'); },
+  });
+  await assert.rejects(workspace.run(viewer, 'add_record', { space, path: 'a.md', markdown: 'x' }), { status: 403 });
+  await assert.rejects(workspace.run(viewer, 'update_record', {
+    space, uri: space + '/did:plc:member/social.crate.experimental.document/3mbyjror2u223', markdown: 'x',
+  }), { status: 403 });
+  assert.equal(writes, 0);
 });

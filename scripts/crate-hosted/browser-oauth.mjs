@@ -19,7 +19,7 @@ function token() {
   return randomBytes(32).toString('base64url');
 }
 
-export function hostedClientMetadata(origin, scope) {
+export function hostedClientMetadata(origin, scope, extraRedirects = []) {
   const url = new URL(origin);
   if (url.protocol !== 'https:' || origin !== url.origin || url.port) {
     throw new Error('Crate OAuth requires a configured HTTPS origin without a port');
@@ -29,7 +29,7 @@ export function hostedClientMetadata(origin, scope) {
     client_id: origin + '/oauth/client-metadata.json',
     client_name: 'Crate',
     client_uri: origin,
-    redirect_uris: [origin + '/oauth/callback'],
+    redirect_uris: [origin + '/oauth/callback', ...extraRedirects.map(path => origin + path)],
     application_type: 'web',
     grant_types: ['authorization_code', 'refresh_token'],
     response_types: ['code'],
@@ -41,8 +41,8 @@ export function hostedClientMetadata(origin, scope) {
   };
 }
 
-export async function createBrowserOAuth({ origin, scope, keys, storage }) {
-  const metadata = hostedClientMetadata(origin, scope);
+export async function createBrowserOAuth({ origin, scope, loginScope = scope, keys, storage, groupCreation }) {
+  const metadata = hostedClientMetadata(origin, scope, groupCreation ? ['/oauth/group-callback'] : []);
   if (!Array.isArray(keys) || !keys.length || keys.some(key => key.kty !== 'EC' || key.crv !== 'P-256' || !key.d)) {
     throw new Error('Configure at least one private P-256 OAuth signing key');
   }
@@ -50,16 +50,17 @@ export async function createBrowserOAuth({ origin, scope, keys, storage }) {
   const client = stores => new NodeOAuthClient({
     clientMetadata: metadata, keyset, ...stores, fetch: publicFetch, requestLock: requestLocalLock,
   });
-  return browserOAuthRoutes({ origin, metadata, storage, client });
+  return browserOAuthRoutes({ origin, metadata, loginScope, storage, client, groupCreation });
 }
 
 // The client factory is injectable so the same routes can run a real SDK flow
 // against an HTTP loopback issuer in acceptance. Hosted setup uses HTTPS only.
-export function browserOAuthRoutes({ origin, metadata, storage, client }) {
+export function browserOAuthRoutes({ origin, metadata, loginScope = metadata.scope, storage, client, groupCreation }) {
   const app = Router();
   const secure = new URL(origin).protocol === 'https:';
   const flowCookie = secure ? '__Host-crate_oauth' : 'crate_oauth_fixture';
   const sessionCookie = secure ? '__Host-crate_sid' : 'crate_sid_fixture';
+  const groupFlowCookie = secure ? '__Host-crate_group' : 'crate_group_fixture';
   const options = { ...cookieOptions, secure };
 
   function forPartition(id, expiresAt) {
@@ -98,7 +99,7 @@ export function browserOAuthRoutes({ origin, metadata, storage, client }) {
     const flow = token();
     try {
       const oauth = forPartition(flow, Date.now() + flowTtl);
-      const authorization = await oauth.authorize(input, { scope: metadata.scope, signal: AbortSignal.timeout(15_000) });
+      const authorization = await oauth.authorize(input, { scope: loginScope, signal: AbortSignal.timeout(15_000) });
       res.cookie(flowCookie, flow, { ...options, maxAge: flowTtl }).redirect(303, authorization.href);
     } catch {
       await storage.clear(flow);
@@ -135,6 +136,68 @@ export function browserOAuthRoutes({ origin, metadata, storage, client }) {
       await storage.clear(flow);
     }
   });
+
+  // A group admin signs Crate in as the group just long enough to create a
+  // community crate. The group session is revoked as soon as that is done.
+  if (groupCreation) {
+    const escape = text => String(text).replace(/[<&>"]/g, c => '&#' + c.charCodeAt(0) + ';');
+    const failed = (res, message, code) => res.status(400).type('html').send(
+      '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+      '<title>Crate</title><link rel="stylesheet" href="/app/crate.css"></head><body><main class="notice">' +
+      '<h1>Community crate not created</h1><p>' + escape(message) + '</p>' +
+      (code ? '<p class="notice-code">Reason: <code>' + escape(code) + '</code></p>' : '') +
+      '<p><a href="/app/">Back to Crate</a></p></main></body></html>');
+    app.post('/oauth/group-login', async (req, res) => {
+      if (req.headers.origin !== origin) return res.sendStatus(403);
+      const actor = await viewer(req).catch(() => undefined);
+      if (!actor) return failed(res, 'Sign in to Crate first.');
+      const group = typeof req.body?.group === 'string' ? req.body.group.trim().replace(/^@/, '') : '';
+      const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+      if (group.length > 512 || !identifierPattern.test(group)) return failed(res, 'Enter the community’s handle or DID.');
+      if (!name || name.length > 120) return failed(res, 'Name the crate (up to 120 characters).');
+      const flow = token();
+      try {
+        await storage.scoped(flow, 'pending', Date.now() + flowTtl).set('current', { viewerDid: actor.did, name });
+        const oauth = forPartition(flow, Date.now() + flowTtl);
+        const authorization = await oauth.authorize(group, {
+          scope: groupCreation.scope, redirect_uri: origin + '/oauth/group-callback', signal: AbortSignal.timeout(15_000),
+        });
+        res.cookie(groupFlowCookie, flow, { ...options, maxAge: flowTtl }).redirect(303, authorization.href);
+      } catch (error) {
+        console.error('Group sign-in failed to start:', error?.name, error?.message);
+        await storage.clear(flow);
+        return failed(res, 'Could not reach that community’s host.');
+      }
+    });
+
+    app.get('/oauth/group-callback', async (req, res) => {
+      const flow = readCookie(req, groupFlowCookie);
+      res.clearCookie(groupFlowCookie, options);
+      if (!flow) return failed(res, 'Start creating the crate in this browser and try again.');
+      let session;
+      let step = 'start';
+      try {
+        const actor = await viewer(req).catch(() => undefined);
+        const pending = await storage.scoped(flow, 'pending', 0).get('current');
+        if (!actor || pending?.viewerDid !== actor.did) return failed(res, 'Sign in to Crate as the same account and try again.');
+        const oauth = forPartition(flow, Date.now() + flowTtl);
+        step = 'token-exchange';
+        ({ session } = await oauth.callback(new URL(req.originalUrl, origin).searchParams, { redirect_uri: origin + '/oauth/group-callback' }));
+        step = 'granted-scope';
+        const info = await session.getTokenInfo(false);
+        step = 'create';
+        const space = await groupCreation.create({ viewer: actor, session, grantedScope: info.scope ?? '', name: pending.name });
+        return res.redirect(303, '/app/?crate=' + encodeURIComponent(space));
+      } catch (error) {
+        const code = [error?.step ?? step, error?.error ?? error?.name, error?.status].filter(Boolean).join(':');
+        console.error('Community crate creation failed:', code, error?.message);
+        return failed(res, error?.userMessage ?? 'The community crate could not be created. Please try again.', code);
+      } finally {
+        await session?.signOut().catch(() => {});
+        await storage.clear(flow);
+      }
+    });
+  }
 
   app.post('/oauth/logout', async (req, res) => {
     if (req.headers.origin !== origin) return res.sendStatus(403);

@@ -43,6 +43,12 @@ export class OAuthVault extends DurableObject {
         if (![body.partition, body.kind, body.key].every(text)) break;
         this.sql.exec('DELETE FROM oauth WHERE partition = ? AND kind = ? AND key = ?', body.partition, body.kind, body.key);
         return Response.json({});
+      case 'list': {
+        if (![body.partition, body.kind].every(text)) break;
+        const rows = this.sql.exec('SELECT key, value FROM oauth WHERE partition = ? AND kind = ? AND expires_at > ? ORDER BY key LIMIT 1000',
+          body.partition, body.kind, Date.now()).toArray();
+        return Response.json({ rows });
+      }
       case 'clear':
         if (!text(body.partition)) break;
         this.sql.exec('DELETE FROM oauth WHERE partition = ?', body.partition);
@@ -85,9 +91,11 @@ export class CrateWorkspace extends DurableObject {
   async fetch(request) {
     await this.start();
     const port = this.ctx.container.getTcpPort(PORT);
+    // Buffer the body so a retry during container start can resend it.
+    const body = ['GET', 'HEAD'].includes(request.method) ? undefined : await request.arrayBuffer();
     for (let attempt = 0; ; attempt++) {
       try {
-        return await port.fetch(new Request(request.url.replace(/^https:/, 'http:'), request));
+        return await port.fetch(new Request(request.url.replace(/^https:/, 'http:'), { method: request.method, headers: request.headers, body, redirect: 'manual' }));
       } catch (error) {
         if (attempt >= 40 || !/not listening|connect|refused/i.test(String(error?.message))) throw error;
         await new Promise(resolve => setTimeout(resolve, 250));

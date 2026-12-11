@@ -55,6 +55,15 @@
           <button id="refresh-crates" class="icon-button" type="button" title="Refresh Crates" aria-label="Refresh Crates"><svg aria-hidden="true"><use href="#i-refresh"/></svg></button>
         </div>
         <nav id="crates" aria-label="Accessible Crates"></nav>
+        <details id="new-community" class="new-community" hidden>
+          <summary>New community crate</summary>
+          <form method="post" action="/oauth/group-login">
+            <label>Community handle <input name="group" required maxlength="512" placeholder="community.example" autocomplete="off"></label>
+            <label>Crate name <input name="name" required maxlength="120" placeholder="Reading list"></label>
+            <p>You’ll approve this as an admin of the community. Every member can read the crate and add documents.</p>
+            <button type="submit">Create crate</button>
+          </form>
+        </details>
         <div class="storage"><svg aria-hidden="true"><use href="#i-db"/></svg><span>Stored on the local PDS<br><strong>vlpds.test</strong></span></div>
       </aside>
       <section id="files" class="files" aria-labelledby="space-title">
@@ -80,9 +89,8 @@
           <div class="document-actions">
             <details id="document-menu">
               <summary class="quiet icon-button" aria-label="More actions"><svg aria-hidden="true"><use href="#i-more"/></svg></summary>
-              <div class="menu"><button id="copy-uri" type="button">Copy record URI</button></div>
+              <div class="menu"><button id="copy-markdown" type="button">Copy Markdown</button><button id="copy-uri" type="button">Copy record URI</button></div>
             </details>
-            <button id="copy-markdown" class="quiet" type="button"><svg aria-hidden="true"><use href="#i-copy"/></svg> Copy Markdown</button>
             <button id="edit-document" class="primary" type="button" hidden><svg aria-hidden="true"><use href="#i-edit"/></svg> Edit</button>
           </div>
         </div>

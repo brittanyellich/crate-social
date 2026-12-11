@@ -14,7 +14,7 @@ let newFile = false;
 let searchRequest = 0;
 const hosted = document.body.dataset.authMode === 'atproto';
 if (hosted) {
-  document.querySelector('.environment').textContent = 'Hosted pilot';
+  document.querySelector('.environment').remove();
   document.querySelector('.storage').hidden = true;
   element('login-description').textContent = 'Continue with your ATProto account.';
   element('fixture-password').remove();
@@ -239,6 +239,7 @@ element('editor').addEventListener('submit', action(async () => {
 element('copy-markdown').addEventListener('click', action(async () => {
   if (!openRecord) return;
   await navigator.clipboard.writeText(openRecord.markdown);
+  element('document-menu').open = false;
   element('status').textContent = 'Markdown copied.';
 }));
 
@@ -358,7 +359,7 @@ async function loadCrates() {
   const current = ++directoryRequest;
   const { crates, incomplete } = await operation('list_crates');
   if (incomplete) element('status').textContent = 'Some Crate memberships could not be refreshed.';
-  if (current !== directoryRequest) return;
+  if (current !== directoryRequest) return {};
   if (selectedSpace && !crates.some(crate => crate.space === selectedSpace)) clearCrate();
   if (availableCrates.some(previous => !crates.some(crate => crate.space === previous.space))) closeSearch();
   availableCrates = crates;
@@ -397,6 +398,7 @@ async function loadCrates() {
   } else if (!selectedSpace) {
     element('prompt').textContent = 'Choose a Crate to browse its files.';
   }
+  return { crates };
 }
 
 async function signedIn(viewer) {
@@ -406,9 +408,16 @@ async function signedIn(viewer) {
   element('identity').textContent = viewer.handle;
   element('account-avatar').textContent = viewer.handle[0].toUpperCase();
   element('global-search').hidden = false;
+  element('new-community').hidden = !viewer.canCreateCommunity;
   element('crates').textContent = 'Loading Crates…';
   try {
-    await loadCrates();
+    const { crates } = await loadCrates();
+    const requested = new URLSearchParams(location.search).get('crate');
+    const created = requested && crates?.find(crate => crate.space === requested);
+    if (created) {
+      history.replaceState(null, '', location.pathname);
+      await openCrate(created);
+    }
   } catch (error) {
     element('crates').textContent = 'Crates unavailable.';
     throw error;

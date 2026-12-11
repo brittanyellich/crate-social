@@ -1,17 +1,26 @@
 import { Router, json, urlencoded } from 'express';
 import { createBrowserOAuth } from './browser-oauth.mjs';
-import { createDiscovery, discoveryScope } from './discovery.mjs';
+import { communityCreation, communityRegistry } from './community.mjs';
+import { clientScope, createDiscovery, discoveryScope, groupCreationScope } from './discovery.mjs';
 import { discoveryRoutes } from './discovery-routes.mjs';
-import { createReadOnlyWorkspace, WorkspaceError } from './workspace.mjs';
+import { createHostedWorkspace, WorkspaceError } from './workspace.mjs';
 
 export async function createHostedCrateRouter({ origin, keys, storage, entries, groupHosts }) {
-  const discovery = createDiscovery({ entries, groupHosts });
-  const oauth = await createBrowserOAuth({ origin, scope: discoveryScope(groupHosts), keys, storage });
+  const registry = communityRegistry(storage);
+  const discovery = createDiscovery({ entries, groupHosts, registry: registry.list });
+  const oauth = await createBrowserOAuth({
+    origin, keys, storage,
+    scope: clientScope(groupHosts),
+    loginScope: discoveryScope(groupHosts),
+    groupCreation: groupHosts.length
+      ? { scope: groupCreationScope, create: communityCreation({ discovery, registry }) }
+      : undefined,
+  });
   const router = Router();
   router.use('/oauth', urlencoded({ extended: false, limit: '4kb' }));
   router.use(oauth.router);
   router.use(discoveryRoutes({ viewer: oauth.viewer, discovery }));
-  const workspace = createReadOnlyWorkspace({ discovery });
+  const workspace = createHostedWorkspace({ discovery });
   router.use('/api', (_req, res, next) => {
     res.set('Cache-Control', 'private, no-store');
     next();
@@ -19,7 +28,7 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
   router.get('/api/session', async (req, res) => {
     const viewer = await oauth.viewer(req);
     if (!viewer) return res.status(401).json({ error: 'Sign in to see your Crates.' });
-    return res.json({ did: viewer.did, handle: viewer.handle });
+    return res.json({ did: viewer.did, handle: viewer.handle, canCreateCommunity: groupHosts.length > 0 });
   });
   router.post('/api/operations/:name', json({ limit: '8kb' }), async (req, res) => {
     if (req.headers.origin !== origin) return res.sendStatus(403);
