@@ -1,0 +1,36 @@
+name: Deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --prefix scripts/crate-hosted --no-audit --no-fund
+      - run: npm ci --prefix scripts/crate-local --no-audit --no-fund
+      - run: npm test
+      # Runtime secrets (storage key, signing keys, config) stay in Cloudflare;
+      # deploys only ship code.
+      - name: Deploy workspace (app, OAuth, API)
+        working-directory: deploy/workspace
+        run: |
+          ln -sf ../../scripts/crate-hosted/node_modules node_modules
+          npx --yes wrangler@4.173.1 deploy --var WORKSPACE_REVISION:$(git rev-parse --short HEAD)
+      - name: Deploy landing
+        run: |
+          node deploy/landing/build.mjs
+          npx --yes wrangler@4.173.1 deploy --config deploy/landing/wrangler.jsonc --var LANDING_REVISION:$(git rev-parse --short HEAD)
