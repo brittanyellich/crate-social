@@ -94,11 +94,23 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
       else writers.add(entry.repo);
       if (writers.size > 100) throw new WorkspaceError(503, 'This Crate exceeds the pilot search limit.');
     }
+    // The authority drops a member from the writer set when they leave the
+    // group, and adds them back only at their next write. Their documents stay
+    // in their own repo, so a returning member still sees their own.
+    const self = !writers.has(viewer.did);
+    if (self) writers.add(viewer.did);
     const records = [];
     for (const repo of writers) {
+      const own = self && repo === viewer.did;
       let cursor;
       for (let page = 0; page < 10; page++) {
-        const result = await client.listRecords({ repo, collection, cursor, limit: 100, signal });
+        let result;
+        try {
+          result = await client.listRecords({ repo, collection, cursor, limit: 100, signal });
+        } catch (error) {
+          if (own) break;
+          throw error;
+        }
         for (const row of result.body.records) {
           if (row.collection !== collection || !recordKey.test(row.rkey)) continue;
           const uri = [space, repo, collection, row.rkey].join('/');
