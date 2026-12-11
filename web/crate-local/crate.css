@@ -41,6 +41,8 @@ summary { list-style: none; }
 }
 .branding { display: flex; align-items: center; gap: 24px; }
 .brand { color: var(--ink); text-decoration: none; letter-spacing: -.03em; font: 700 24px/1 "Space Grotesk", Inter, sans-serif; }
+.brand { display: inline-flex; align-items: center; }
+.brand .brand-logo { width: 30px; height: 30px; margin-right: 8px; stroke: none; fill: none; }
 .brand span { color: var(--accent); }
 .environment, .invited { border: 1px solid var(--rule); border-radius: 999px; padding: 2px 10px; font-size: 12px; white-space: nowrap; }
 .environment { color: var(--muted); background: #f1eff8; }
@@ -189,12 +191,11 @@ span.invited:not(.crate-icon) { border: 0; padding: 1px 7px; font-size: 11px; fo
 .nav-toggle, .search-toggle { display: none !important; }
 .splash { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; background: var(--paper); pointer-events: none; transition: opacity .25s ease, visibility 0s .25s; }
 .splash.done { opacity: 0; visibility: hidden; }
-.crate-logo { width: 64px; height: 64px; stroke: var(--accent); stroke-width: 2.5; }
-.crate-logo .crate-body { fill: var(--selected); }
-.crate-logo .crate-lid path { fill: var(--accent); }
-.crate-logo .crate-seam { fill: none; }
-.splash .crate-lid { transform-origin: 32px 20px; animation: lid 0.9s ease-in-out infinite alternate; }
-@keyframes lid { from { transform: translateY(0); } 60% { transform: translateY(-9px) rotate(-6deg); } to { transform: translateY(-9px) rotate(-6deg); } }
+.crate-logo { width: 72px; height: 72px; overflow: visible; stroke: #3730a3; stroke-width: 9; stroke-linejoin: round; stroke-linecap: round; fill: #fff; }
+.crate-logo .line { fill: none; }
+.crate-logo .crate-dots { fill: #3730a3; stroke: none; }
+.splash .crate-lid { transform-box: view-box; transform-origin: 26px 68px; animation: lid .45s cubic-bezier(.3,.7,.4,1) .05s both; }
+@keyframes lid { from { transform: none; } to { transform: translate(-4px, -26px) rotate(-12deg); } }
 @media (prefers-reduced-motion: reduce) { .splash .crate-lid { animation: none; } .splash { transition: none; } }
 .login { max-width: 26rem; margin: clamp(2rem, 10vh, 6rem) auto; padding: 0 16px; }
 .login-card { display: grid; justify-items: center; gap: 10px; padding: 32px 28px; text-align: center; background: var(--card); border: 1px solid var(--rule); border-radius: 18px; box-shadow: 0 1px 2px #1b16400d, 0 12px 32px #1b16400f; }
@@ -269,3 +270,4 @@ span.invited:not(.crate-icon) { border: 0; padding: 1px 7px; font-size: 11px; fo
 }
 @media (max-width: 52rem) and (prefers-reduced-motion: reduce) { .crate-sidebar, .files { transition: none; } }
 .sheet-body form { padding: 0; }
+#crates .crate-icon svg, [data-space] .crate-icon svg { width: 18px; height: 18px; stroke-width: 16; }
