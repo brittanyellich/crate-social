@@ -1,0 +1,7 @@
+{
+  "name": "crate-social",
+  "private": true,
+  "scripts": {
+    "test": "node --test scripts/crate-hosted/discovery.test.mjs scripts/crate-hosted/workspace.test.mjs scripts/crate-hosted/server.test.mjs"
+  }
+}
