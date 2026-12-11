@@ -77,7 +77,11 @@ export function communityCreation({ discovery, registry, fetch = publicFetch }) 
     if (!granted.some(scope => scope.startsWith('space:' + crateType) && scope.includes('manage=create'))) {
       throw new CommunityError('Your role in that community can’t create spaces. Ask one of its admins.');
     }
-    if (!(await actorGroups(viewer, host, fetch)).has(group)) {
+    const memberships = await actorGroups(viewer, host, fetch).catch(error => {
+      console.error('Community crate membership check failed:', error.reason, error.status ?? '');
+      throw new CommunityError('Crate couldn’t confirm your membership in that community. Sign out, sign in again, and retry.');
+    });
+    if (!memberships.has(group)) {
       throw new CommunityError('Only members of that community can create its crates.');
     }
 

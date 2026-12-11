@@ -91,9 +91,11 @@ export class CrateWorkspace extends DurableObject {
   async fetch(request) {
     await this.start();
     const port = this.ctx.container.getTcpPort(PORT);
+    // Buffer the body so a retry during container start can resend it.
+    const body = ['GET', 'HEAD'].includes(request.method) ? undefined : await request.arrayBuffer();
     for (let attempt = 0; ; attempt++) {
       try {
-        return await port.fetch(new Request(request.url.replace(/^https:/, 'http:'), request));
+        return await port.fetch(new Request(request.url.replace(/^https:/, 'http:'), { method: request.method, headers: request.headers, body, redirect: 'manual' }));
       } catch (error) {
         if (attempt >= 40 || !/not listening|connect|refused/i.test(String(error?.message))) throw error;
         await new Promise(resolve => setTimeout(resolve, 250));
