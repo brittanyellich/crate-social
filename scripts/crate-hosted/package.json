@@ -1,0 +1,13 @@
+{
+  "name": "crate-hosted",
+  "private": true,
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "@atproto/oauth-client-node": "0.5.25",
+    "express": "5.2.1",
+    "ipaddr.js": "2.3.0",
+    "undici": "7.28.0"
+  }
+}
