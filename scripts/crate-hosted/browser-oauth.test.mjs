@@ -11,6 +11,8 @@ import express from 'express';
 import { buildAtprotoLoopbackClientMetadata, NodeOAuthClient, requestLocalLock } from '@atproto/oauth-client-node';
 import { browserOAuthRoutes, hostedClientMetadata } from './browser-oauth.mjs';
 import { openOAuthStorage } from './oauth-storage.mjs';
+import { createDiscovery } from './discovery.mjs';
+import { discoveryRoutes } from './discovery-routes.mjs';
 
 const binary = process.env.CRATE_VLPDS_BIN;
 const playwright = process.env.CRATE_PLAYWRIGHT_MODULE;
@@ -64,6 +66,19 @@ async function startApp() {
     }),
   });
   app.use(oauth.router);
+  app.use(discoveryRoutes({
+    viewer: oauth.viewer,
+    discovery: createDiscovery({
+      groupHosts: [],
+      entries: [{
+        name: 'Invited Notes',
+        space: 'at:space/did:plc:owner/social.crate.experimental.documents/notes',
+        mode: 'invited',
+        recipientDid: did,
+      }],
+      credentials: session => async () => { assert.equal(session.did, did); },
+    }),
+  }));
   app.get('/app/', async (req, res) => {
     const viewer = await oauth.viewer(req);
     if (!viewer) {
@@ -135,6 +150,10 @@ try {
   const restored = await browser.newPage({ storageState: cookies });
   await restored.goto(origin + '/app/');
   assert.equal(JSON.parse(await restored.locator('body').innerText()).did, did);
+  const authorized = await restored.request.get(origin + '/api/crates');
+  assert.equal(authorized.status(), 200);
+  assert.equal((await authorized.json()).crates[0].name, 'Invited Notes');
+  assert.equal((await fetch(origin + '/api/crates')).status, 401);
   const refreshed = await restored.request.post(origin + '/test/refresh');
   assert.equal(refreshed.status(), 200);
   assert.equal((await refreshed.json()).did, did);
@@ -143,7 +162,7 @@ try {
   assert.equal((await restored.request.post(origin + '/oauth/logout', { headers: { Origin: origin } })).status(), 204);
   await restored.reload();
   await restored.getByRole('button', { name: 'Sign in' }).waitFor();
-  console.log('PASS real ATProto OAuth on loopback: expected DID, browser-bound callback, restart, issuer refresh, sign-out.');
+  console.log('PASS real ATProto OAuth on loopback: expected DID, browser-bound callback, restart, issuer refresh, authenticated discovery route, sign-out.');
 } finally {
   await browser?.close();
   if (server) await stopApp();
