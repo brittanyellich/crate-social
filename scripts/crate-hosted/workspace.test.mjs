@@ -16,6 +16,7 @@ test('read-only workspace checks current discovery before using a reader', async
   let allowed = true;
   let readers = 0;
   const workspace = createHostedWorkspace({
+    handleOf: async did => did === 'did:plc:writer' ? 'writer.example' : did,
     discovery: {
       async list(actor) {
         assert.equal(actor, viewer);
@@ -65,6 +66,7 @@ test('community crates let members add their own documents; invited crates stay 
     },
   };
   const workspace = createHostedWorkspace({
+    handleOf: async did => did === 'did:plc:writer' ? 'writer.example' : did,
     discovery: { async list() { return { crates: [{ space: group, mode: 'group' }, { space: invited, mode: 'invited' }], incomplete: false }; } },
     reader() { throw new Error('unused'); },
   });

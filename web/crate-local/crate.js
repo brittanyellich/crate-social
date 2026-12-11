@@ -14,7 +14,7 @@ let newFile = false;
 let searchRequest = 0;
 const hosted = document.body.dataset.authMode === 'atproto';
 if (hosted) {
-  document.querySelector('.environment').textContent = 'Hosted pilot';
+  document.querySelector('.environment').remove();
   document.querySelector('.storage').hidden = true;
   element('login-description').textContent = 'Continue with your ATProto account.';
   element('fixture-password').remove();
@@ -239,6 +239,7 @@ element('editor').addEventListener('submit', action(async () => {
 element('copy-markdown').addEventListener('click', action(async () => {
   if (!openRecord) return;
   await navigator.clipboard.writeText(openRecord.markdown);
+  element('document-menu').open = false;
   element('status').textContent = 'Markdown copied.';
 }));
 
