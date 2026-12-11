@@ -1,0 +1,86 @@
+--- a/tests/all/common/spaces.rs
++++ b/tests/all/common/spaces.rs
+@@ -24,6 +24,8 @@
+     pub session_jwt: String,
+     pub key: DpopKey,
+     pub access: String,
++    pub refresh: Option<String>,
++    pub granted_at: std::time::Instant,
+     pub scope: String,
+     pub holder: Holder,
+ }
+@@ -121,6 +123,8 @@
+             session_jwt: acct.jwt,
+             key,
+             access: t.access,
++            refresh: t.refresh,
++            granted_at: std::time::Instant::now(),
+             scope: t.scope,
+             holder: Holder::new(),
+         }
+@@ -206,6 +210,8 @@
+             session_jwt: acct.jwt,
+             key,
+             access: t.access,
++            refresh: t.refresh,
++            granted_at: std::time::Instant::now(),
+             scope: t.scope,
+             holder: Holder::new(),
+         }
+--- a/tests/all/local_at_fixture.rs
++++ b/tests/all/local_at_fixture.rs
+@@ -171,11 +171,34 @@
+         credentials,
+     } = &mut *lease;
+     let role = field(&input, "role");
+-    let Some((&actor_role, actor)) = actors.get_key_value(role) else {
++    let Some((&actor_role, _)) = actors.get_key_value(role) else {
+         return invalid("role must be owner, member or outsider");
+     };
+     let action = field(&input, "action");
+     let space = field(&input, "space");
++    // Renew the same OAuth grant and keep the key used for signed Space reads.
++    let renewal_authority = spaces.get(space).copied().unwrap_or(actor_role);
++    for role in if actor_role == renewal_authority { vec![actor_role] } else { vec![actor_role, renewal_authority] } {
++        let actor = actors.get_mut(role).unwrap();
++        let age = std::env::var("CRATE_FIXTURE_RENEW_SECS").ok()
++            .and_then(|value| value.parse::<u64>().ok()).unwrap_or(600);
++        if actor.granted_at.elapsed().as_secs() >= age {
++            let Some(refresh) = actor.refresh.as_deref() else {
++                return reply(503, json!({"error":"FixtureRefreshUnavailable"}));
++            };
++            let scope = format!("atproto {SCOPE}");
++            let flow = crate::oauth::Flow::loopback(&scope, &actor.key);
++            let response = crate::oauth::refresh(&actor.srv, &flow, refresh, &[]).await;
++            if response.status != 200 {
++                return reply(503, json!({"error":"FixtureRefreshFailed"}));
++            }
++            let tokens = crate::oauth::tokens(&response);
++            actor.access = tokens.access;
++            actor.refresh = tokens.refresh;
++            actor.granted_at = std::time::Instant::now();
++        }
++    }
++    let actor = &actors[actor_role];
+     if action == "create" {
+         let read_policy = if input["publicRead"] == true {
+             "com.atproto.simplespace.defs#publicPolicy"
+@@ -302,7 +325,17 @@
+             if !local(repo) || collection.is_empty() {
+                 return invalid("repo must belong to this lease and collection is required");
+             }
+-            if !credentials.contains_key(&credential_key) || input["fresh"] == true {
++            let needs_credential = credentials.get(&credential_key).and_then(|values| values.last())
++                .is_none_or(|token| {
++                    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
++                        .unwrap().as_secs_f64();
++                    token.split('.').nth(1)
++                        .and_then(|payload| URL_SAFE_NO_PAD.decode(payload).ok())
++                        .and_then(|payload| serde_json::from_slice::<J>(&payload).ok())
++                        .and_then(|payload| payload["exp"].as_f64())
++                        .is_none_or(|expires| expires <= now)
++                });
++            if needs_credential || input["fresh"] == true {
+                 let delegation = actor.delegation_token(space).await;
+                 let Some(token) = delegation.json["token"].as_str() else {
+                     return upstream(delegation);

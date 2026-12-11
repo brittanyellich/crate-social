@@ -1,0 +1,33 @@
+{
+  "lexicon": 1,
+  "id": "social.crate.experimental.document",
+  "description": "A Markdown document saved in a Crate Space.",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "record": {
+        "type": "object",
+        "required": ["path", "markdown", "createdAt"],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "description": "A slash-separated path relative to the Crate root, used for browsing."
+          },
+          "markdown": {
+            "type": "string",
+            "maxLength": 65536,
+            "description": "Markdown source text."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When this document record was created."
+          }
+        }
+      }
+    }
+  }
+}

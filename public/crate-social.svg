@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>crate.social icon</title>
+  <g fill="#ffffff" stroke="#3730a3" stroke-width="9" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M26 68 128 25 230 68 230 190 128 233 26 190Z"/>
+    <path d="M26 68 128 111 230 68M128 111V233" fill="none"/>
+    <path d="M60 82 162 39M94 97 196 54" fill="none"/>
+    <path d="M43 101V174M111 129V204M145 129V204M213 101V174" fill="none"/>
+    <path d="M43 165 94 116 111 134 60 184Z"/>
+    <path d="M145 165 213 136" fill="none"/>
+    <path d="M26 68 128 111 230 68V95L128 138 26 95Z"/>
+    <path d="M26 174 128 217 230 174V201L128 244 26 201Z" transform="translate(0 -11)"/>
+  </g>
+  <g fill="#3730a3">
+    <circle cx="40" cy="87" r="4.5"/><circle cx="114" cy="118" r="4.5"/><circle cx="142" cy="118" r="4.5"/><circle cx="216" cy="87" r="4.5"/>
+    <circle cx="40" cy="181" r="4.5"/><circle cx="114" cy="212" r="4.5"/><circle cx="142" cy="212" r="4.5"/><circle cx="216" cy="181" r="4.5"/>
+  </g>
+</svg>

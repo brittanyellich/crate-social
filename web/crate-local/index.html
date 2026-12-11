@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crate</title>
+  <link rel="stylesheet" href="/app/crate.css">
+  <script type="module" src="/app/crate.js"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+    <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
+    <symbol id="i-crate" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5m-9 5v8"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="m4 16-1 5 5-1L20 8l-4-4zM14 6l4 4"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  </svg>
+  <header class="topbar">
+    <div class="branding">
+      <a href="/" class="brand">Crate<span>.</span></a>
+      <span class="environment">Local AT test kit</span>
+    </div>
+    <form id="global-search" class="global-search field" role="search" hidden>
+      <svg aria-hidden="true"><use href="#i-search"/></svg>
+      <input id="global-query" type="search" aria-label="Search all Crates" placeholder="Search all crates" maxlength="512">
+      <kbd aria-hidden="true">⌘K</kbd>
+    </form>
+    <details id="account" class="account" hidden>
+      <summary><span id="account-avatar" class="avatar"></span><span id="identity"></span></summary>
+      <div class="menu"><button id="sign-out" type="button">Sign out</button></div>
+    </details>
+  </header>
+  <main>
+    <section id="login" class="login" hidden>
+      <h1>Open your Crates</h1>
+      <p>Sign in with an agent-app-kit disposable account.</p>
+      <form id="sign-in">
+        <label>Handle <input name="identifier" autocomplete="username" required></label>
+        <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+        <button class="primary">Sign in</button>
+      </form>
+    </section>
+    <div id="workspace" class="workspace" hidden>
+      <aside class="crate-sidebar" aria-labelledby="crates-title">
+        <div class="sidebar-heading">
+          <h2 id="crates-title">Crates</h2>
+          <button id="toggle-crates" class="icon-button" type="button" title="Collapse Crates pane" aria-label="Collapse Crates pane" aria-expanded="true" aria-controls="crates"><svg aria-hidden="true"><use href="#i-sidebar"/></svg></button>
+          <button id="refresh-crates" class="icon-button" type="button" title="Refresh Crates" aria-label="Refresh Crates"><svg aria-hidden="true"><use href="#i-refresh"/></svg></button>
+        </div>
+        <nav id="crates" aria-label="Accessible Crates"></nav>
+        <div class="storage"><svg aria-hidden="true"><use href="#i-db"/></svg><span>Stored on the local PDS<br><strong>vlpds.test</strong></span></div>
+      </aside>
+      <section id="files" class="files" aria-labelledby="space-title">
+        <h2 id="space-title">Files</h2>
+        <p id="file-count" class="file-count" hidden></p>
+        <div id="file-controls" hidden>
+          <label class="field">
+            <svg aria-hidden="true"><use href="#i-filter"/></svg>
+            <input id="query" type="search" aria-label="Filter this Crate" placeholder="Filter this crate">
+          </label>
+          <nav id="tree" aria-label="Document folders"></nav>
+          <button id="new-file" type="button" hidden><svg aria-hidden="true"><use href="#i-plus"/></svg> New file</button>
+        </div>
+      </section>
+      <section id="reader" class="reader" aria-label="Document reader">
+        <div id="search-results" class="search-results" hidden>
+          <div class="toolbar"><h2>Search results</h2><button id="close-results" class="quiet" type="button">Close</button></div>
+          <nav id="result-list" aria-label="Search results"></nav>
+        </div>
+        <p id="prompt">Choose a Crate to browse its files.</p>
+        <div id="document-toolbar" class="toolbar" hidden>
+          <nav id="document-path" class="breadcrumbs" aria-label="Document path"></nav>
+          <div class="document-actions">
+            <details id="document-menu">
+              <summary class="quiet icon-button" aria-label="More actions"><svg aria-hidden="true"><use href="#i-more"/></svg></summary>
+              <div class="menu"><button id="copy-uri" type="button">Copy record URI</button></div>
+            </details>
+            <button id="copy-markdown" class="quiet" type="button"><svg aria-hidden="true"><use href="#i-copy"/></svg> Copy Markdown</button>
+            <button id="edit-document" class="primary" type="button" hidden><svg aria-hidden="true"><use href="#i-edit"/></svg> Edit</button>
+          </div>
+        </div>
+        <article id="document" class="document-card" hidden>
+          <div id="document-meta" class="document-meta">
+            <span id="author-avatar" class="avatar"></span>
+            <span id="attribution"></span>
+            <span class="format">markdown</span>
+          </div>
+          <div id="markdown" class="markdown"></div>
+          <form id="editor" hidden>
+            <label id="new-path-label" hidden>File path <input id="new-path" placeholder="folder/document.md"></label>
+            <div class="editor-grid">
+              <div>
+                <label for="draft">Markdown</label>
+                <textarea id="draft" spellcheck="true"></textarea>
+              </div>
+              <section aria-labelledby="preview-title">
+                <h3 id="preview-title">Preview</h3>
+                <div id="edit-preview" class="markdown"></div>
+              </section>
+            </div>
+            <div class="editor-actions">
+              <button id="save-document" class="primary">Save changes</button>
+              <button id="cancel-edit" class="quiet" type="button">Cancel</button>
+            </div>
+          </form>
+        </article>
+      </section>
+    </div>
+    <p id="status" role="status"></p>
+  </main>
+</body>
+</html>
