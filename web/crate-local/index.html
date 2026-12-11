@@ -3,7 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f7fc">
   <title>Crate</title>
+  <script>(()=>{let t;try{t=localStorage.getItem('crate.theme')}catch{}if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t;document.querySelector('meta[name=theme-color]').content=t==='dark'?'#13111d':'#f8f7fc'})()</script>
   <link rel="stylesheet" href="/app/crate.css">
   <script type="module" src="/app/crate.js"></script>
 </head>
@@ -41,7 +43,7 @@
     </form>
     <details id="account" class="account" hidden>
       <summary aria-label="Account"><span id="account-avatar" class="avatar"></span><span id="identity"></span></summary>
-      <div class="menu"><div class="menu-person"><strong id="account-name"></strong><span id="account-handle"></span></div><button id="sign-out" type="button">Sign out</button></div>
+      <div class="menu"><div class="menu-person"><strong id="account-name"></strong><span id="account-handle"></span></div><fieldset class="theme-choice"><legend>Theme</legend><div class="segmented"><label><input type="radio" name="theme" value="light">Light</label><label><input type="radio" name="theme" value="dark">Dark</label><label><input type="radio" name="theme" value="system">System</label></div></fieldset><button id="sign-out" type="button">Sign out</button></div>
     </details>
   </header>
   <main>

@@ -13,6 +13,23 @@ let availableCrates = [];
 let crateFiles = [];
 let newFile = false;
 let searchRequest = 0;
+const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+function themeChoice() {
+  try { const saved = localStorage.getItem('crate.theme'); if (['light', 'dark', 'system'].includes(saved)) return saved; } catch {}
+  return 'system';
+}
+function applyTheme(choice = themeChoice()) {
+  const theme = choice === 'system' ? (darkQuery.matches ? 'dark' : 'light') : choice;
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name=theme-color]').content = theme === 'dark' ? '#13111d' : '#f8f7fc';
+  for (const input of document.querySelectorAll('input[name=theme]')) input.checked = input.value === choice;
+}
+applyTheme();
+darkQuery.addEventListener('change', () => applyTheme());
+for (const input of document.querySelectorAll('input[name=theme]')) input.addEventListener('change', () => {
+  try { localStorage.setItem('crate.theme', input.value); } catch {}
+  applyTheme(input.value);
+});
 const hosted = document.body.dataset.authMode === 'atproto';
 if (hosted) {
   document.querySelector('.environment').remove();
