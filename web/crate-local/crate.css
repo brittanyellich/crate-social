@@ -286,7 +286,7 @@ span.invited:not(.crate-icon) { border: 0; padding: 1px 7px; font-size: 11px; fo
 .sheet h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-top: 6px; }
 .sheet label:not(.choice):not([for]) { display: grid; gap: 4px; font-weight: 600; font-size: 13px; }
 .sheet label[for] { font-weight: 600; font-size: 13px; }
-.sheet input:not([type=radio]):not([type=hidden]) { padding: .55rem .65rem; border: 1px solid var(--border); border-radius: 10px; background: var(--card); font-weight: 400; }
+.sheet input:not([type=radio]):not([type=checkbox]):not([type=hidden]) { padding: .55rem .65rem; border: 1px solid var(--border); border-radius: 10px; background: var(--card); font-weight: 400; }
 .sheet .wide { margin-top: 0; }
 .choices { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
 .choices legend { margin-bottom: 8px; font-weight: 600; font-size: 13px; }
@@ -303,6 +303,10 @@ span.invited:not(.crate-icon) { border: 0; padding: 1px 7px; font-size: 11px; fo
 .person > span:not(.avatar) { display: grid; min-width: 0; }
 .person small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 .person .member-state { margin-left: auto; white-space: nowrap; }
+.member-list li.request { flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid var(--rule); }
+.member-list li.request:last-child { border-bottom: 0; }
+.request .request-for { flex-basis: 100%; color: var(--muted); font-size: 12px; }
+.request .copy-row { flex-basis: 100%; }
 .person-card { padding: 10px; border: 1px solid var(--rule); border-radius: 12px; }
 .member-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: 13px; }
 .member-list li { display: flex; align-items: center; gap: 8px; color: var(--ink); }
@@ -373,3 +377,4 @@ span.invited:not(.crate-icon) { border: 0; padding: 1px 7px; font-size: 11px; fo
 #agent-dialog .sheet-body { grid-template-columns: minmax(0, 1fr); }
 .copy-row > .primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 .copy-row > .primary:hover { background: var(--link); }
+:is(#owner-people, #member-people, #request-section):not([hidden]) { display: grid; gap: 12px; }

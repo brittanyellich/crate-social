@@ -4,7 +4,7 @@ import { communityCreation, communityRegistry } from './community.mjs';
 import { actorGroups, clientScope, createDiscovery, discoveryScope, groupCreationScope } from './discovery.mjs';
 import { handleResolver } from './handles.mjs';
 import { publicFetch } from './public-network.mjs';
-import { inviteAcceptance, ownedStore, ownerActions, ownerScope, OwnerError } from './owned.mjs';
+import { inviteAcceptance, inviteRequests, ownedStore, ownerActions, ownerScope, OwnerError } from './owned.mjs';
 import { discoveryRoutes } from './discovery-routes.mjs';
 import { createHostedWorkspace, WorkspaceError } from './workspace.mjs';
 import { mcpRoutes } from './mcp.mjs';
@@ -16,6 +16,7 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
   const store = ownedStore(storage);
   const actions = ownerActions({ store });
   const invites = inviteAcceptance({ store });
+  const requests = inviteRequests({ store });
   const crateLink = (space, extra = '') => '/app/?crate=' + encodeURIComponent(space) + extra;
   const oauth = await createBrowserOAuth({
     origin, keys, storage,
@@ -41,13 +42,18 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
         }
         if (action === 'revoke' && /^did:[a-z0-9]+:[A-Za-z0-9.:%_-]+$/.test(body.did ?? '')) return { action, space, recipientDid: body.did };
         if (action === 'members') return { action, space };
+        if (action === 'approve') {
+          const request = (await store.requestsFor(space)).find(row => row.id === body.request);
+          if (request?.status !== 'pending' || request.expiresAt <= Date.now()) throw new OwnerError('request', 'That request has expired or was already handled.');
+          return { action, space, requestId: request.id, recipientDid: request.recipientDid };
+        }
         throw new OwnerError('action', 'That request was not valid.');
       },
       async run({ viewer, session, request }) {
         if (request.action === 'create') return crateLink((await actions.create({ viewer, session, ...request })).space,
           request.kind === 'invite' ? '&manage=1' : '');
-        if (request.action === 'invite') {
-          const { space, token } = await actions.invite({ viewer, session, ...request });
+        if (request.action === 'invite' || request.action === 'approve') {
+          const { space, token } = await actions[request.action]({ viewer, session, ...request });
           return crateLink(space, '&manage=1#invite=' + token + '&for=' + encodeURIComponent(request.recipientDid));
         }
         if (request.action === 'revoke') return crateLink((await actions.revoke({ viewer, session, ...request })).space, '&manage=1');
@@ -68,7 +74,27 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
   router.use(oauth.router);
   router.use(discoveryRoutes({ viewer: oauth.viewer, discovery }));
   const person = async did => ({ did, handle: await handles(did), ...(await handles.profile(did)) });
+  const asked = run => async (viewer, body) => {
+    try {
+      return await run(viewer, body);
+    } catch (error) {
+      if (error instanceof OwnerError) throw new WorkspaceError(400, error.userMessage);
+      throw error;
+    }
+  };
   const extra = {
+    set_members_can_invite: asked((viewer, { space, on }) => requests.setting(viewer, String(space ?? ''), on)),
+    request_invite: asked(async (viewer, { space, handle }) => {
+      const did = await handles.didOf(handle ?? '');
+      if (!did) throw new WorkspaceError(404, 'We couldn’t find that handle.');
+      return requests.request(viewer, String(space ?? ''), did);
+    }),
+    decline_invite_request: asked((viewer, { space, id }) => requests.decline(viewer, String(space ?? ''), id)),
+    list_invite_requests: asked(async (viewer, { space }) => {
+      const view = await requests.list(viewer, String(space ?? ''));
+      const withPeople = await Promise.all(view.requests.map(async row => ({ ...row, requester: await person(row.requesterDid), recipient: await person(row.recipientDid) })));
+      return { ...view, requests: withPeople, ...(view.ownerDid ? { owner: await person(view.ownerDid) } : {}) };
+    }),
     async profile(_viewer, { did }) {
       if (!/^did:[a-z0-9]+:[A-Za-z0-9.:%_-]+$/.test(did ?? '')) throw new WorkspaceError(400, 'Expected a DID.');
       return person(did);

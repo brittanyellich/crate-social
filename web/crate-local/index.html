@@ -165,6 +165,12 @@
   <dialog id="members-dialog" class="sheet" aria-labelledby="members-title">
     <div class="sheet-body">
       <header><h2 id="members-title">People</h2><button class="icon-button" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button></header>
+      <div id="owner-people">
+      <label class="choice"><input id="members-can-invite" type="checkbox"><span><strong>Members can invite others</strong><small>Members can ask; you approve each one.</small></span></label>
+      <section id="request-section" hidden>
+        <h3 id="requests-title">Requests</h3>
+        <ul id="request-list" class="member-list"></ul>
+      </section>
       <div id="invite-created" class="invite-created" hidden>
         <p><strong>They can access this crate now.</strong> Send them this link so it shows up in their Crate list. It works once, only for that account, for 14 days.</p>
         <div class="copy-row"><input id="invite-link" readonly aria-label="Invite link"><button id="copy-invite" type="button">Copy</button></div>
@@ -179,7 +185,19 @@
       <h3>Members</h3>
       <ul id="member-list" class="member-list"></ul>
       <form id="refresh-members" method="post" action="/oauth/owner-action"><input type="hidden" name="action" value="members"><input type="hidden" name="space"><button type="submit" class="link-button">Check for expired invites</button></form>
-      <p class="sheet-note">Inviting, removing and checking each ask your account’s server for approval.</p>
+      <p class="sheet-note">Inviting, approving, removing and checking each ask your account’s server for approval.</p>
+      </div>
+      <div id="member-people" hidden>
+        <form id="ask-form">
+          <label for="ask-handle">Ask to invite</label>
+          <div class="copy-row"><div class="handle-field"><span aria-hidden="true">@</span><input id="ask-handle" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="friend.bsky.social"></div><button id="lookup-ask" type="button">Look up</button></div>
+          <div id="ask-person" class="person-card" hidden></div>
+          <button id="send-ask" class="primary wide" type="submit" disabled>Ask to invite</button>
+        </form>
+        <p id="ask-off" class="sheet-note" hidden>Only the owner can invite people to this crate.</p>
+        <h3>Your requests</h3>
+        <ul id="my-requests" class="member-list"></ul>
+      </div>
     </div>
   </dialog>
   <dialog id="agent-dialog" class="sheet" aria-labelledby="agent-title">
