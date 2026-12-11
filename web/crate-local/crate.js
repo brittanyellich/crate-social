@@ -364,6 +364,9 @@ async function openCrate(crate) {
   element('file-controls').hidden = false;
   crateFiles = [];
   element('manage-people').hidden = !(crate.mode === 'owned' && crate.kind === 'invite');
+  if (hosted && crate.mode === 'invited') operation('list_invite_requests', { space: crate.space }).then(view => {
+    if (selectedSpace === crate.space) element('manage-people').hidden = !(view.membersCanInvite || view.requests.length);
+  }).catch(() => {});
   await loadFiles(crate.space, current);
   return current === view;
 }
@@ -644,8 +647,82 @@ function ownerForm(action, fields, label) {
   return form;
 }
 
+function copyRow(link, label) {
+  const row = document.createElement('div');
+  row.className = 'copy-row';
+  const input = document.createElement('input');
+  input.readOnly = true;
+  input.value = location.origin + '/app/?invite=' + encodeURIComponent(link);
+  input.setAttribute('aria-label', label);
+  const copy = button('Copy', async () => {
+    await navigator.clipboard.writeText(input.value);
+    copy.textContent = 'Copied';
+  });
+  row.append(input, copy);
+  return row;
+}
+
+function requestItem(request, extra) {
+  const item = document.createElement('li');
+  item.className = 'request';
+  const note = document.createElement('small');
+  note.className = 'request-for';
+  item.append(personCard(request.recipient), note, ...extra);
+  return { item, note };
+}
+
+async function openMemberPeople(crate) {
+  element('owner-people').hidden = true;
+  element('member-people').hidden = false;
+  element('members-title').textContent = 'People in ' + crate.name;
+  element('ask-form').reset();
+  element('ask-person').hidden = true;
+  element('send-ask').disabled = true;
+  element('my-requests').textContent = 'Loading…';
+  if (!element('members-dialog').open) element('members-dialog').showModal();
+  const view = await operation('list_invite_requests', { space: crate.space });
+  element('ask-form').hidden = !view.membersCanInvite;
+  element('ask-off').hidden = view.membersCanInvite;
+  const list = element('my-requests');
+  list.replaceChildren();
+  const owner = view.owner?.displayName || (view.owner?.handle ? '@' + view.owner.handle : 'the owner');
+  for (const request of view.requests.toSorted((a, b) => b.createdAt - a.createdAt)) {
+    const approved = request.status === 'approved' && request.invite;
+    const { item, note } = requestItem(request, approved ? [copyRow(request.invite, 'Invite link')] : []);
+    note.textContent = request.status === 'pending' ? 'Waiting for ' + owner
+      : approved ? 'Approved. Send them this link; it works once, only for that account.' : 'Declined';
+    list.append(item);
+  }
+  if (!view.requests.length) list.textContent = 'No requests yet.';
+}
+
+async function loadRequests(crate) {
+  const view = await operation('list_invite_requests', { space: crate.space });
+  element('members-can-invite').checked = view.membersCanInvite;
+  element('request-section').hidden = !view.requests.length;
+  element('requests-title').textContent = 'Requests (' + view.requests.length + ')';
+  const list = element('request-list');
+  list.replaceChildren();
+  for (const request of view.requests) {
+    const { item, note } = requestItem(request, [
+      ownerForm('approve', { space: crate.space, request: request.id }, 'Approve'),
+      button('Decline', async () => {
+        await operation('decline_invite_request', { space: crate.space, id: request.id });
+        await loadRequests(crate);
+      }),
+    ]);
+    note.textContent = 'Asked by ' + (request.requester.handle ? '@' + request.requester.handle : request.requesterDid);
+    item.lastChild.className = 'quiet';
+    list.append(item);
+  }
+}
+
 async function openPeople(crate, token, expired) {
   peopleSpace = crate.space;
+  if (crate.mode === 'invited') return openMemberPeople(crate);
+  element('owner-people').hidden = false;
+  element('member-people').hidden = true;
+  element('request-section').hidden = true;
   for (const form of [element('invite-form'), element('refresh-members')]) form.elements.space.value = crate.space;
   element('members-title').textContent = 'People in ' + crate.name;
   element('invite-created').hidden = !token;
@@ -669,12 +746,53 @@ async function openPeople(crate, token, expired) {
     list.append(item);
   }
   if (!members.length) list.textContent = 'Nobody yet. Invite someone above.';
+  await loadRequests(crate);
   if (Number(expired) > 0) element('status').textContent = expired + ' expired invite(s) removed.';
 }
 
 element('manage-people').addEventListener('click', action(async () => {
   const crate = availableCrates.find(entry => entry.space === selectedSpace);
   if (crate) await openPeople(crate);
+}));
+element('members-can-invite').addEventListener('change', action(async event => {
+  const crate = availableCrates.find(entry => entry.space === peopleSpace);
+  const on = event.target.checked;
+  if (!on && !window.confirm('Turn off member invites? Pending requests will be removed. People already approved stay.')) {
+    event.target.checked = true;
+    return;
+  }
+  await operation('set_members_can_invite', { space: peopleSpace, on }).catch(error => {
+    event.target.checked = !on;
+    throw error;
+  });
+  if (crate) await loadRequests(crate);
+}));
+let askee;
+element('ask-handle').addEventListener('input', () => {
+  askee = undefined;
+  element('send-ask').disabled = true;
+  element('ask-person').hidden = true;
+});
+element('lookup-ask').addEventListener('click', action(async () => {
+  const handle = element('ask-handle').value.trim();
+  if (!handle) return;
+  const card = element('ask-person');
+  card.hidden = false;
+  card.textContent = 'Looking up…';
+  try {
+    askee = await operation('resolve_handle', { handle });
+    card.replaceChildren(personCard(askee));
+    element('send-ask').disabled = false;
+  } catch {
+    card.textContent = 'We couldn’t find that handle.';
+  }
+}));
+element('ask-form').addEventListener('submit', action(async () => {
+  if (!askee) return element('lookup-ask').click();
+  await operation('request_invite', { space: peopleSpace, handle: askee.handle });
+  const crate = availableCrates.find(entry => entry.space === peopleSpace);
+  if (crate) await openMemberPeople(crate);
+  element('status').textContent = 'Request sent to the owner.';
 }));
 element('invite-handle').addEventListener('input', () => {
   invitee = undefined;
@@ -797,6 +915,7 @@ try {
 handleTypeahead(element('identifier'));
 handleTypeahead(newCrateForm.elements.group);
 handleTypeahead(element('invite-handle'), { onSelect: () => element('lookup-invite').click() });
+handleTypeahead(element('ask-handle'), { onSelect: () => element('lookup-ask').click() });
 
 const mcpUrl = location.origin + '/mcp';
 element('mcp-url').value = mcpUrl;
