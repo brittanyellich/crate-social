@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { test } from 'node:test';
+import express from 'express';
+import { createDiscovery, discoveryScope, groupMembershipMethod } from './discovery.mjs';
+import { discoveryRoutes } from './discovery-routes.mjs';
+
+const host = { origin: 'https://groups.example', audience: 'did:web:groups.example' };
+const groupDid = 'did:plc:group';
+const member = 'did:plc:member';
+const outsider = 'did:plc:outsider';
+const groupSpace = 'at:space/' + groupDid + '/social.crate.experimental.documents/team';
+const inviteSpace = 'at:space/did:plc:owner/social.crate.experimental.documents/notes';
+const entries = [
+  { space: groupSpace, name: 'Team', mode: 'group', host: host.audience, groupDid },
+  { space: inviteSpace, name: 'Notes', mode: 'invited', recipientDid: member },
+];
+
+function fixture() {
+  const access = new Set([groupSpace, inviteSpace]);
+  const proven = [];
+  let activeMember = true;
+  let failHost = false;
+  const requests = [];
+
+  const credentials = session => async ref => {
+    proven.push([session.did, ref.toString()]);
+    if (!access.has(ref.toString())) throw Object.assign(new Error('Refused'), { error: 'UserNotAuthorized' });
+  };
+  const fetch = async (url, { headers }) => {
+    assert.equal(url.origin, host.origin);
+    assert.equal(url.pathname, '/xrpc/' + groupMembershipMethod);
+    assert.equal(headers.Authorization, 'Bearer fixture-service-jwt');
+    requests.push(url.searchParams.toString());
+    if (failHost) return new Response(null, { status: 502 });
+    if (!url.searchParams.has('cursor')) return Response.json({ groups: [], cursor: 'page-2' });
+    const groups = activeMember && url.searchParams.get('actor') === member ? [{ did: groupDid }] : [];
+    return Response.json({ groups });
+  };
+  const viewer = did => ({
+    did,
+    session: {
+      did,
+      async fetchHandler(path) {
+        const rpc = new URL(path, 'https://pds.example');
+        assert.equal(rpc.pathname, '/xrpc/com.atproto.server.getServiceAuth');
+        assert.equal(rpc.searchParams.get('aud'), host.audience);
+        assert.equal(rpc.searchParams.get('lxm'), groupMembershipMethod);
+        return Response.json({ token: 'fixture-service-jwt' });
+      },
+    },
+  });
+
+  return {
+    discovery: createDiscovery({ entries, groupHosts: [host], credentials, fetch }),
+    viewer, access, proven, requests,
+    removeGroup: () => { activeMember = false; },
+    failHost: () => { failHost = true; },
+  };
+}
+
+test('Group Host membership and named invite both require fresh Space access', async () => {
+  const f = fixture();
+  const result = await f.discovery.list(f.viewer(member));
+  assert.deepEqual(result, { crates: [
+    { space: groupSpace, name: 'Team', mode: 'group' },
+    { space: inviteSpace, name: 'Notes', mode: 'invited' },
+  ], incomplete: false });
+  assert.deepEqual(f.proven, [[member, groupSpace], [member, inviteSpace]]);
+  assert.ok(f.requests.some(query => new URLSearchParams(query).get('cursor') === 'page-2'));
+
+  f.proven.length = 0;
+  assert.deepEqual(await f.discovery.list(f.viewer(outsider)), { crates: [], incomplete: false });
+  assert.deepEqual(f.proven, []);
+  f.access.delete(inviteSpace);
+  assert.deepEqual((await f.discovery.list(f.viewer(member))).crates.map(crate => crate.space), [groupSpace]);
+  f.removeGroup();
+  assert.deepEqual(await f.discovery.list(f.viewer(member)), { crates: [], incomplete: false });
+});
+
+test('Group Host failure hides group candidates while leaving independently authorized invites', async () => {
+  const f = fixture();
+  f.failHost();
+  const result = await f.discovery.list(f.viewer(member));
+  assert.deepEqual(result, {
+    crates: [{ space: inviteSpace, name: 'Notes', mode: 'invited' }], incomplete: true,
+  });
+  await assert.rejects(f.discovery.list({ ...f.viewer(member), did: outsider }), /verified viewer/);
+  assert.ok(discoveryScope([host]).includes('aud=did%3Aweb%3Agroups.example'));
+  assert.ok(!discoveryScope([host]).includes(member));
+  assert.throws(() => createDiscovery({
+    entries: [{ ...entries[0], groupDid: outsider }], groupHosts: [host],
+  }), /group authority/);
+});
+
+test('HTTP discovery returns an authorized result only with a server-side viewer', async () => {
+  const f = fixture();
+  const app = express();
+  app.use(discoveryRoutes({
+    viewer: async req => req.headers.cookie === 'fixture=member' ? f.viewer(member) : undefined,
+    discovery: f.discovery,
+  }));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const endpoint = 'http://127.0.0.1:' + server.address().port + '/api/crates?did=' + member;
+    const anonymous = await fetch(endpoint, { headers: { Authorization: 'Bearer fake' } });
+    assert.equal(anonymous.status, 401);
+    const response = await fetch(endpoint, { headers: { Cookie: 'fixture=member' } });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    assert.equal((await response.json()).crates.length, 2);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});

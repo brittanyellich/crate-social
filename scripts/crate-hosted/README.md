@@ -16,3 +16,16 @@ node scripts/crate-hosted/browser-oauth.test.mjs
 ```
 
 The test starts its own disposable PDS and browser app on loopback. Set `CRATE_OAUTH_PDS_PORT` and `CRATE_OAUTH_APP_PORT` if its defaults are taken. It borrows agentapps.at's synthetic acceptance pattern: inject only its fixture DID and handle resolution, allow HTTP only in the test SDK client, and check the expected issuer and DID. It also checks a cookie-less callback, same-origin sign-out, browser and service restart, and a genuine OAuth refresh-token request to the fixture issuer. Hosted HTTPS metadata, confidential client assertions against a live provider, MCP grants and Space discovery have separate acceptance gates.
+
+## Authorized Crate discovery
+
+Mount `createHostedCrateRouter()` on the same apex server as the marketing assets. It composes browser OAuth with `GET /api/crates` and publishes only the read and Group Host service scopes needed for this pilot. Continue to use the fixture runner for the complete file tree and MCP. The hosted file-tree reader and MCP issuer still need to be wired to the production service.
+
+Give the router a private, operator-approved list of compatible Crates. Each entry names an exact Space URI of type `social.crate.experimental.documents` and takes one of two admission paths:
+
+- Group entries bind the Space authority to an exact group DID and an allowlisted Group Host service DID and HTTPS origin. Discovery queries that host for the signed-in actor using a method-bound service JWT from the actor's PDS.
+- Named entries identify the exact recipient DID from an accepted invitation. Registration nominates a candidate. Invitation redemption and automatic enrollment are separate work.
+
+Both paths request a new viewer-scoped Space credential before returning the Space name or URI. A failed Group Host check excludes its entries, and a failure to prove a Space's access excludes that Space. Results use `Cache-Control: private, no-store`. The credential exchange follows the Spaces beta SDK; the kit's older pinned PDS uses an earlier wire contract.
+
+Run `node --test scripts/crate-hosted/discovery.test.mjs` for group pagination, named invite filtering, cross-identity denial, revocation, and the authenticated HTTP boundary. The Chrome OAuth test also calls the discovery route after restoring a real loopback OAuth session, with Space proof injected in that test. Staging still needs live Group Host, beta Space credential exchange and a separately authorized MCP connector.
