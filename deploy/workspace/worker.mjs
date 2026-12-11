@@ -43,6 +43,12 @@ export class OAuthVault extends DurableObject {
         if (![body.partition, body.kind, body.key].every(text)) break;
         this.sql.exec('DELETE FROM oauth WHERE partition = ? AND kind = ? AND key = ?', body.partition, body.kind, body.key);
         return Response.json({});
+      case 'list': {
+        if (![body.partition, body.kind].every(text)) break;
+        const rows = this.sql.exec('SELECT key, value FROM oauth WHERE partition = ? AND kind = ? AND expires_at > ? ORDER BY key LIMIT 1000',
+          body.partition, body.kind, Date.now()).toArray();
+        return Response.json({ rows });
+      }
       case 'clear':
         if (!text(body.partition)) break;
         this.sql.exec('DELETE FROM oauth WHERE partition = ?', body.partition);

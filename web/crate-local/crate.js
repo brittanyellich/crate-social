@@ -358,7 +358,7 @@ async function loadCrates() {
   const current = ++directoryRequest;
   const { crates, incomplete } = await operation('list_crates');
   if (incomplete) element('status').textContent = 'Some Crate memberships could not be refreshed.';
-  if (current !== directoryRequest) return;
+  if (current !== directoryRequest) return {};
   if (selectedSpace && !crates.some(crate => crate.space === selectedSpace)) clearCrate();
   if (availableCrates.some(previous => !crates.some(crate => crate.space === previous.space))) closeSearch();
   availableCrates = crates;
@@ -397,6 +397,7 @@ async function loadCrates() {
   } else if (!selectedSpace) {
     element('prompt').textContent = 'Choose a Crate to browse its files.';
   }
+  return { crates };
 }
 
 async function signedIn(viewer) {
@@ -406,9 +407,16 @@ async function signedIn(viewer) {
   element('identity').textContent = viewer.handle;
   element('account-avatar').textContent = viewer.handle[0].toUpperCase();
   element('global-search').hidden = false;
+  element('new-community').hidden = !viewer.canCreateCommunity;
   element('crates').textContent = 'Loading Crates…';
   try {
-    await loadCrates();
+    const { crates } = await loadCrates();
+    const requested = new URLSearchParams(location.search).get('crate');
+    const created = requested && crates?.find(crate => crate.space === requested);
+    if (created) {
+      history.replaceState(null, '', location.pathname);
+      await openCrate(created);
+    }
   } catch (error) {
     element('crates').textContent = 'Crates unavailable.';
     throw error;
