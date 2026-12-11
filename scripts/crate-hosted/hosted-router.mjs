@@ -7,6 +7,7 @@ import { publicFetch } from './public-network.mjs';
 import { inviteAcceptance, ownedStore, ownerActions, ownerScope, OwnerError } from './owned.mjs';
 import { discoveryRoutes } from './discovery-routes.mjs';
 import { createHostedWorkspace, WorkspaceError } from './workspace.mjs';
+import { mcpRoutes } from './mcp.mjs';
 
 export async function createHostedCrateRouter({ origin, keys, storage, entries, groupHosts }) {
   const registry = communityRegistry(storage);
@@ -54,16 +55,18 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
         return crateLink(space, '&manage=1&expired=' + expired.length);
       },
     },
+    extraRedirects: ['/oauth/mcp-callback'],
     loginScope: discoveryScope(groupHosts),
     groupCreation: groupHosts.length
       ? { scope: groupCreationScope, create: communityCreation({ discovery, registry }) }
       : undefined,
   });
   const router = Router();
+  const workspace = createHostedWorkspace({ discovery, handleOf: handles });
+  router.use(mcpRoutes({ origin, oauth, storage, scope: discoveryScope(groupHosts), workspace, handleOf: handles }).router);
   router.use('/oauth', urlencoded({ extended: false, limit: '4kb' }));
   router.use(oauth.router);
   router.use(discoveryRoutes({ viewer: oauth.viewer, discovery }));
-  const workspace = createHostedWorkspace({ discovery, handleOf: handles });
   const person = async did => ({ did, handle: await handles(did), ...(await handles.profile(did)) });
   const extra = {
     async profile(_viewer, { did }) {

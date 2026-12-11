@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
+import { test } from 'node:test';
+import express from 'express';
+import { allowedRedirect, mcpRoutes } from './mcp.mjs';
+import { createOAuthStorage } from './oauth-storage.mjs';
+import { WorkspaceError } from './workspace.mjs';
+
+function memoryBackend() {
+  const rows = new Map();
+  const id = (p, k, i) => JSON.stringify([p, k, i]);
+  return {
+    async put(p, k, i, expiresAt, value) { rows.set(id(p, k, i), { p, k, i, expiresAt, value }); },
+    async get(p, k, i, consume) {
+      const row = rows.get(id(p, k, i));
+      if (consume) rows.delete(id(p, k, i));
+      return row && row.expiresAt > Date.now() ? row.value : undefined;
+    },
+    async del(p, k, i) { rows.delete(id(p, k, i)); },
+    async list(p, k) { return [...rows.values()].filter(r => r.p === p && r.k === k).map(r => ({ key: r.i, value: r.value })); },
+    async clear(p) { for (const [key, row] of rows) if (row.p === p) rows.delete(key); },
+    async prune() {}, close() {},
+  };
+}
+
+const agentDid = 'did:plc:agent';
+
+async function fixture() {
+  const storage = createOAuthStorage(memoryBackend(), Buffer.alloc(32, 9));
+  const revoked = new Set();
+  const calls = [];
+  const oauth = {
+    partition(id, expiresAt) {
+      return {
+        async authorize(identifier, options) {
+          calls.push(['authorize', identifier, options.redirect_uri, options.scope]);
+          return new URL('https://pds.example/authorize?state=' + id);
+        },
+        async callback(params, options) {
+          assert.equal(options.redirect_uri, 'https://crate.test/oauth/mcp-callback');
+          assert.equal(params.get('code'), 'pds-code');
+          await storage.scoped(id, 'session', expiresAt).set(agentDid, { fake: true });
+          return { session: { did: agentDid } };
+        },
+        async restore(did) {
+          if (revoked.has(did) || !await storage.scoped(id, 'session', 0).get(did)) throw new Error('revoked');
+          return { did };
+        },
+        async revoke(did) { revoked.add(did); },
+      };
+    },
+  };
+  const workspace = {
+    async run(viewer, operation, args) {
+      calls.push([operation, viewer.did, args]);
+      if (operation === 'add_record' && args.space.endsWith('read-only')) throw new WorkspaceError(403, 'This Crate is read-only for you.');
+      return { crates: [{ space: 'at:space/x', name: 'Book club' }], incomplete: false };
+    },
+  };
+  const app = express();
+  app.use(mcpRoutes({ origin: 'https://crate.test', oauth, storage, scope: 'atproto', workspace, handleOf: async () => 'agent.example.com' }).router);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const call = (path, init = {}) => fetch(base + path, { redirect: 'manual', ...init });
+  return { base, call, calls, revoked, close: () => server.close() };
+}
+
+const form = body => ({ method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) });
+const rpc = (token, method, params = {}) => ({
+  method: 'POST',
+  headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+  body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+});
+
+async function connect(f, { verifier = randomBytes(32).toString('base64url') } = {}) {
+  const registered = await (await f.call('/oauth/mcp/register', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ client_name: 'Test agent', redirect_uris: ['http://127.0.0.1:7777/cb'] }),
+  })).json();
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const query = new URLSearchParams({
+    response_type: 'code', client_id: registered.client_id, redirect_uri: 'http://127.0.0.1:7777/cb',
+    code_challenge: challenge, code_challenge_method: 'S256', state: 'xyz', resource: 'https://crate.test/mcp',
+  });
+  const prompt = await f.call('/oauth/mcp/authorize?' + query);
+  assert.equal(prompt.status, 200);
+  assert.match(await prompt.text(), /Connect Test agent to Crate/);
+  const cookie = prompt.headers.get('set-cookie').split(';')[0];
+  const started = await f.call('/oauth/mcp/authorize', { ...form({ identifier: '@agent.example.com' }), headers: { ...form({}).headers, cookie } });
+  assert.equal(started.status, 303);
+  assert.match(started.headers.get('location'), /^https:\/\/pds\.example\/authorize/);
+  const back = await f.call('/oauth/mcp-callback?code=pds-code&state=s', { headers: { cookie } });
+  assert.equal(back.status, 303);
+  const returned = new URL(back.headers.get('location'));
+  assert.equal(returned.origin + returned.pathname, 'http://127.0.0.1:7777/cb');
+  assert.equal(returned.searchParams.get('state'), 'xyz');
+  assert.equal(returned.searchParams.get('iss'), 'https://crate.test');
+  return { clientId: registered.client_id, code: returned.searchParams.get('code'), verifier };
+}
+
+test('publishes protected-resource and authorization-server metadata, and challenges anonymous calls', async () => {
+  const f = await fixture();
+  try {
+    const resource = await (await f.call('/.well-known/oauth-protected-resource/mcp')).json();
+    assert.deepEqual([resource.resource, resource.authorization_servers], ['https://crate.test/mcp', ['https://crate.test']]);
+    const server = await (await f.call('/.well-known/oauth-authorization-server')).json();
+    assert.deepEqual(server.code_challenge_methods_supported, ['S256']);
+    const anonymous = await f.call('/mcp', rpc('x'.repeat(43), 'tools/list'));
+    assert.equal(anonymous.status, 401);
+    assert.match(anonymous.headers.get('www-authenticate'), /resource_metadata="https:\/\/crate\.test\/\.well-known\/oauth-protected-resource\/mcp"/);
+  } finally { f.close(); }
+});
+
+test('an agent signs in as its own account, calls tools as itself, refreshes and disconnects', async () => {
+  const f = await fixture();
+  try {
+    const { clientId, code, verifier } = await connect(f);
+    assert.deepEqual(f.calls[0], ['authorize', 'agent.example.com', 'https://crate.test/oauth/mcp-callback', 'atproto']);
+    const tokens = await (await f.call('/oauth/mcp/token', form({ grant_type: 'authorization_code', code, code_verifier: verifier, client_id: clientId, redirect_uri: 'http://127.0.0.1:7777/cb' }))).json();
+    assert.equal(tokens.token_type, 'Bearer');
+    const replay = await f.call('/oauth/mcp/token', form({ grant_type: 'authorization_code', code, code_verifier: verifier, client_id: clientId, redirect_uri: 'http://127.0.0.1:7777/cb' }));
+    assert.equal(replay.status, 400, 'codes are single-use');
+
+    const listed = await (await f.call('/mcp', rpc(tokens.access_token, 'tools/list'))).json();
+    assert.deepEqual(listed.result.tools.map(tool => tool.name).sort(), ['add_record', 'get_record', 'list_crates', 'list_documents', 'search_crate', 'update_record']);
+    const crates = await (await f.call('/mcp', rpc(tokens.access_token, 'tools/call', { name: 'list_crates', arguments: {} }))).json();
+    assert.equal(crates.result.structuredContent.crates[0].name, 'Book club');
+    assert.deepEqual(f.calls.at(-1).slice(0, 2), ['list_crates', agentDid], 'tools run as the agent’s own account');
+    const refused = await (await f.call('/mcp', rpc(tokens.access_token, 'tools/call', { name: 'add_record', arguments: { space: 'at:space/read-only', path: 'a.md', markdown: '#' } }))).json();
+    assert.equal(refused.result.isError, true);
+    assert.equal(refused.result.content[0].text, 'This Crate is read-only for you.');
+
+    const rotated = await (await f.call('/oauth/mcp/token', form({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: clientId }))).json();
+    assert.ok(rotated.access_token && rotated.refresh_token !== tokens.refresh_token);
+    const reused = await f.call('/oauth/mcp/token', form({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: clientId }));
+    assert.equal(reused.status, 400, 'refresh tokens rotate');
+
+    await f.call('/oauth/mcp/revoke', form({ token: rotated.refresh_token }));
+    assert.ok(f.revoked.has(agentDid), 'disconnecting also signs Crate out of the agent’s account');
+    assert.equal((await f.call('/mcp', rpc(rotated.access_token, 'tools/list'))).status, 401);
+  } finally { f.close(); }
+});
+
+test('rejects a wrong PKCE verifier, a foreign redirect and an unregistered client', async () => {
+  const f = await fixture();
+  try {
+    const { clientId, code } = await connect(f);
+    const wrong = await f.call('/oauth/mcp/token', form({ grant_type: 'authorization_code', code, code_verifier: randomBytes(32).toString('base64url'), client_id: clientId, redirect_uri: 'http://127.0.0.1:7777/cb' }));
+    assert.equal(wrong.status, 400);
+    const foreign = await f.call('/oauth/mcp/authorize?' + new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: 'https://evil.example/cb', code_challenge: 'a'.repeat(43), code_challenge_method: 'S256' }));
+    assert.equal(foreign.status, 400, 'never redirects to an unregistered address');
+    const unknown = await f.call('/oauth/mcp/authorize?' + new URLSearchParams({ response_type: 'code', client_id: 'nope', redirect_uri: 'http://127.0.0.1:7777/cb' }));
+    assert.equal(unknown.status, 400);
+    const noPkce = await f.call('/oauth/mcp/authorize?' + new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: 'http://127.0.0.1:7777/cb' }));
+    assert.equal(noPkce.status, 303);
+    assert.equal(new URL(noPkce.headers.get('location')).searchParams.get('error'), 'invalid_request');
+    assert.equal(allowedRedirect('http://evil.example/cb'), false);
+    assert.equal(allowedRedirect('com.example.app:/cb'), true);
+  } finally { f.close(); }
+});
