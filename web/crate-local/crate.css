@@ -180,3 +180,6 @@ span.invited:not(.crate-icon) { border: 0; padding: 1px 7px; font-size: 11px; fo
 .new-community label { display: grid; gap: 4px; min-width: 0; }
 .new-community input, .new-community button { width: 100%; min-width: 0; box-sizing: border-box; }
 .new-community p { margin: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; white-space: normal; }
+.notice { max-width: 36rem; margin: 15vh auto; padding: 28px; border: 1px solid var(--rule); border-radius: 12px; background: var(--card); box-sizing: border-box; overflow-wrap: anywhere; }
+.notice h1 { margin: 0 0 12px; font-size: 20px; }
+.notice-code { color: var(--muted); font-size: 13px; }

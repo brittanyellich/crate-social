@@ -140,8 +140,13 @@ export function browserOAuthRoutes({ origin, metadata, loginScope = metadata.sco
   // A group admin signs Crate in as the group just long enough to create a
   // community crate. The group session is revoked as soon as that is done.
   if (groupCreation) {
-    const failed = (res, message) => res.status(400).type('html')
-      .send('<p>' + message.replace(/[<&>"]/g, c => '&#' + c.charCodeAt(0) + ';') + '</p><p><a href="/app/">Back to Crate</a></p>');
+    const escape = text => String(text).replace(/[<&>"]/g, c => '&#' + c.charCodeAt(0) + ';');
+    const failed = (res, message, code) => res.status(400).type('html').send(
+      '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+      '<title>Crate</title><link rel="stylesheet" href="/app/crate.css"></head><body><main class="notice">' +
+      '<h1>Community crate not created</h1><p>' + escape(message) + '</p>' +
+      (code ? '<p class="notice-code">Reason: <code>' + escape(code) + '</code></p>' : '') +
+      '<p><a href="/app/">Back to Crate</a></p></main></body></html>');
     app.post('/oauth/group-login', async (req, res) => {
       if (req.headers.origin !== origin) return res.sendStatus(403);
       const actor = await viewer(req).catch(() => undefined);
@@ -170,18 +175,23 @@ export function browserOAuthRoutes({ origin, metadata, loginScope = metadata.sco
       res.clearCookie(groupFlowCookie, options);
       if (!flow) return failed(res, 'Start creating the crate in this browser and try again.');
       let session;
+      let step = 'start';
       try {
         const actor = await viewer(req).catch(() => undefined);
         const pending = await storage.scoped(flow, 'pending', 0).get('current');
         if (!actor || pending?.viewerDid !== actor.did) return failed(res, 'Sign in to Crate as the same account and try again.');
         const oauth = forPartition(flow, Date.now() + flowTtl);
-        ({ session } = await oauth.callback(new URL(req.originalUrl, origin).searchParams));
+        step = 'token-exchange';
+        ({ session } = await oauth.callback(new URL(req.originalUrl, origin).searchParams, { redirect_uri: origin + '/oauth/group-callback' }));
+        step = 'granted-scope';
         const info = await session.getTokenInfo(false);
+        step = 'create';
         const space = await groupCreation.create({ viewer: actor, session, grantedScope: info.scope ?? '', name: pending.name });
         return res.redirect(303, '/app/?crate=' + encodeURIComponent(space));
       } catch (error) {
-        console.error('Community crate creation failed:', error?.name, error?.message, error?.error ?? '');
-        return failed(res, error?.userMessage ?? 'The community crate could not be created. Please try again.');
+        const code = [error?.step ?? step, error?.error ?? error?.name, error?.status].filter(Boolean).join(':');
+        console.error('Community crate creation failed:', code, error?.message);
+        return failed(res, error?.userMessage ?? 'The community crate could not be created. Please try again.', code);
       } finally {
         await session?.signOut().catch(() => {});
         await storage.clear(flow);

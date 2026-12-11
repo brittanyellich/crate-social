@@ -5,8 +5,9 @@ import { publicFetch } from './public-network.mjs';
 const registryTtl = Date.UTC(9999, 0);
 
 export class CommunityError extends Error {
-  constructor(userMessage) {
+  constructor(step, userMessage) {
     super(userMessage);
+    this.step = step;
     this.userMessage = userMessage;
   }
 }
@@ -64,7 +65,7 @@ export function communityCreation({ discovery, registry, fetch = publicFetch }) 
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
     });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw Object.assign(new Error(nsid + ' failed'), { error: result.error, status: response.status });
+    if (!response.ok) throw Object.assign(new Error(nsid + ' failed'), { step: nsid.split('.').pop(), error: result.error, status: response.status });
     return result;
   }
 
@@ -72,17 +73,17 @@ export function communityCreation({ discovery, registry, fetch = publicFetch }) 
     const group = session.did;
     const origin = await pdsOf(group, fetch);
     const host = discovery.groupHosts().find(candidate => candidate.origin === origin);
-    if (!host) throw new CommunityError('That account isn’t a community on a host Crate supports yet.');
+    if (!host) throw new CommunityError('host', 'That account isn’t a community on a host Crate supports yet.');
     const granted = grantedScope.split(' ');
     if (!granted.some(scope => scope.startsWith('space:' + crateType) && scope.includes('manage=create'))) {
-      throw new CommunityError('Your role in that community can’t create spaces. Ask one of its admins.');
+      throw new CommunityError('granted-scope', 'Your role in that community can’t create spaces. Ask one of its admins.');
     }
     const memberships = await actorGroups(viewer, host, fetch).catch(error => {
       console.error('Community crate membership check failed:', error.reason, error.status ?? '');
-      throw new CommunityError('Crate couldn’t confirm your membership in that community. Sign out, sign in again, and retry.');
+      throw new CommunityError('membership-lookup', 'Crate couldn’t confirm your membership in that community. Sign out, sign in again, and retry.');
     });
     if (!memberships.has(group)) {
-      throw new CommunityError('Only members of that community can create its crates.');
+      throw new CommunityError('membership', 'Only members of that community can create its crates.');
     }
 
     const skey = crateKey(name);
@@ -94,7 +95,8 @@ export function communityCreation({ discovery, registry, fetch = publicFetch }) 
         markdown: `# ${name}\n\nThis crate belongs to the community. Every member can read it and add documents.`,
       },
     }).catch(error => console.error('Community crate README failed:', error.error ?? error.message));
-    await registry.add({ space, mode: 'group', name, host: host.audience, groupDid: group, createdBy: viewer.did });
+    await registry.add({ space, mode: 'group', name, host: host.audience, groupDid: group, createdBy: viewer.did })
+      .catch(error => { throw Object.assign(error, { step: 'register' }); });
     return space;
   };
 }
