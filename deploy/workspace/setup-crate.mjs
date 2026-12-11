@@ -8,6 +8,7 @@
 //   node setup-crate.mjs show                  # policy, members, documents
 //   node setup-crate.mjs add-member <did>      # invited crates: read-only member
 //   node setup-crate.mjs remove-member <did>
+//   node setup-crate.mjs delete <space-key>    # ends the Space; repeat its key to confirm
 //
 // Env:
 //   CRATE_GROUP      group DID (its PDS is the Group Host)
@@ -130,6 +131,9 @@ if (command === 'login') {
     console.log(JSON.stringify(command === 'add-member'
       ? await call(session, 'POST', 'com.atproto.memberspace.putMembers', { space, members: [{ did: arg, read: true, write: false }] })
       : await call(session, 'POST', 'com.atproto.memberspace.removeMembers', { space, dids: [arg] })));
+  } else if (command === 'delete') {
+    if (arg !== skey) throw new Error('Repeat the Space key to confirm deleting ' + space);
+    console.log(JSON.stringify(await call(session, 'POST', 'com.atproto.space.deleteSpace', { space })));
   } else {
     throw new Error('Unknown command');
   }
