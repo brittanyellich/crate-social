@@ -1,4 +1,5 @@
 import MarkdownIt from '/assets/markdown-it.js';
+import { handleTypeahead } from '/app/handle-typeahead.js';
 
 const renderer = new MarkdownIt({ html: false });
 renderer.renderer.rules.image = (tokens, index) => renderer.utils.escapeHtml(tokens[index].content);
@@ -775,3 +776,7 @@ try {
   // A short settle so the crate closes its lid instead of blinking away.
   setTimeout(() => element('splash').classList.add('done'), Math.max(0, 450 - (performance.now() - splashStart)));
 }
+
+handleTypeahead(element('identifier'));
+handleTypeahead(newCrateForm.elements.group);
+handleTypeahead(element('invite-handle'), { onSelect: () => element('lookup-invite').click() });

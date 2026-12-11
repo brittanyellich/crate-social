@@ -271,3 +271,11 @@ span.invited:not(.crate-icon) { border: 0; padding: 1px 7px; font-size: 11px; fo
 @media (max-width: 52rem) and (prefers-reduced-motion: reduce) { .crate-sidebar, .files { transition: none; } }
 .sheet-body form { padding: 0; }
 #crates .crate-icon svg, [data-space] .crate-icon svg { width: 18px; height: 18px; stroke-width: 16; }
+.handle-typeahead { list-style: none; margin: 4px 0 0; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); box-shadow: 0 8px 24px rgb(30 27 75 / .12); max-height: 280px; overflow-y: auto; }
+.handle-typeahead li { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+.handle-typeahead li:hover, .handle-typeahead li[aria-selected="true"] { background: var(--selected); }
+.handle-typeahead .avatar { width: 28px; height: 28px; flex: none; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: var(--selected); color: var(--accent); font-weight: 600; }
+.handle-typeahead .avatar img { width: 100%; height: 100%; object-fit: cover; }
+.handle-typeahead span:last-child { display: grid; min-width: 0; }
+.handle-typeahead strong, .handle-typeahead small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.handle-typeahead small { color: var(--muted); }
