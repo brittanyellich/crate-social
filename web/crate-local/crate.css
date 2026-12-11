@@ -406,3 +406,4 @@ span.invited:not(.crate-icon) { border: 0; padding: 1px 7px; font-size: 11px; fo
 .mcp-identity.is-agent { border-color: var(--accent); background: var(--selected); }
 .mcp-identity.is-agent .muted { color: var(--ink); }
 .mcp-identity.is-person { border-color: var(--warn-ink); background: var(--warn-bg); color: var(--warn-ink); }
+.agent-popover.flip { left: auto; right: 0; }

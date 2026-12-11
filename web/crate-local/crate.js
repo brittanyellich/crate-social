@@ -208,6 +208,8 @@ function agentBadge(person) {
   const open = () => {
     if (openAgentBadge && openAgentBadge !== badge) closeAgentBadge();
     popover.hidden = false;
+    popover.classList.remove('flip');
+    if (popover.getBoundingClientRect().right > document.documentElement.clientWidth - 8) popover.classList.add('flip');
     tag.setAttribute('aria-expanded', 'true');
     openAgentBadge = badge;
   };
@@ -220,16 +222,18 @@ function agentBadge(person) {
   badge.addEventListener('mouseleave', () => { if (!badge.contains(document.activeElement)) closeAgentBadge(badge); });
   badge.addEventListener('focusin', open);
   badge.addEventListener('focusout', event => { if (!badge.contains(event.relatedTarget)) closeAgentBadge(badge); });
-  badge.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || popover.hidden) return;
-    event.preventDefault();
-    event.stopPropagation();
-    closeAgentBadge(badge);
-    tag.focus();
-  });
   return badge;
 }
 document.addEventListener('click', event => { if (openAgentBadge && !openAgentBadge.contains(event.target)) closeAgentBadge(); });
+// Escape closes an open agent popover first, before any dialog or menu around it.
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || !openAgentBadge) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const badge = openAgentBadge;
+  closeAgentBadge(badge);
+  if (badge.contains(document.activeElement)) badge.querySelector('.agent-tag').focus();
+}, true);
 
 function setAvatar(target, label, profile) {
   target.replaceChildren();
