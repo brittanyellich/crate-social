@@ -13,20 +13,24 @@ import { browserOAuthRoutes, hostedClientMetadata } from './browser-oauth.mjs';
 import { openOAuthStorage } from './oauth-storage.mjs';
 import { createDiscovery } from './discovery.mjs';
 import { discoveryRoutes } from './discovery-routes.mjs';
+import { prepareKitDiscovery } from './kit-discovery-fixture.mjs';
 
 const binary = process.env.CRATE_VLPDS_BIN;
 const playwright = process.env.CRATE_PLAYWRIGHT_MODULE;
-assert.ok(binary && playwright, 'Set CRATE_VLPDS_BIN and CRATE_PLAYWRIGHT_MODULE');
+const descriptor = process.env.CRATE_OAUTH_KIT_DESCRIPTOR;
+assert.ok((binary || descriptor) && playwright,
+  'Set CRATE_PLAYWRIGHT_MODULE and CRATE_VLPDS_BIN or CRATE_OAUTH_KIT_DESCRIPTOR');
+const kit = descriptor ? await prepareKitDiscovery(descriptor, process.env.AAK_KIT_ROOT) : undefined;
 const { chromium } = await import(pathToFileURL(resolve(playwright)));
 const pdsPort = Number(process.env.CRATE_OAUTH_PDS_PORT ?? 18766);
 const appPort = Number(process.env.CRATE_OAUTH_APP_PORT ?? 18767);
-const pds = 'http://127.0.0.1:' + pdsPort;
+const pds = kit?.pds ?? 'http://127.0.0.1:' + pdsPort;
 const origin = 'http://127.0.0.1:' + appPort;
 const directory = await mkdtemp(join(tmpdir(), 'crate-oauth-check-'));
 const path = join(directory, 'oauth.sqlite');
 const key = randomBytes(32);
-const handle = 'browser.example.com';
-const password = 'local-fixture-' + randomBytes(12).toString('hex');
+const handle = kit?.account.handle ?? 'browser.example.com';
+const password = kit?.account.password ?? 'local-fixture-' + randomBytes(12).toString('hex');
 assert.throws(() => hostedClientMetadata(origin, 'atproto'), /HTTPS/);
 const metadata = buildAtprotoLoopbackClientMetadata({
   redirect_uris: [origin + '/oauth/callback'],
@@ -36,11 +40,11 @@ const hosted = hostedClientMetadata('https://crate.example', 'atproto');
 assert.equal(hosted.token_endpoint_auth_method, 'private_key_jwt');
 assert.deepEqual(hosted.redirect_uris, ['https://crate.example/oauth/callback']);
 
-const pdsProcess = spawn(binary, [
+const pdsProcess = kit ? undefined : spawn(binary, [
   '--memory', '--listen', '127.0.0.1:' + pdsPort, '--public-url', pds,
   '--handle-domain', 'example.com', '--dev-mode', '--no-rate-limits', '--plc-mode', 'unregistered',
 ], { cwd: directory, stdio: 'ignore' });
-let browser, server, storage, did, didDoc;
+let browser, server, storage, did, didDoc, mcp;
 let renewals = 0;
 const sdkFetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input);
@@ -57,6 +61,10 @@ async function startApp() {
   storage = openOAuthStorage(path, key);
   const app = express();
   app.use(express.urlencoded({ extended: false }));
+  if (kit) {
+    app.use(express.json());
+    kit.installMcp(app);
+  }
   const oauth = browserOAuthRoutes({
     origin, metadata, storage,
     client: stores => new NodeOAuthClient({
@@ -67,8 +75,11 @@ async function startApp() {
   });
   app.use(oauth.router);
   app.use(discoveryRoutes({
-    viewer: oauth.viewer,
-    discovery: createDiscovery({
+    viewer: async req => {
+      const actor = await oauth.viewer(req);
+      return kit ? kit.forGroupHost(actor) : actor;
+    },
+    discovery: kit?.discovery ?? createDiscovery({
       groupHosts: [],
       entries: [{
         name: 'Invited Notes',
@@ -106,17 +117,21 @@ async function stopApp() {
 try {
   let ready = false;
   for (let attempt = 0; attempt < 100 && !ready; attempt++) {
-    if (pdsProcess.exitCode !== null) throw new Error('Disposable PDS exited during startup');
+    if (pdsProcess && pdsProcess.exitCode !== null) throw new Error('Disposable PDS exited during startup');
     ready = await fetch(pds + '/xrpc/_health').then(response => response.ok, () => false);
     if (!ready) await delay(100);
   }
   assert.ok(ready, 'Disposable PDS unavailable');
-  const created = await fetch(pds + '/xrpc/com.atproto.server.createAccount', {
+  if (kit) {
+    did = kit.account.did;
+  } else {
+    const created = await fetch(pds + '/xrpc/com.atproto.server.createAccount', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ handle, password, email: 'browser@example.test' }),
   });
-  assert.equal(created.status, 200);
-  ({ did } = await created.json());
+    assert.equal(created.status, 200);
+    ({ did } = await created.json());
+  }
   const resolved = await fetch(pds + '/xrpc/com.atproto.identity.resolveDid?did=' + encodeURIComponent(did));
   ({ didDoc } = await resolved.json());
   assert.equal(didDoc.id, did);
@@ -152,7 +167,25 @@ try {
   assert.equal(JSON.parse(await restored.locator('body').innerText()).did, did);
   const authorized = await restored.request.get(origin + '/api/crates');
   assert.equal(authorized.status(), 200);
-  assert.equal((await authorized.json()).crates[0].name, 'Invited Notes');
+  assert.deepEqual((await authorized.json()).crates.map(crate => crate.name),
+    kit ? ['Team Weekly Plan', 'Invited Notes'] : ['Invited Notes']);
+  if (kit) {
+    mcp = await kit.connectMcp(origin);
+    async function mcpCrates() {
+      const result = await mcp.callTool({ name: 'list_crates', arguments: {} });
+      assert.ok(!result.isError);
+      return result.structuredContent.crates.map(crate => crate.name);
+    }
+    assert.deepEqual(await mcpCrates(), ['Team Weekly Plan', 'Invited Notes']);
+    await kit.removeGroup();
+    const afterGroup = await restored.request.get(origin + '/api/crates');
+    assert.deepEqual((await afterGroup.json()).crates.map(crate => crate.name), ['Invited Notes']);
+    assert.deepEqual(await mcpCrates(), ['Invited Notes']);
+    await kit.removeInvite();
+    const afterInvite = await restored.request.get(origin + '/api/crates');
+    assert.deepEqual(await afterInvite.json(), { crates: [], incomplete: false });
+    assert.deepEqual(await mcpCrates(), []);
+  }
   assert.equal((await fetch(origin + '/api/crates')).status, 401);
   const refreshed = await restored.request.post(origin + '/test/refresh');
   assert.equal(refreshed.status(), 200);
@@ -164,9 +197,10 @@ try {
   await restored.getByRole('button', { name: 'Sign in' }).waitFor();
   console.log('PASS real ATProto OAuth on loopback: expected DID, browser-bound callback, restart, issuer refresh, authenticated discovery route, sign-out.');
 } finally {
+  await mcp?.close();
   await browser?.close();
   if (server) await stopApp();
-  if (pdsProcess.exitCode === null && pdsProcess.pid) {
+  if (pdsProcess?.exitCode === null && pdsProcess.pid) {
     pdsProcess.kill();
     await once(pdsProcess, 'exit');
   }

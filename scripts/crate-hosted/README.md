@@ -29,3 +29,11 @@ Give the router a private, operator-approved list of compatible Crates. Each ent
 Both paths request a new viewer-scoped Space credential before returning the Space name or URI. A failed Group Host check excludes its entries, and a failure to prove a Space's access excludes that Space. Results use `Cache-Control: private, no-store`. The credential exchange follows the Spaces beta SDK; the kit's older pinned PDS uses an earlier wire contract.
 
 Run `node --test scripts/crate-hosted/discovery.test.mjs` for group pagination, named invite filtering, cross-identity denial, revocation, and the authenticated HTTP boundary. The Chrome OAuth test also calls the discovery route after restoring a real loopback OAuth session, with Space proof injected in that test. Staging still needs live Group Host, beta Space credential exchange and a separately authorized MCP connector.
+
+## Run real kit-backed discovery acceptance
+
+With a disposable agent-app-kit instance already running, set `AAK_KIT_ROOT` to the checkout and `CRATE_OAUTH_KIT_DESCRIPTOR` to its private descriptor. Set `CRATE_PLAYWRIGHT_MODULE` as above and run `node scripts/crate-hosted/browser-oauth.test.mjs`. The test creates a separate kit lease and uses the real kit PDS as the OAuth issuer. It exercises the same directory through Chrome and a separately authenticated MCP test client.
+
+The test calls the actual Group Host actor-memberships endpoint and checks access through a fresh signed record read through the Space broker. It compares the stored payload, author DID, URI and CID. After group removal the group disappears from each directory even while the independent Crate Space grant remains. After named Space membership removal and credential revocation the directories are empty.
+
+The test adapter uses the kit's PDS session token for its Group Host endpoint and preserves the exact alpha Space URI for broker requests. The production adapter instead requests a method-bound JWT and mints a fresh beta Space credential. Validate those two production calls against the selected staging Group Host and Space authority with disposable users before opening a hosted pilot. The MCP transport in this test is local and uses a separate disposable PDS session. It does not qualify hosted MCP OAuth.
