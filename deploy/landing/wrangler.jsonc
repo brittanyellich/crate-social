@@ -11,7 +11,17 @@
     { "pattern": "crate.social/directory*", "zone_name": "crate.social" },
     { "pattern": "crate.social/docs*", "zone_name": "crate.social" },
     { "pattern": "crate.social/account*", "zone_name": "crate.social" },
-    { "pattern": "crate.social/catalog*", "zone_name": "crate.social" }
+    { "pattern": "crate.social/catalog*", "zone_name": "crate.social" },
+    { "pattern": "crate.social/index.html", "zone_name": "crate.social" },
+    { "pattern": "crate.social/favicon.ico", "zone_name": "crate.social" },
+    { "pattern": "crate.social/favicon.svg", "zone_name": "crate.social" },
+    { "pattern": "crate.social/apple-touch-icon.png", "zone_name": "crate.social" },
+    { "pattern": "crate.social/icon-192.png", "zone_name": "crate.social" },
+    { "pattern": "crate.social/icon-512.png", "zone_name": "crate.social" },
+    { "pattern": "crate.social/icon-maskable-512.png", "zone_name": "crate.social" },
+    { "pattern": "crate.social/og-image.png", "zone_name": "crate.social" },
+    { "pattern": "crate.social/site.webmanifest", "zone_name": "crate.social" },
+    { "pattern": "crate.social/sitemap.xml", "zone_name": "crate.social" }
   ],
   "assets": {
     "directory": "./dist",
