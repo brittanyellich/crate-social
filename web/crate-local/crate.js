@@ -16,7 +16,7 @@ const hosted = document.body.dataset.authMode === 'atproto';
 if (hosted) {
   document.querySelector('.environment').remove();
   document.querySelector('.storage').hidden = true;
-  element('login-description').textContent = 'Continue with your ATProto account.';
+  element('login-description').textContent = 'A shared shelf for Markdown, kept in your own atproto account.';
   element('fixture-password').remove();
   element('sign-in').method = 'post';
   element('sign-in').action = '/oauth/login';
@@ -132,8 +132,30 @@ function closeEditor() {
   element('edit-preview').replaceChildren();
 }
 
+const profiles = new Map();
+function profileOf(did) {
+  if (!hosted || !did) return Promise.resolve({});
+  if (!profiles.has(did)) profiles.set(did, operation('profile', { did }).catch(() => ({})));
+  return profiles.get(did);
+}
+
+function setAvatar(target, label, profile) {
+  target.replaceChildren();
+  if (profile?.avatar) {
+    const image = document.createElement('img');
+    image.src = profile.avatar;
+    image.alt = (profile.displayName || label) + '’s avatar';
+    image.referrerPolicy = 'no-referrer';
+    image.addEventListener('error', () => { target.textContent = label[0].toUpperCase(); });
+    target.append(image);
+  } else {
+    target.textContent = label[0].toUpperCase();
+  }
+}
+
 function showDocument(record) {
   openRecord = record;
+  closeDrawer();
   closeEditor();
   const crate = availableCrates.find(entry => entry.space === selectedSpace);
   const crumbs = [crate?.name ?? 'Crate', ...record.path.split('/')];
@@ -146,7 +168,10 @@ function showDocument(record) {
   element('document-meta').hidden = false;
   element('document-menu').hidden = false;
   element('copy-markdown').hidden = false;
-  element('author-avatar').textContent = record.authorHandle[0].toUpperCase();
+  setAvatar(element('author-avatar'), record.authorHandle, {});
+  profileOf(record.authorDid).then(profile => {
+    if (openRecord === record) setAvatar(element('author-avatar'), record.authorHandle, profile);
+  });
   const author = document.createElement('strong');
   author.textContent = record.authorHandle;
   element('attribution').replaceChildren('Saved by ', author);
@@ -320,6 +345,7 @@ async function openCrate(crate) {
   element('new-file').hidden = true;
   element('file-controls').hidden = false;
   crateFiles = [];
+  element('manage-people').hidden = !(crate.mode === 'owned' && crate.kind === 'invite');
   await loadFiles(crate.space, current);
   return current === view;
 }
@@ -406,18 +432,35 @@ async function signedIn(viewer) {
   element('workspace').hidden = false;
   element('account').hidden = false;
   element('identity').textContent = viewer.handle;
-  element('account-avatar').textContent = viewer.handle[0].toUpperCase();
+  setAvatar(element('account-avatar'), viewer.handle, viewer);
+  element('account-name').textContent = viewer.displayName || viewer.handle;
+  element('account-handle').textContent = '@' + viewer.handle;
+  element('account-handle').hidden = !viewer.displayName;
   element('global-search').hidden = false;
-  element('new-community').hidden = !viewer.canCreateCommunity;
+  element('nav-toggle').hidden = false;
+  element('search-toggle').hidden = false;
+  element('new-crate').hidden = !hosted;
+  if (hosted) operation('can_create').then(({ community }) => {
+    element('community-choice').hidden = !community;
+  }).catch(() => { element('community-choice').hidden = true; });
   element('crates').textContent = 'Loading Crates…';
   try {
     const { crates } = await loadCrates();
     const requested = new URLSearchParams(location.search).get('crate');
     const created = requested && crates?.find(crate => crate.space === requested);
+    const params = new URLSearchParams(location.search);
+    const hash = new URLSearchParams(location.hash.slice(1));
+    if (requested || params.has('invite')) history.replaceState(null, '', location.pathname);
     if (created) {
-      history.replaceState(null, '', location.pathname);
       await openCrate(created);
+      if (params.has('manage')) await openPeople(created, hash.get('invite'), params.get('expired'));
     }
+    let pendingInvite = params.get('invite');
+    try {
+      pendingInvite ||= sessionStorage.getItem('crate.invite');
+      sessionStorage.removeItem('crate.invite');
+    } catch {}
+    if (pendingInvite) await showInvite(pendingInvite);
   } catch (error) {
     element('crates').textContent = 'Crates unavailable.';
     throw error;
@@ -456,6 +499,33 @@ window.addEventListener('focus', action(async () => {
   if (!element('workspace').hidden) await loadCrates();
 }));
 
+{
+  const reason = new URLSearchParams(location.search).get('signin');
+  const messages = { handle: 'Enter your handle, like alice.bsky.social.', unreachable: 'We couldn’t reach that account’s server. Check the handle and try again.' };
+  if (messages[reason]) {
+    element('login-error').textContent = messages[reason];
+    element('login-error').hidden = false;
+    history.replaceState(null, '', location.pathname);
+  }
+}
+element('identifier').addEventListener('input', event => {
+  if (event.target.value.startsWith('@')) event.target.value = event.target.value.slice(1);
+});
+if (hosted) element('sign-in').addEventListener('submit', () => {
+  element('login-error').hidden = true;
+  const submit = element('sign-in-button');
+  submit.disabled = true;
+  submit.classList.add('loading');
+  submit.textContent = 'Opening your account…';
+});
+window.addEventListener('pageshow', event => {
+  if (!event.persisted) return;
+  const submit = element('sign-in-button');
+  submit.disabled = false;
+  submit.classList.remove('loading');
+  submit.textContent = 'Sign in';
+});
+
 if (!hosted) element('sign-in').addEventListener('submit', action(async event => {
   const form = event.currentTarget;
   const credentials = Object.fromEntries(new FormData(form));
@@ -465,6 +535,184 @@ if (!hosted) element('sign-in').addEventListener('submit', action(async event =>
     form.reset();
   }
 }));
+
+function closeDrawer() {
+  document.body.classList.remove('drawer-open');
+  element('nav-toggle').setAttribute('aria-expanded', 'false');
+}
+element('nav-toggle').addEventListener('click', () => {
+  const open = !document.body.classList.contains('drawer-open');
+  document.body.classList.toggle('drawer-open', open);
+  element('nav-toggle').setAttribute('aria-expanded', String(open));
+});
+element('search-toggle').addEventListener('click', () => {
+  document.body.classList.add('search-open');
+  element('search-toggle').setAttribute('aria-expanded', 'true');
+  element('global-query').focus();
+});
+element('global-query').addEventListener('blur', () => {
+  if (element('global-query').value) return;
+  document.body.classList.remove('search-open');
+  element('search-toggle').setAttribute('aria-expanded', 'false');
+});
+element('workspace').addEventListener('click', event => {
+  if (event.target === element('workspace')) closeDrawer();
+});
+window.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && document.body.classList.contains('drawer-open')) closeDrawer();
+});
+
+for (const dialog of document.querySelectorAll('dialog')) {
+  dialog.addEventListener('click', event => {
+    if (event.target === dialog || event.target.closest('[data-close]')) dialog.close();
+  });
+}
+
+const newCrateForm = element('new-crate-form');
+function syncNewCrate() {
+  const kind = newCrateForm.elements.kind.value;
+  const community = kind === 'community';
+  element('community-field').hidden = !community;
+  newCrateForm.elements.group.required = community;
+  newCrateForm.action = community ? '/oauth/group-login' : '/oauth/owner-action';
+  newCrateForm.elements.action.disabled = community;
+  element('new-crate-note').textContent = community
+    ? 'Next, approve this as an admin of the community.'
+    : 'Next, your account’s server asks you to approve creating it.';
+}
+newCrateForm.addEventListener('change', syncNewCrate);
+element('new-crate').addEventListener('click', () => {
+  newCrateForm.reset();
+  syncNewCrate();
+  closeDrawer();
+  element('new-crate-dialog').showModal();
+});
+
+let peopleSpace;
+let invitee;
+function personCard(person, extra) {
+  const card = document.createElement('div');
+  card.className = 'person';
+  const avatar = document.createElement('span');
+  avatar.className = 'avatar';
+  setAvatar(avatar, person.handle || person.did, person);
+  const text = document.createElement('span');
+  const name = document.createElement('strong');
+  name.textContent = person.displayName || person.handle;
+  const handle = document.createElement('small');
+  handle.textContent = person.handle === person.did ? person.did : '@' + person.handle;
+  text.append(name, handle);
+  card.append(avatar, text);
+  if (extra) card.append(extra);
+  return card;
+}
+
+function ownerForm(action, fields, label) {
+  const form = document.createElement('form');
+  form.method = 'post';
+  form.action = '/oauth/owner-action';
+  for (const [name, value] of Object.entries({ action, ...fields })) {
+    const input = document.createElement('input');
+    input.type = 'hidden';
+    input.name = name;
+    input.value = value;
+    form.append(input);
+  }
+  const submit = document.createElement('button');
+  submit.type = 'submit';
+  submit.className = 'quiet';
+  submit.textContent = label;
+  form.append(submit);
+  return form;
+}
+
+async function openPeople(crate, token, expired) {
+  peopleSpace = crate.space;
+  for (const form of [element('invite-form'), element('refresh-members')]) form.elements.space.value = crate.space;
+  element('members-title').textContent = 'People in ' + crate.name;
+  element('invite-created').hidden = !token;
+  if (token) element('invite-link').value = location.origin + '/app/?invite=' + encodeURIComponent(token);
+  element('invite-form').reset();
+  element('invite-form').elements.space.value = crate.space;
+  element('invite-person').hidden = true;
+  element('send-invite').disabled = true;
+  element('member-list').textContent = 'Loading…';
+  element('members-dialog').showModal();
+  const { members } = await operation('list_members', { space: crate.space });
+  const list = element('member-list');
+  list.replaceChildren();
+  for (const member of members) {
+    const item = document.createElement('li');
+    const state = member.accepted ? 'Member' : member.expired ? 'Invite expired' : 'Invited · can access now';
+    const tag = document.createElement('small');
+    tag.className = 'member-state';
+    tag.textContent = state;
+    item.append(personCard(member, tag), ownerForm('revoke', { space: crate.space, did: member.did }, member.accepted ? 'Remove' : 'Revoke'));
+    list.append(item);
+  }
+  if (!members.length) list.textContent = 'Nobody yet. Invite someone above.';
+  if (Number(expired) > 0) element('status').textContent = expired + ' expired invite(s) removed.';
+}
+
+element('manage-people').addEventListener('click', action(async () => {
+  const crate = availableCrates.find(entry => entry.space === selectedSpace);
+  if (crate) await openPeople(crate);
+}));
+element('invite-handle').addEventListener('input', () => {
+  invitee = undefined;
+  element('send-invite').disabled = true;
+  element('invite-person').hidden = true;
+});
+element('lookup-invite').addEventListener('click', action(async () => {
+  const handle = element('invite-handle').value.trim();
+  if (!handle) return;
+  const card = element('invite-person');
+  card.hidden = false;
+  card.textContent = 'Looking up…';
+  try {
+    invitee = await operation('resolve_handle', { handle });
+    card.replaceChildren(personCard(invitee));
+    element('send-invite').disabled = false;
+  } catch {
+    card.textContent = 'We couldn’t find that handle.';
+  }
+}));
+element('invite-form').addEventListener('submit', event => {
+  if (!invitee) {
+    event.preventDefault();
+    element('lookup-invite').click();
+  }
+});
+element('copy-invite').addEventListener('click', action(async () => {
+  await navigator.clipboard.writeText(element('invite-link').value);
+  element('copy-invite').textContent = 'Copied';
+}));
+
+async function showInvite(token) {
+  const detail = element('invite-detail');
+  const accept = element('accept-invite');
+  accept.hidden = true;
+  element('invite-dialog').showModal();
+  const view = await operation('view_invite', { token });
+  const line = text => { const p = document.createElement('p'); p.textContent = text; return p; };
+  if (view.status === 'ready') {
+    detail.replaceChildren(personCard(view.owner), line('invited you to “' + view.name + '”. You can read it and add documents.'));
+    accept.hidden = false;
+    accept.onclick = action(async () => {
+      const { space } = await operation('accept_invite', { token });
+      element('invite-dialog').close();
+      const { crates } = await loadCrates();
+      const crate = crates?.find(entry => entry.space === space);
+      if (crate) await openCrate(crate);
+    });
+  } else if (view.status === 'wrong-account') {
+    detail.replaceChildren(line('This invite is for a different account:'), personCard(view.recipient), line('Sign out and sign in as that account to accept it.'));
+  } else if (view.status === 'accepted') {
+    detail.replaceChildren(line('You’ve already accepted this invite. The crate is in your list.'));
+  } else {
+    detail.replaceChildren(line('This invite has expired, was revoked, or was already used.'));
+  }
+}
 
 element('sign-out').addEventListener('click', action(async () => {
   if (!discardChanges()) return;
@@ -513,9 +761,17 @@ window.addEventListener('keydown', event => {
   }
 });
 
+const splashStart = performance.now();
 try {
   await signedIn(await api('session'));
 } catch (error) {
-  if (error.status === 401) signedOut();
-  else element('status').textContent = error.message;
+  if (error.status === 401) {
+    signedOut();
+    const invite = new URLSearchParams(location.search).get('invite');
+    if (invite) try { sessionStorage.setItem('crate.invite', invite); } catch {}
+    if (invite) element('login-description').textContent = 'Sign in to accept your Crate invite.';
+  } else element('status').textContent = error.message;
+} finally {
+  // A short settle so the crate closes its lid instead of blinking away.
+  setTimeout(() => element('splash').classList.add('done'), Math.max(0, 450 - (performance.now() - splashStart)));
 }

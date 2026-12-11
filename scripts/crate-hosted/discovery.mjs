@@ -100,6 +100,9 @@ export function createDiscovery({ entries, groupHosts, registry = async () => []
     if (entry.mode === 'invited' && didPattern.test(entry.recipientDid ?? '')) {
       return { ...entry, ref };
     }
+    if (entry.mode === 'owned' && entry.ownerDid === ref.spaceDid) {
+      return { ...entry, ref };
+    }
     throw new Error('Crate entry must bind a Group Host and group authority or an exact invitee DID');
   };
   const configured = entries.map(candidate);
@@ -121,13 +124,14 @@ export function createDiscovery({ entries, groupHosts, registry = async () => []
       for (const entry of await registry()) {
         try {
           const parsed = candidate(entry);
-          if (parsed.mode === 'group' && !known.has(parsed.ref.toString())) created.push(parsed);
+          if (!known.has(parsed.ref.toString())) created.push(parsed);
         } catch {
           incomplete = true;
         }
       }
       for (const entry of [...configured, ...created]) {
         if (entry.mode === 'invited' && entry.recipientDid !== viewer.did) continue;
+        if (entry.mode === 'owned' && entry.ownerDid !== viewer.did) continue;
         if (entry.mode === 'group') {
           if (!groups.has(entry.host.audience)) {
             try {
@@ -156,7 +160,11 @@ export function createDiscovery({ entries, groupHosts, registry = async () => []
           continue;
         }
         const space = entry.ref.toString();
-        crates.set(space, { space, name: entry.name, mode: entry.mode });
+        crates.set(space, {
+          space, name: entry.name, mode: entry.mode,
+          ...(entry.write && { write: true }),
+          ...(entry.kind && { kind: entry.kind }),
+        });
       }
       return { crates: [...crates.values()], incomplete, ...(reasons.size && { reasons: [...reasons] }) };
     },

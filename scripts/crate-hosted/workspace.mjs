@@ -10,6 +10,7 @@ const collection = lexicon.id;
 const limits = lexicon.defs.main.record.properties;
 const recordKey = /^[234567abcdefghij][234567abcdefghijklmnopqrstuvwxyz]{12}$/;
 const didPattern = /^did:[a-z0-9]+:[A-Za-z0-9.:%_-]+$/;
+const canWriteTo = crate => crate.mode === 'group' || crate.mode === 'owned' || (crate.mode === 'invited' && crate.write === true);
 
 // Write receipts name the record in the writer's repo; Crate addresses it
 // within the Space, as reads do.
@@ -136,7 +137,7 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
       if (operation === 'list_crates') return discovery.list(viewer);
       if (operation === 'list_documents') {
         const crate = await find(viewer, space);
-        const canWrite = crate.mode === 'group';
+        const canWrite = canWriteTo(crate);
         return {
           documents: await named((await records(viewer, space)).map(record => metadata({ ...record, canEdit: canWrite && record.authorDid === viewer.did }))),
           canWrite,
@@ -144,7 +145,7 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
       }
       if (operation === 'add_record' || operation === 'update_record') {
         const crate = await find(viewer, space);
-        if (crate.mode !== 'group') throw new WorkspaceError(403, 'This Crate is read-only for you.');
+        if (!canWriteTo(crate)) throw new WorkspaceError(403, 'This Crate is read-only for you.');
         if (operation === 'add_record') {
           validDocument(path, markdown);
           const record = { $type: collection, path: path.trim(), markdown, createdAt: new Date().toISOString() };
@@ -189,7 +190,7 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
         const record = showRecord({ ...body, repo });
         if (!record || record.uri !== uri) throw new WorkspaceError(404, 'Document unavailable.');
         const crate = await find(viewer, space);
-        return { ...record, authorHandle: await handleOf(repo), canEdit: crate.mode === 'group' && repo === viewer.did };
+        return { ...record, authorHandle: await handleOf(repo), canEdit: canWriteTo(crate) && repo === viewer.did };
       }
       throw new WorkspaceError(400, 'Unknown operation.');
     },

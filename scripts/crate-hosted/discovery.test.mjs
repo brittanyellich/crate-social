@@ -114,3 +114,26 @@ test('HTTP discovery returns an authorized result only with a server-side viewer
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+test('owned crates list only for their owner, accepted invites only for their invitee, both still checked live', async () => {
+  const space = 'at:space/did:plc:owner/social.crate.experimental.documents/book-club-0a1b2c3d4e';
+  const live = new Set([space]);
+  const discovery = createDiscovery({
+    entries: [], groupHosts: [],
+    registry: async () => [
+      { space, mode: 'owned', kind: 'invite', name: 'Book club', ownerDid: 'did:plc:owner' },
+      { space, mode: 'invited', write: true, name: 'Book club', recipientDid: 'did:plc:friend', ownerDid: 'did:plc:owner' },
+      { space, mode: 'owned', name: 'Forged', ownerDid: 'did:plc:someone-else' },
+    ],
+    credentials: () => async ref => {
+      if (!live.has(ref.toString())) throw Object.assign(new Error('denied'), { error: 'NotAuthorized' });
+      return 'token';
+    },
+  });
+  const as = did => discovery.list({ did, session: { did } });
+  assert.deepEqual((await as('did:plc:owner')).crates, [{ space, name: 'Book club', mode: 'owned', kind: 'invite' }]);
+  assert.deepEqual((await as('did:plc:friend')).crates, [{ space, name: 'Book club', mode: 'invited', write: true }]);
+  assert.deepEqual((await as('did:plc:stranger')).crates, []);
+  live.clear();
+  assert.deepEqual((await as('did:plc:friend')).crates, []);
+});
