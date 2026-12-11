@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import express from 'express';
 import { buildAtprotoLoopbackClientMetadata, NodeOAuthClient, requestLocalLock } from '@atproto/oauth-client-node';
 import { browserOAuthRoutes, hostedClientMetadata } from './browser-oauth.mjs';
-import { openOAuthStorage } from './oauth-storage.mjs';
+import { createOAuthStorage, openOAuthStorage, remoteBackend } from './oauth-storage.mjs';
 import { createDiscovery } from './discovery.mjs';
 import { discoveryRoutes } from './discovery-routes.mjs';
 import { prepareKitDiscovery } from './kit-discovery-fixture.mjs';
@@ -57,8 +57,13 @@ const sdkFetch = async (input, init) => {
   return fetch(input, init);
 };
 
+// CRATE_OAUTH_VAULT_URL points the same flow at the Cloudflare OAuthVault
+// Durable Object (through the workspace Worker's local test bridge).
+const vault = process.env.CRATE_OAUTH_VAULT_URL;
+const replaceContainer = process.env.CRATE_REPLACE_CONTAINER_URL;
+
 async function startApp() {
-  storage = openOAuthStorage(path, key);
+  storage = vault ? createOAuthStorage(remoteBackend(vault), key) : openOAuthStorage(path, key);
   const app = express();
   app.use(express.urlencoded({ extended: false }));
   if (kit) {
@@ -160,6 +165,7 @@ try {
   await browser.close();
   browser = undefined;
   await stopApp();
+  if (replaceContainer) assert.equal((await fetch(replaceContainer, { method: 'POST' })).status, 204);
   await startApp();
   browser = await chromium.launch({ channel: 'chrome' });
   const restored = await browser.newPage({ storageState: cookies });
@@ -187,15 +193,24 @@ try {
     assert.deepEqual(await mcpCrates(), []);
   }
   assert.equal((await fetch(origin + '/api/crates')).status, 401);
+  const sid = (await restored.context().cookies()).find(cookie => cookie.name === 'crate_sid_fixture').value;
+  const storedRefresh = async () => (await storage.scoped(sid, 'session', 0).get(did)).tokenSet.refresh_token;
+  const before = await storedRefresh();
   const refreshed = await restored.request.post(origin + '/test/refresh');
   assert.equal(refreshed.status(), 200);
   assert.equal((await refreshed.json()).did, did);
   assert.ok(renewals > 0, 'Forced refresh went to the disposable issuer');
+  const rotated = await storedRefresh();
+  assert.notEqual(rotated, before, 'Refresh rotated the stored refresh token');
+  const concurrent = await Promise.all([1, 2, 3].map(() => restored.request.post(origin + '/test/refresh')));
+  assert.deepEqual(concurrent.map(response => response.status()), [200, 200, 200]);
+  assert.notEqual(await storedRefresh(), rotated, 'Serialized concurrent refreshes kept a valid rotated token');
+  assert.equal((await restored.request.post(origin + '/test/refresh')).status(), 200);
 
   assert.equal((await restored.request.post(origin + '/oauth/logout', { headers: { Origin: origin } })).status(), 204);
   await restored.reload();
   await restored.getByRole('button', { name: 'Sign in' }).waitFor();
-  console.log('PASS real ATProto OAuth on loopback: expected DID, browser-bound callback, restart, issuer refresh, authenticated discovery route, sign-out.');
+  console.log('PASS real ATProto OAuth on loopback (' + (vault ? 'Durable Object vault' : 'SQLite file') + '): expected DID, once-only callback, restart, rotated and serialized refresh, authenticated discovery route, sign-out.');
 } finally {
   await mcp?.close();
   await browser?.close();

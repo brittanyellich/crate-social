@@ -92,16 +92,16 @@ export function browserOAuthRoutes({ origin, metadata, storage, client }) {
     if (input.length > 512 || !identifierPattern.test(input)) {
       return res.status(400).json({ error: 'Enter an ATProto handle or DID.' });
     }
-    storage.prune();
+    await storage.prune();
     const previous = readCookie(req, flowCookie);
-    if (previous) storage.clear(previous);
+    if (previous) await storage.clear(previous);
     const flow = token();
     try {
       const oauth = forPartition(flow, Date.now() + flowTtl);
       const authorization = await oauth.authorize(input, { scope: metadata.scope, signal: AbortSignal.timeout(15_000) });
       res.cookie(flowCookie, flow, { ...options, maxAge: flowTtl }).redirect(303, authorization.href);
     } catch {
-      storage.clear(flow);
+      await storage.clear(flow);
       return res.status(502).json({ error: 'Could not start ATProto sign-in.' });
     }
   });
@@ -125,13 +125,13 @@ export function browserOAuthRoutes({ origin, metadata, storage, client }) {
         ? resolved.handle : session.did;
       await storage.scoped(id, 'viewer', expiresAt).set('current', { did: session.did, handle, expiresAt });
       const previous = readCookie(req, sessionCookie);
-      if (previous) storage.clear(previous);
+      if (previous) await storage.clear(previous);
       res.cookie(sessionCookie, id, { ...options, maxAge: sessionTtl }).redirect(303, '/app/');
     } catch {
-      storage.clear(id);
+      await storage.clear(id);
       return res.status(400).send('ATProto sign-in could not be completed. Please try again.');
     } finally {
-      storage.clear(flow);
+      await storage.clear(flow);
     }
   });
 
@@ -146,7 +146,7 @@ export function browserOAuthRoutes({ origin, metadata, storage, client }) {
       } catch {
         // Local sign-out still completes if the issuer cannot revoke its grant.
       } finally {
-        storage.clear(id);
+        await storage.clear(id);
       }
     }
     res.sendStatus(204);

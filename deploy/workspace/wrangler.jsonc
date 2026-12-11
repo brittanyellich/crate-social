@@ -1,0 +1,26 @@
+{
+  "name": "crate-workspace",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-10",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "crate.social/app", "zone_name": "crate.social" },
+    { "pattern": "crate.social/app/*", "zone_name": "crate.social" },
+    { "pattern": "crate.social/oauth/*", "zone_name": "crate.social" },
+    { "pattern": "crate.social/api/*", "zone_name": "crate.social" },
+    { "pattern": "crate.social/assets/markdown-it.js", "zone_name": "crate.social" }
+  ],
+  "containers": [
+    { "class_name": "CrateWorkspace", "image": "./Dockerfile", "image_build_context": "../..", "max_instances": 1, "instance_type": "basic" }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "WORKSPACE", "class_name": "CrateWorkspace" },
+      { "name": "OAUTH_VAULT", "class_name": "OAuthVault" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["CrateWorkspace", "OAuthVault"] }
+  ]
+}
