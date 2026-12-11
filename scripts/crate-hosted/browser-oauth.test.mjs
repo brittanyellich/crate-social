@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
+import express from 'express';
+import { buildAtprotoLoopbackClientMetadata, NodeOAuthClient, requestLocalLock } from '@atproto/oauth-client-node';
+import { browserOAuthRoutes, hostedClientMetadata } from './browser-oauth.mjs';
+import { openOAuthStorage } from './oauth-storage.mjs';
+
+const binary = process.env.CRATE_VLPDS_BIN;
+const playwright = process.env.CRATE_PLAYWRIGHT_MODULE;
+assert.ok(binary && playwright, 'Set CRATE_VLPDS_BIN and CRATE_PLAYWRIGHT_MODULE');
+const { chromium } = await import(pathToFileURL(resolve(playwright)));
+const pdsPort = Number(process.env.CRATE_OAUTH_PDS_PORT ?? 18766);
+const appPort = Number(process.env.CRATE_OAUTH_APP_PORT ?? 18767);
+const pds = 'http://127.0.0.1:' + pdsPort;
+const origin = 'http://127.0.0.1:' + appPort;
+const directory = await mkdtemp(join(tmpdir(), 'crate-oauth-check-'));
+const path = join(directory, 'oauth.sqlite');
+const key = randomBytes(32);
+const handle = 'browser.example.com';
+const password = 'local-fixture-' + randomBytes(12).toString('hex');
+assert.throws(() => hostedClientMetadata(origin, 'atproto'), /HTTPS/);
+const metadata = buildAtprotoLoopbackClientMetadata({
+  redirect_uris: [origin + '/oauth/callback'],
+  scope: 'atproto',
+});
+const hosted = hostedClientMetadata('https://crate.example', 'atproto');
+assert.equal(hosted.token_endpoint_auth_method, 'private_key_jwt');
+assert.deepEqual(hosted.redirect_uris, ['https://crate.example/oauth/callback']);
+
+const pdsProcess = spawn(binary, [
+  '--memory', '--listen', '127.0.0.1:' + pdsPort, '--public-url', pds,
+  '--handle-domain', 'example.com', '--dev-mode', '--no-rate-limits', '--plc-mode', 'unregistered',
+], { cwd: directory, stdio: 'ignore' });
+let browser, server, storage, did, didDoc;
+let renewals = 0;
+const sdkFetch = async (input, init) => {
+  const url = new URL(input instanceof Request ? input.url : input);
+  if (url.origin === 'https://plc.directory' && decodeURIComponent(url.pathname) === '/' + did) return Response.json(didDoc);
+  assert.equal(url.origin, pds, 'test OAuth requests stay on the disposable issuer');
+  if (url.pathname === '/oauth/token') {
+    const body = input instanceof Request ? await input.clone().text() : String(init?.body);
+    if (new URLSearchParams(body).get('grant_type') === 'refresh_token') renewals++;
+  }
+  return fetch(input, init);
+};
+
+async function startApp() {
+  storage = openOAuthStorage(path, key);
+  const app = express();
+  app.use(express.urlencoded({ extended: false }));
+  const oauth = browserOAuthRoutes({
+    origin, metadata, storage,
+    client: stores => new NodeOAuthClient({
+      clientMetadata: metadata, ...stores, allowHttp: true,
+      handleResolver: { resolve: async input => input === handle ? did : null },
+      fetch: sdkFetch, requestLock: requestLocalLock,
+    }),
+  });
+  app.use(oauth.router);
+  app.get('/app/', async (req, res) => {
+    const viewer = await oauth.viewer(req);
+    if (!viewer) {
+      return res.send('<form method="post" action="/oauth/login"><label>Handle <input name="identifier"></label><button>Sign in</button></form>');
+    }
+    res.json({ did: viewer.did, handle: viewer.handle });
+  });
+  app.post('/test/refresh', async (req, res) => {
+    const viewer = await oauth.viewer(req);
+    if (!viewer) return res.sendStatus(401);
+    const result = await viewer.session.getTokenInfo(true);
+    res.json({ did: result.sub });
+  });
+  server = app.listen(appPort, '127.0.0.1');
+  await once(server, 'listening');
+}
+
+async function stopApp() {
+  await new Promise((done, reject) => server.close(error => error ? reject(error) : done()));
+  server = undefined;
+  storage.close();
+  storage = undefined;
+}
+
+try {
+  let ready = false;
+  for (let attempt = 0; attempt < 100 && !ready; attempt++) {
+    if (pdsProcess.exitCode !== null) throw new Error('Disposable PDS exited during startup');
+    ready = await fetch(pds + '/xrpc/_health').then(response => response.ok, () => false);
+    if (!ready) await delay(100);
+  }
+  assert.ok(ready, 'Disposable PDS unavailable');
+  const created = await fetch(pds + '/xrpc/com.atproto.server.createAccount', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ handle, password, email: 'browser@example.test' }),
+  });
+  assert.equal(created.status, 200);
+  ({ did } = await created.json());
+  const resolved = await fetch(pds + '/xrpc/com.atproto.identity.resolveDid?did=' + encodeURIComponent(did));
+  ({ didDoc } = await resolved.json());
+  assert.equal(didDoc.id, did);
+
+  await startApp();
+  browser = await chromium.launch({ channel: 'chrome' });
+  const page = await browser.newPage();
+  await page.goto(origin + '/app/');
+  await page.getByLabel('Handle').fill(handle);
+  const loginResponse = page.waitForResponse(response => response.url() === origin + '/oauth/login');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const login = await loginResponse;
+  assert.equal(login.status(), 303, login.status() === 303 ? '' : await login.text());
+  await page.waitForURL(url => url.origin === pds);
+  await page.locator('input[name="identifier"]').fill(handle);
+  await page.locator('input[name="password"]').fill(password);
+  await page.locator('form:has(input[name="password"])').evaluate(form => form.requestSubmit());
+  const callback = page.waitForRequest(request => new URL(request.url()).pathname === '/oauth/callback');
+  await page.getByRole('button', { name: 'Allow', exact: true }).click();
+  await page.waitForURL(origin + '/app/');
+  assert.deepEqual(JSON.parse(await page.locator('body').innerText()), { did, handle });
+  assert.equal((await fetch((await callback).url())).status, 400);
+  assert.equal((await page.request.post(origin + '/oauth/logout')).status(), 403);
+
+  const cookies = await page.context().storageState();
+  await browser.close();
+  browser = undefined;
+  await stopApp();
+  await startApp();
+  browser = await chromium.launch({ channel: 'chrome' });
+  const restored = await browser.newPage({ storageState: cookies });
+  await restored.goto(origin + '/app/');
+  assert.equal(JSON.parse(await restored.locator('body').innerText()).did, did);
+  const refreshed = await restored.request.post(origin + '/test/refresh');
+  assert.equal(refreshed.status(), 200);
+  assert.equal((await refreshed.json()).did, did);
+  assert.ok(renewals > 0, 'Forced refresh went to the disposable issuer');
+
+  assert.equal((await restored.request.post(origin + '/oauth/logout', { headers: { Origin: origin } })).status(), 204);
+  await restored.reload();
+  await restored.getByRole('button', { name: 'Sign in' }).waitFor();
+  console.log('PASS real ATProto OAuth on loopback: expected DID, browser-bound callback, restart, issuer refresh, sign-out.');
+} finally {
+  await browser?.close();
+  if (server) await stopApp();
+  if (pdsProcess.exitCode === null && pdsProcess.pid) {
+    pdsProcess.kill();
+    await once(pdsProcess, 'exit');
+  }
+  await rm(directory, { recursive: true, force: true });
+}
