@@ -30,6 +30,10 @@ export function sqliteBackend(path) {
     async del(partition, kind, key) {
       db.prepare('DELETE FROM oauth WHERE partition = ? AND kind = ? AND key = ?').run(partition, kind, key);
     },
+    async list(partition, kind) {
+      return db.prepare('SELECT key, value FROM oauth WHERE partition = ? AND kind = ? AND expires_at > ? ORDER BY key LIMIT 1000')
+        .all(partition, kind, Date.now()).map(row => ({ key: row.key, value: Buffer.from(row.value) }));
+    },
     async clear(partition) {
       db.prepare('DELETE FROM oauth WHERE partition = ?').run(partition);
     },
@@ -59,6 +63,10 @@ export function remoteBackend(base, fetchImpl = fetch) {
       return value ? Buffer.from(value, 'base64') : undefined;
     },
     async del(partition, kind, key) { await call('del', { partition, kind, key }); },
+    async list(partition, kind) {
+      const { rows } = await call('list', { partition, kind });
+      return rows.map(row => ({ key: row.key, value: Buffer.from(row.value, 'base64') }));
+    },
     async clear(partition) { await call('clear', { partition }); },
     async prune() { await call('prune', {}); },
     close() {},
@@ -70,6 +78,12 @@ export function createOAuthStorage(backend, key) {
 
   function scoped(partition, kind, expiresAt) {
     const associatedData = id => Buffer.from(JSON.stringify([partition, kind, id]));
+    const open = (id, bytes) => {
+      const decipher = createDecipheriv('aes-256-gcm', key, bytes.subarray(0, 12));
+      decipher.setAAD(associatedData(id));
+      decipher.setAuthTag(bytes.subarray(12, 28));
+      return JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]));
+    };
     return {
       async set(id, value) {
         const iv = randomBytes(12);
@@ -80,11 +94,10 @@ export function createOAuthStorage(backend, key) {
       },
       async get(id) {
         const bytes = await backend.get(partition, kind, id, consumedOnRead.has(kind));
-        if (!bytes) return undefined;
-        const decipher = createDecipheriv('aes-256-gcm', key, bytes.subarray(0, 12));
-        decipher.setAAD(associatedData(id));
-        decipher.setAuthTag(bytes.subarray(12, 28));
-        return JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]));
+        return bytes ? open(id, bytes) : undefined;
+      },
+      async list() {
+        return (await backend.list(partition, kind)).map(row => ({ key: row.key, value: open(row.key, row.value) }));
       },
       async del(id) { await backend.del(partition, kind, id); },
     };

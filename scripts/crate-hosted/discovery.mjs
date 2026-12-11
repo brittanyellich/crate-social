@@ -3,7 +3,14 @@ import { SpaceRef } from '@atproto/syntax';
 import { publicFetch } from './public-network.mjs';
 
 export const groupMembershipMethod = 'org.atgrp.internal.getActorGroups';
-const crateType = 'social.crate.experimental.documents';
+export const crateType = 'social.crate.experimental.documents';
+export const documentCollection = 'social.crate.experimental.document';
+// Readers may add and edit their own documents in community crates.
+const viewerSpaceScope = 'space:' + crateType + '?authority=*&collection=' + documentCollection +
+  '&action=read&action=create&action=update&action=delete';
+// Asked of a group, approved by one of its admins, to create a community crate.
+export const groupCreationScope = 'atproto space:' + crateType + '?collection=' + documentCollection +
+  '&action=create&manage=create';
 const didPattern = /^did:[a-z0-9]+:[A-Za-z0-9.:%_-]+$/;
 
 export function discoveryCredentials(session, fetch = publicFetch) {
@@ -21,7 +28,7 @@ export function discoveryCredentials(session, fetch = publicFetch) {
   });
 }
 
-async function actorGroups(viewer, host, fetch) {
+export async function actorGroups(viewer, host, fetch) {
   const authorization = new URLSearchParams({ aud: host.audience, lxm: groupMembershipMethod });
   const tokenResponse = await viewer.session.fetchHandler('/xrpc/com.atproto.server.getServiceAuth?' + authorization, {
     signal: AbortSignal.timeout(5000),
@@ -53,10 +60,16 @@ async function actorGroups(viewer, host, fetch) {
 export function discoveryScope(groupHosts = []) {
   const groupScopes = groupHosts.map(host =>
     'rpc:' + groupMembershipMethod + '?' + new URLSearchParams({ aud: host.audience }));
-  return ['atproto', 'space:' + crateType + '?authority=*&action=read', ...new Set(groupScopes)].join(' ');
+  return ['atproto', viewerSpaceScope, ...new Set(groupScopes)].join(' ');
 }
 
-export function createDiscovery({ entries, groupHosts, fetch = publicFetch, credentials = discoveryCredentials }) {
+// Every scope a sign-in from this client may ask for: the client metadata must
+// list a superset of each request.
+export function clientScope(groupHosts = []) {
+  return [...new Set([...discoveryScope(groupHosts).split(' '), ...groupCreationScope.split(' ')])].join(' ');
+}
+
+export function createDiscovery({ entries, groupHosts, registry = async () => [], fetch = publicFetch, credentials = discoveryCredentials }) {
   if (!Array.isArray(entries) || entries.length > 100 || !Array.isArray(groupHosts) || groupHosts.length > 8) {
     throw new Error('Expected a bounded pilot registry and Group Host list');
   }
@@ -69,7 +82,7 @@ export function createDiscovery({ entries, groupHosts, fetch = publicFetch, cred
     if (hosts.has(host.audience)) throw new Error('Duplicate Group Host audience');
     hosts.set(host.audience, host);
   }
-  const candidates = entries.map(entry => {
+  const candidate = entry => {
     const ref = SpaceRef.parse(entry.space);
     if (ref.spaceType !== crateType || typeof entry.name !== 'string' || !entry.name.trim() || entry.name.length > 120) {
       throw new Error('Expected a compatible Crate Space and name');
@@ -81,9 +94,12 @@ export function createDiscovery({ entries, groupHosts, fetch = publicFetch, cred
       return { ...entry, ref };
     }
     throw new Error('Crate entry must bind a Group Host and group authority or an exact invitee DID');
-  });
+  };
+  const configured = entries.map(candidate);
 
   return {
+    groupHost: audience => hosts.get(audience),
+    groupHosts: () => [...hosts.values()],
     async list(viewer) {
       if (!didPattern.test(viewer?.did ?? '') || viewer?.session?.did !== viewer.did) {
         throw new Error('Discovery requires a verified viewer session');
@@ -92,7 +108,17 @@ export function createDiscovery({ entries, groupHosts, fetch = publicFetch, cred
       const groups = new Map();
       const crates = new Map();
       let incomplete = false;
-      for (const entry of candidates) {
+      const known = new Set(configured.map(entry => entry.ref.toString()));
+      const created = [];
+      for (const entry of await registry()) {
+        try {
+          const parsed = candidate(entry);
+          if (parsed.mode === 'group' && !known.has(parsed.ref.toString())) created.push(parsed);
+        } catch {
+          incomplete = true;
+        }
+      }
+      for (const entry of [...configured, ...created]) {
         if (entry.mode === 'invited' && entry.recipientDid !== viewer.did) continue;
         if (entry.mode === 'group') {
           if (!groups.has(entry.host.audience)) {
