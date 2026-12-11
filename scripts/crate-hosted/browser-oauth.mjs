@@ -127,7 +127,8 @@ export function browserOAuthRoutes({ origin, metadata, storage, client }) {
       const previous = readCookie(req, sessionCookie);
       if (previous) await storage.clear(previous);
       res.cookie(sessionCookie, id, { ...options, maxAge: sessionTtl }).redirect(303, '/app/');
-    } catch {
+    } catch (error) {
+      console.error('OAuth callback failed:', error?.name, error?.message, error?.cause?.message ?? '');
       await storage.clear(id);
       return res.status(400).send('ATProto sign-in could not be completed. Please try again.');
     } finally {
