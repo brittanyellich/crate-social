@@ -125,6 +125,10 @@ export default {
     const response = await env.WORKSPACE.getByName('crate').fetch(request);
     const out = new Response(response.body, response);
     out.headers.set('X-Crate-Workspace-Revision', env.WORKSPACE_REVISION ?? 'local');
+    out.headers.set('Strict-Transport-Security', 'max-age=31536000');
+    out.headers.set('X-Content-Type-Options', 'nosniff');
+    if (!out.headers.has('Referrer-Policy')) out.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+    if (!out.headers.has('Content-Security-Policy')) out.headers.set('Content-Security-Policy', "frame-ancestors 'none'; base-uri 'self'; object-src 'none'");
     return out;
   },
 };

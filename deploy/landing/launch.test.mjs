@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { test } from 'node:test';
+import worker, { ROOT_FILES } from './worker.mjs';
+
+const dist = new URL('./dist/', import.meta.url);
+execFileSync(process.execPath, [new URL('./build.mjs', import.meta.url).pathname], { stdio: 'ignore' });
+
+const env = {
+  LANDING_REVISION: 'test',
+  ASSETS: { async fetch(request) {
+    try { return new Response(await readFile(new URL('.' + new URL(request.url).pathname, dist))); }
+    catch { return new Response('missing', { status: 404 }); }
+  } },
+};
+const get = path => worker.fetch(new Request('https://crate.social' + path), env);
+
+test('serves every icon, the manifest and the sitemap with security headers', async () => {
+  for (const path of ROOT_FILES) assert.equal((await get(path)).status, 200, path);
+  const ico = Buffer.from(await (await get('/favicon.ico')).arrayBuffer());
+  assert.deepEqual([ico.readUInt16LE(2), ico.readUInt16LE(4)], [1, 3], 'favicon.ico holds 16, 32 and 48');
+  const manifest = await get('/site.webmanifest');
+  assert.equal(manifest.headers.get('content-type'), 'application/manifest+json');
+  const icons = (await manifest.json()).icons;
+  assert.ok(icons.some(icon => icon.purpose === 'maskable'));
+  for (const icon of icons) assert.equal((await get(icon.src)).status, 200, icon.src);
+  const home = await get('/');
+  assert.equal(home.headers.get('strict-transport-security'), 'max-age=31536000');
+  assert.equal(home.headers.get('x-content-type-options'), 'nosniff');
+  assert.match(home.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  assert.equal((await get('/index.html')).headers.get('location'), 'https://crate.social/');
+  assert.equal((await get('/docs/')).status, 302);
+});
+
+test('the landing page and the app link icons and social previews that exist', async () => {
+  const wrangler = await readFile(new URL('./wrangler.jsonc', import.meta.url), 'utf8');
+  for (const path of ROOT_FILES) assert.ok(wrangler.includes(`"crate.social${path}"`), 'route for ' + path);
+  for (const file of ['../../public/index.html', '../../web/crate-local/index.html']) {
+    const html = await readFile(new URL(file, import.meta.url), 'utf8');
+    for (const pattern of [/name="description"/, /property="og:image" content="https:\/\/crate\.social\/og-image\.png"/,
+      /name="twitter:card" content="summary_large_image"/, /rel="icon" href="\/favicon\.ico"/, /rel="apple-touch-icon"/, /rel="manifest"/]) {
+      assert.match(html, pattern, file);
+    }
+    for (const [, href] of html.matchAll(/(?:href|content)="https?:\/\/crate\.social(\/[^"]+)"|href="(\/(?:favicon|apple|site)[^"]*)"/g)) {
+      if (href) assert.ok(ROOT_FILES.includes(href), href);
+    }
+  }
+});
