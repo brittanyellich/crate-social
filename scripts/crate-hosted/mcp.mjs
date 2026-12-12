@@ -78,7 +78,7 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, handleOf, 
     res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type, mcp-protocol-version', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' });
     next();
   };
-  const noStore = (_req, res, next) => (res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }), next());
+  const noStore = (_req, res, next) => (res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'same-origin' }), next());
 
   const protectedResource = { resource, authorization_servers: [origin], bearer_methods_supported: ['header'], resource_name: 'Crate', resource_documentation: origin + '/app/' };
   app.get(['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp'], openCors, (_req, res) => res.json(protectedResource));
@@ -174,7 +174,9 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, handleOf, 
   });
 
   app.post('/oauth/mcp/authorize', noStore, urlencoded({ extended: false, limit: '4kb' }), async (req, res) => {
-    if (req.headers.origin && req.headers.origin !== origin) return res.sendStatus(403);
+    if (req.headers.origin && req.headers.origin !== origin) {
+      return page(res, 403, 'That didn’t work', '<h1>Start again from crate.social</h1><p>This sign-in form has to be sent from crate.social. Reload the page your agent opened and try again.</p>');
+    }
     const flow = readCookie(req, flowCookie);
     const pending = flow && await storage.scoped(flow, 'pending', 0).get('current');
     if (!pending) return page(res, 400, 'That didn’t work', '<h1>This request expired</h1><p>Start connecting again from your agent.</p>');
@@ -325,6 +327,9 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, handleOf, 
       server.registerTool(operation, { description, inputSchema }, async args => {
         try {
           const result = await workspace.run(viewer, operation, args);
+          if (operation === 'list_crates' && !result.crates?.length) {
+            result.hint = viewer.handle + ' isn’t in any crates yet. Ask a crate owner to add this account from People at ' + origin + '/app/.';
+          }
           return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
         } catch (error) {
           const message = error instanceof WorkspaceError ? error.message

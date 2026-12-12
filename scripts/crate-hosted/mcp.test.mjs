@@ -30,7 +30,7 @@ const handleOf = Object.assign(async () => 'agent.example.com', { didOf: async h
 const agentOf = async did => did === 'did:plc:otto'
   ? { agent: { principals: [{ did: 'did:plc:person', handle: 'person.example.com', avatar: 'https://cdn.bsky.app/a.jpg' }] } } : {};
 
-async function fixture() {
+async function fixture({ crates = [{ space: 'at:space/x', name: 'Book club' }] } = {}) {
   const storage = createOAuthStorage(memoryBackend(), Buffer.alloc(32, 9));
   const revoked = new Set();
   const calls = [];
@@ -59,7 +59,7 @@ async function fixture() {
     async run(viewer, operation, args) {
       calls.push([operation, viewer.did, args]);
       if (operation === 'add_record' && args.space.endsWith('read-only')) throw new WorkspaceError(403, 'This Crate is read-only for you.');
-      return { crates: [{ space: 'at:space/x', name: 'Book club' }], incomplete: false };
+      return { crates, incomplete: false };
     },
   };
   const app = express();
@@ -198,4 +198,36 @@ test('the identity lookup tells agents from people, and never blocks a person fr
   } finally {
     f.close();
   }
+});
+
+test('the connect form keeps a same-origin referrer policy and explains a cross-site post', async () => {
+  const f = await fixture();
+  try {
+    const registered = await (await f.call('/oauth/mcp/register', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ client_name: 'Test agent', redirect_uris: ['http://127.0.0.1:7777/cb'] }),
+    })).json();
+    const prompt = await f.call('/oauth/mcp/authorize?' + new URLSearchParams({
+      response_type: 'code', client_id: registered.client_id, redirect_uri: 'http://127.0.0.1:7777/cb',
+      code_challenge: 'a'.repeat(43), code_challenge_method: 'S256',
+    }));
+    // "no-referrer" makes browsers send Origin: null on the form post, which was refused as a bare 403.
+    assert.equal(prompt.headers.get('referrer-policy'), 'same-origin');
+    const cookie = prompt.headers.get('set-cookie').split(';')[0];
+    const same = await f.call('/oauth/mcp/authorize', { ...form({ identifier: 'agent.example.com' }), headers: { ...form({}).headers, cookie, origin: 'https://crate.test' } });
+    assert.equal(same.status, 303);
+    const foreign = await f.call('/oauth/mcp/authorize', { ...form({ identifier: 'agent.example.com' }), headers: { ...form({}).headers, cookie, origin: 'null' } });
+    assert.equal(foreign.status, 403);
+    assert.match(await foreign.text(), /Start again from crate\.social/);
+  } finally { f.close(); }
+});
+
+test('an agent in no crates is told to ask an owner to add it', async () => {
+  const f = await fixture({ crates: [] });
+  try {
+    const { clientId, code, verifier } = await connect(f);
+    const tokens = await (await f.call('/oauth/mcp/token', form({ grant_type: 'authorization_code', code, code_verifier: verifier, client_id: clientId, redirect_uri: 'http://127.0.0.1:7777/cb' }))).json();
+    const listed = await (await f.call('/mcp', rpc(tokens.access_token, 'tools/call', { name: 'list_crates', arguments: {} }))).json();
+    assert.match(listed.result.structuredContent.hint, /isn’t in any crates yet/);
+  } finally { f.close(); }
 });
