@@ -157,17 +157,117 @@ function profileOf(did) {
   return profiles.get(did);
 }
 
+let agentPopovers = 0;
+let openAgentBadge;
+function closeAgentBadge(badge = openAgentBadge) {
+  if (!badge) return;
+  badge.querySelector('.agent-popover').hidden = true;
+  badge.querySelector('.agent-tag').setAttribute('aria-expanded', 'false');
+  if (openAgentBadge === badge) openAgentBadge = undefined;
+}
+// The "Agent" tag for accounts whose ident.link relationship the server
+// verified both ways. Hover, focus or tap shows who the agent acts for.
+function agentBadge(person) {
+  const principals = person?.agent?.principals;
+  if (!principals?.length) return document.createDocumentFragment();
+  const badge = document.createElement('span');
+  badge.className = 'agent-badge';
+  const id = 'agent-popover-' + ++agentPopovers;
+  const tag = document.createElement('button');
+  tag.type = 'button';
+  tag.className = 'agent-tag';
+  tag.setAttribute('aria-expanded', 'false');
+  tag.setAttribute('aria-controls', id);
+  tag.setAttribute('aria-describedby', id);
+  const hidden = text => { const span = document.createElement('span'); span.className = 'visually-hidden'; span.textContent = text; return span; };
+  tag.append(hidden(' ('), 'Agent', hidden(')'));
+  const popover = document.createElement('span');
+  popover.className = 'agent-popover';
+  popover.id = id;
+  popover.setAttribute('role', 'group');
+  popover.setAttribute('aria-label', 'Agent of');
+  popover.hidden = true;
+  const title = document.createElement('strong');
+  title.textContent = 'Agent of';
+  popover.append(title);
+  for (const principal of principals) {
+    const row = document.createElement('span');
+    row.className = 'agent-principal';
+    const avatar = document.createElement('span');
+    avatar.className = 'avatar';
+    setAvatar(avatar, principal.handle || principal.did, principal);
+    const link = document.createElement('a');
+    link.href = 'https://bsky.app/profile/' + encodeURIComponent(principal.handle || principal.did);
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = principal.handle === principal.did ? principal.did : '@' + principal.handle;
+    row.append(avatar, link);
+    popover.append(row);
+  }
+  badge.append(tag, popover);
+  const open = () => {
+    if (openAgentBadge && openAgentBadge !== badge) closeAgentBadge();
+    popover.hidden = false;
+    popover.classList.remove('flip');
+    if (popover.getBoundingClientRect().right > document.documentElement.clientWidth - 8) popover.classList.add('flip');
+    tag.setAttribute('aria-expanded', 'true');
+    openAgentBadge = badge;
+  };
+  tag.addEventListener('click', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (tag.getAttribute('aria-expanded') === 'true' && !badge.matches(':hover')) closeAgentBadge(badge); else open();
+  });
+  badge.addEventListener('mouseenter', open);
+  badge.addEventListener('mouseleave', () => { if (!badge.contains(document.activeElement)) closeAgentBadge(badge); });
+  badge.addEventListener('focusin', open);
+  badge.addEventListener('focusout', event => { if (!badge.contains(event.relatedTarget)) closeAgentBadge(badge); });
+  return badge;
+}
+document.addEventListener('click', event => { if (openAgentBadge && !openAgentBadge.contains(event.target)) closeAgentBadge(); });
+// Escape closes an open agent popover first, before any dialog or menu around it.
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || !openAgentBadge) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const badge = openAgentBadge;
+  closeAgentBadge(badge);
+  if (badge.contains(document.activeElement)) badge.querySelector('.agent-tag').focus();
+}, true);
+
+const svgNs = 'http://www.w3.org/2000/svg';
+function robotGlyph() {
+  const svg = document.createElementNS(svgNs, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.classList.add('robot');
+  for (const d of ['M12 3v3', 'M5 8h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z', 'M9 16h6', 'M2 12v3M22 12v3']) {
+    const path = document.createElementNS(svgNs, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  for (const cx of [9, 15]) {
+    const eye = document.createElementNS(svgNs, 'circle');
+    eye.setAttribute('cx', cx); eye.setAttribute('cy', 12); eye.setAttribute('r', 1.4);
+    svg.append(eye);
+  }
+  return svg;
+}
+
 function setAvatar(target, label, profile) {
   target.replaceChildren();
+  const agent = Boolean(profile?.agent?.principals?.length);
+  target.classList.toggle('agent', agent);
+  const fallback = () => agent ? target.replaceChildren(robotGlyph()) : (target.textContent = label[0].toUpperCase());
   if (profile?.avatar) {
     const image = document.createElement('img');
     image.src = profile.avatar;
     image.alt = (profile.displayName || label) + '’s avatar';
     image.referrerPolicy = 'no-referrer';
-    image.addEventListener('error', () => { target.textContent = label[0].toUpperCase(); });
+    image.addEventListener('error', fallback);
     target.append(image);
   } else {
-    target.textContent = label[0].toUpperCase();
+    fallback();
   }
 }
 
@@ -188,7 +288,9 @@ function showDocument(record) {
   element('copy-markdown').hidden = false;
   setAvatar(element('author-avatar'), record.authorHandle, {});
   profileOf(record.authorDid).then(profile => {
-    if (openRecord === record) setAvatar(element('author-avatar'), record.authorHandle, profile);
+    if (openRecord !== record) return;
+    setAvatar(element('author-avatar'), record.authorHandle, profile);
+    element('attribution').append(agentBadge(profile));
   });
   const author = document.createElement('strong');
   author.textContent = record.authorHandle;
@@ -342,7 +444,7 @@ async function loadFiles(space, current) {
   filterFiles();
 }
 
-async function openCrate(crate) {
+async function openCrate(crate, consent = true) {
   if (!discardChanges()) return false;
   const current = ++view;
   selectedSpace = crate.space;
@@ -365,9 +467,10 @@ async function openCrate(crate) {
   crateFiles = [];
   element('manage-people').hidden = !(crate.mode === 'owned' && crate.kind === 'invite');
   if (hosted && crate.mode === 'invited') operation('list_invite_requests', { space: crate.space }).then(view => {
-    if (selectedSpace === crate.space) element('manage-people').hidden = !(view.membersCanInvite || view.requests.length);
+    if (selectedSpace === crate.space) element('manage-people').hidden = !(view.membersCanInvite || view.agentsAllowed || view.requests.length);
   }).catch(() => {});
   await loadFiles(crate.space, current);
+  if (hosted && consent && current === view && crate.mode === 'owned' && crate.kind === 'invite' && !document.querySelector('dialog[open]')) await offerAgentConsent(crate);
   return current === view;
 }
 
@@ -454,7 +557,7 @@ async function signedIn(viewer) {
   element('account').hidden = false;
   element('identity').textContent = viewer.handle;
   setAvatar(element('account-avatar'), viewer.handle, viewer);
-  element('account-name').textContent = viewer.displayName || viewer.handle;
+  element('account-name').replaceChildren(viewer.displayName || viewer.handle, agentBadge(viewer));
   element('account-handle').textContent = '@' + viewer.handle;
   element('account-handle').hidden = !viewer.displayName;
   element('global-search').hidden = false;
@@ -473,8 +576,9 @@ async function signedIn(viewer) {
     const hash = new URLSearchParams(location.hash.slice(1));
     if (requested || params.has('invite')) history.replaceState(null, '', location.pathname);
     if (created) {
-      await openCrate(created);
-      if (params.has('manage')) await openPeople(created, hash.get('invite'), params.get('expired'));
+      await openCrate(created, !params.has('manage'));
+      if (params.has('manage') && hash.has('agent')) await openAgentDialog(created, hash.get('agent'));
+      else if (params.has('manage')) await openPeople(created, hash.get('invite'), params.get('expired'), hash.get('for'));
     }
     let pendingInvite = params.get('invite');
     try {
@@ -619,10 +723,11 @@ function personCard(person, extra) {
   setAvatar(avatar, person.handle || person.did, person);
   const text = document.createElement('span');
   const name = document.createElement('strong');
-  name.textContent = person.displayName || person.handle;
+  name.append(person.displayName || person.handle, agentBadge(person));
   const handle = document.createElement('small');
   handle.textContent = person.handle === person.did ? person.did : '@' + person.handle;
-  text.append(name, handle);
+  text.append(name);
+  if (person.displayName) text.append(handle);
   card.append(avatar, text);
   if (extra) card.append(extra);
   return card;
@@ -683,13 +788,15 @@ async function openMemberPeople(crate) {
   const view = await operation('list_invite_requests', { space: crate.space });
   element('ask-form').hidden = !view.membersCanInvite;
   element('ask-off').hidden = view.membersCanInvite;
+  element('member-add-agent').hidden = !view.agentsAllowed;
   const list = element('my-requests');
   list.replaceChildren();
   const owner = view.owner?.displayName || (view.owner?.handle ? '@' + view.owner.handle : 'the owner');
   for (const request of view.requests.toSorted((a, b) => b.createdAt - a.createdAt)) {
     const approved = request.status === 'approved' && request.invite;
     const { item, note } = requestItem(request, approved ? [copyRow(request.invite, 'Invite link')] : []);
-    note.textContent = request.status === 'pending' ? 'Waiting for ' + owner
+    note.textContent = request.kind === 'agent' && request.status === 'pending' ? 'Your agent · waiting for ' + owner + ' to open the crate'
+      : request.status === 'pending' ? 'Waiting for ' + owner
       : approved ? 'Approved. Send them this link; it works once, only for that account.' : 'Declined';
     list.append(item);
   }
@@ -699,25 +806,58 @@ async function openMemberPeople(crate) {
 async function loadRequests(crate) {
   const view = await operation('list_invite_requests', { space: crate.space });
   element('members-can-invite').checked = view.membersCanInvite;
-  element('request-section').hidden = !view.requests.length;
-  element('requests-title').textContent = 'Requests (' + view.requests.length + ')';
+  element('auto-approve-agents').checked = view.autoApproveAgents;
+  const forWhom = request => request.requester.handle ? '@' + request.requester.handle : request.requesterDid;
+  const batch = view.autoApproveAgents ? view.requests.filter(row => row.kind === 'agent' && row.status === 'pending') : [];
+  const rest = view.requests.filter(row => !batch.includes(row));
+  element('agent-consent').hidden = !batch.length;
+  element('agent-consent').querySelector('[name=space]').value = crate.space;
+  element('agent-consent-title').textContent = batch.length === 1 ? 'Add a member’s agent?' : 'Add ' + batch.length + ' members’ agents?';
+  element('agent-consent-list').replaceChildren(...batch.map(request => {
+    const { item, note } = requestItem(request, []);
+    note.textContent = 'Agent of ' + forWhom(request);
+    return item;
+  }));
+  const added = element('agent-added');
+  added.replaceChildren(...(view.added ?? []).map(request => {
+    const item = document.createElement('li');
+    const text = document.createElement('p');
+    const name = document.createElement('strong');
+    name.textContent = request.recipient.handle || request.recipientDid;
+    text.append('Added: ', name, agentBadge(request.recipient), ' for ' + forWhom(request));
+    const undo = ownerForm('revoke', { space: crate.space, did: request.recipientDid }, 'Undo');
+    const ok = button('Dismiss', async () => { await operation('dismiss_added', { space: crate.space, id: request.id }); item.remove(); });
+    ok.className = 'quiet';
+    item.append(text, undo, ok);
+    return item;
+  }));
+  element('request-section').hidden = !rest.length;
+  element('requests-title').textContent = 'Requests (' + rest.length + ')';
   const list = element('request-list');
   list.replaceChildren();
-  for (const request of view.requests) {
+  for (const request of rest) {
+    const unverified = request.status === 'unverified';
     const { item, note } = requestItem(request, [
-      ownerForm('approve', { space: crate.space, request: request.id }, 'Approve'),
+      ...(unverified ? [] : [ownerForm('approve', { space: crate.space, request: request.id }, 'Approve')]),
       button('Decline', async () => {
         await operation('decline_invite_request', { space: crate.space, id: request.id });
         await loadRequests(crate);
       }),
     ]);
-    note.textContent = 'Asked by ' + (request.requester.handle ? '@' + request.requester.handle : request.requesterDid);
+    note.textContent = unverified ? 'Couldn’t verify ' + (request.recipient.handle || request.recipientDid) + ' — skipped'
+      : request.kind === 'agent' ? 'Agent of ' + forWhom(request) : 'Asked by ' + forWhom(request);
     item.lastChild.className = 'quiet';
     list.append(item);
   }
 }
 
-async function openPeople(crate, token, expired) {
+// The owner's next visit is the only time Crate can ask: it never keeps their session.
+async function offerAgentConsent(crate) {
+  const view = await operation('list_invite_requests', { space: crate.space }).catch(() => undefined);
+  if (view?.autoApproveAgents && view.requests.some(row => row.kind === 'agent' && row.status === 'pending') || view?.added?.length) await openPeople(crate);
+}
+
+async function openPeople(crate, token, expired, recipient) {
   peopleSpace = crate.space;
   if (crate.mode === 'invited') return openMemberPeople(crate);
   element('owner-people').hidden = false;
@@ -727,9 +867,19 @@ async function openPeople(crate, token, expired) {
   element('members-title').textContent = 'People in ' + crate.name;
   element('invite-created').hidden = !token;
   if (token) element('invite-link').value = location.origin + '/app/?invite=' + encodeURIComponent(token);
+  const added = element('invite-added');
+  added.replaceChildren('They can access this crate now.');
+  if (token && recipient) profileOf(recipient).then(person => {
+    if (!person.handle) return;
+    const name = document.createElement('span');
+    name.textContent = person.displayName || person.handle;
+    added.replaceChildren(name, agentBadge(person), ' was added. They can access this crate now.');
+  });
   element('invite-form').reset();
   element('invite-form').elements.space.value = crate.space;
   element('invite-person').hidden = true;
+  element('invite-handle').placeholder = 'friend.bsky.social';
+  element('invite-handle').removeAttribute('aria-describedby');
   element('send-invite').disabled = true;
   element('member-list').textContent = 'Loading…';
   element('members-dialog').showModal();
@@ -753,6 +903,12 @@ async function openPeople(crate, token, expired) {
 element('manage-people').addEventListener('click', action(async () => {
   const crate = availableCrates.find(entry => entry.space === selectedSpace);
   if (crate) await openPeople(crate);
+}));
+element('auto-approve-agents').addEventListener('change', action(async event => {
+  const on = event.target.checked;
+  await operation('set_auto_approve_agents', { space: peopleSpace, on }).catch(error => { event.target.checked = !on; throw error; });
+  const crate = peopleCrate();
+  if (crate) await loadRequests(crate);
 }));
 element('members-can-invite').addEventListener('change', action(async event => {
   const crate = availableCrates.find(entry => entry.space === peopleSpace);
@@ -794,6 +950,78 @@ element('ask-form').addEventListener('submit', action(async () => {
   if (crate) await openMemberPeople(crate);
   element('status').textContent = 'Request sent to the owner.';
 }));
+const kitGuide = 'https://github.com/bluesky-social/agent-app-kit/blob/main/skills/get-atproto-identity/SKILL.md';
+function signInAs(agent) {
+  const line = element('agent-signin');
+  line.hidden = !agent;
+  if (!agent) return;
+  const name = document.createElement('strong');
+  name.textContent = agent.handle;
+  line.replaceChildren('When it connects, sign in as ', name, agentBadge(agent), '.');
+}
+
+// Lists the signed-in person's two-way verified agents and what they can do
+// with each in this crate. The server checks every add again.
+async function renderAgentPicker(crate) {
+  const list = element('my-agent-list');
+  const note = element('agent-picker-note');
+  note.hidden = true;
+  list.textContent = 'Looking for your linked agents…';
+  const { agents } = await operation('list_my_agents', {});
+  list.replaceChildren();
+  if (!agents.length) {
+    const empty = document.createElement('li');
+    empty.className = 'agent-empty';
+    const link = document.createElement('a');
+    link.href = kitGuide; link.target = '_blank'; link.rel = 'noopener noreferrer';
+    link.textContent = 'Set up an agent identity';
+    empty.append('No linked agents yet. ', link);
+    list.append(empty);
+    return;
+  }
+  const say = text => { note.hidden = false; note.textContent = text; };
+  const pending = crate?.mode === 'invited' ? (await operation('list_invite_requests', { space: crate.space })).requests : [];
+  const members = crate?.mode === 'owned' && crate.kind === 'invite' ? (await operation('list_members', { space: crate.space })).members : [];
+  if (!crate) say('Open a crate to add your agent to it.');
+  else if (crate.mode === 'owned' && crate.kind !== 'invite') say('Private crates are just for you. Make a shared crate to work with your agent.');
+  else if ((crate.mode === 'group' || crate.kind === 'community')) say('Community crates follow the community’s members. Ask a community admin to add your agent to the community.');
+  for (const agent of agents) {
+    const item = document.createElement('li');
+    let control;
+    const label = 'Add to ' + crate?.name;
+    if (crate?.mode === 'owned' && crate.kind === 'invite') {
+      control = members.some(member => member.did === agent.did) ? Object.assign(document.createElement('small'), { textContent: 'In this crate' })
+        : ownerForm('add_agent', { space: crate.space, did: agent.did }, label);
+    } else if (crate?.mode === 'invited') {
+      const waiting = pending.find(row => row.kind === 'agent' && row.recipientDid === agent.did && row.status === 'pending');
+      control = waiting ? Object.assign(document.createElement('small'), { textContent: 'Waiting for the owner to open the crate' })
+        : button(label, async () => {
+          await operation('request_agent', { space: crate.space, did: agent.did });
+          signInAs(agent);
+          await renderAgentPicker(crate);
+          element('status').textContent = 'Asked the owner to add ' + agent.handle + '.';
+        });
+    } else if (crate?.mode === 'group' || crate?.kind === 'community') {
+      control = button('Copy handle', async () => { await navigator.clipboard.writeText(agent.handle); element('status').textContent = 'Copied ' + agent.handle + '.'; });
+    }
+    if (control?.tagName === 'BUTTON') control.className = 'quiet';
+    item.append(personCard(agent));
+    if (control) item.append(control);
+    list.append(item);
+  }
+}
+
+async function openAgentDialog(crate, agentDid) {
+  if (element('members-dialog').open) element('members-dialog').close();
+  if (element('agent-dialog').open) element('agent-dialog').close();
+  signInAs(undefined);
+  element('agent-dialog').showModal();
+  await renderAgentPicker(crate).catch(() => { element('my-agent-list').textContent = 'Couldn’t load your agents.'; });
+  if (agentDid) signInAs(await profileOf(agentDid));
+}
+const peopleCrate = () => availableCrates.find(entry => entry.space === peopleSpace);
+element('invite-agent').addEventListener('click', action(() => openAgentDialog(peopleCrate())));
+element('member-add-agent').addEventListener('click', action(() => openAgentDialog(peopleCrate())));
 element('invite-handle').addEventListener('input', () => {
   invitee = undefined;
   element('send-invite').disabled = true;
@@ -922,7 +1150,7 @@ element('mcp-url').value = mcpUrl;
 for (const span of document.querySelectorAll('[data-mcp-url]')) span.textContent = mcpUrl;
 element('connect-agent').addEventListener('click', () => {
   element('account').open = false;
-  element('agent-dialog').showModal();
+  openAgentDialog(availableCrates.find(entry => entry.space === selectedSpace));
   element('copy-mcp-url').focus();
 });
 element('agent-dialog').addEventListener('close', () => setTimeout(() => document.querySelector('#account summary').focus()));

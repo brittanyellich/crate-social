@@ -30,6 +30,7 @@ export const pairs = [
   ['link', 'card', 4.5], ['link', 'files', 4.5], ['link', 'selected', 4.5],
   ['on-accent', 'accent', 4.5], ['on-accent', 'link', 4.5], ['toast-ink', 'toast-bg', 4.5],
   ['warn-ink', 'warn-bg', 4.5], ['error-ink', 'error-bg', 4.5], ['ink', 'ok-bg', 4.5],
+  ['ink', 'chip', 4.5], ['link', 'chip', 4.5],
   ['accent', 'card', 3], ['accent', 'paper', 3], ['logo-stroke', 'paper', 3], ['border', 'card', 3], ['border', 'paper', 3],
 ];
 

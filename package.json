@@ -2,6 +2,6 @@
   "name": "crate-social",
   "private": true,
   "scripts": {
-    "test": "node --test scripts/crate-hosted/owned.test.mjs scripts/crate-hosted/invite-requests.test.mjs scripts/crate-hosted/discovery.test.mjs scripts/crate-hosted/workspace.test.mjs scripts/crate-hosted/server.test.mjs scripts/crate-hosted/mcp.test.mjs scripts/crate-hosted/theme.test.mjs deploy/landing/launch.test.mjs"
+    "test": "node --test scripts/crate-hosted/owned.test.mjs scripts/crate-hosted/invite-requests.test.mjs scripts/crate-hosted/discovery.test.mjs scripts/crate-hosted/workspace.test.mjs scripts/crate-hosted/server.test.mjs scripts/crate-hosted/mcp.test.mjs scripts/crate-hosted/theme.test.mjs deploy/landing/launch.test.mjs scripts/crate-hosted/agents.test.mjs scripts/crate-hosted/own-agents.test.mjs"
   }
 }
