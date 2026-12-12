@@ -12,6 +12,8 @@ const viewerSpaceScope = 'space:' + crateType + '?authority=*&collection=' + doc
 export const groupCreationScope = 'atproto space:' + crateType + '?collection=' + documentCollection +
   '&action=create&manage=create';
 const didPattern = /^did:[a-z0-9]+:[A-Za-z0-9.:%_-]+$/;
+// Credential mints per listing run in parallel, bounded per viewer request.
+const mintConcurrency = 8;
 
 export function discoveryCredentials(session, fetch = publicFetch) {
   return buildSpaceCredentialProvider({
@@ -107,66 +109,84 @@ export function createDiscovery({ entries, groupHosts, registry = async () => []
   };
   const configured = entries.map(candidate);
 
+  async function admitted(viewer, only) {
+    if (!didPattern.test(viewer?.did ?? '') || viewer?.session?.did !== viewer.did) {
+      throw new Error('Discovery requires a verified viewer session');
+    }
+    const proofs = credentials(viewer.session, fetch);
+    const groups = new Map();
+    let incomplete = false;
+    const reasons = new Set();
+    const known = new Set(configured.map(entry => entry.ref.toString()));
+    const created = [];
+    for (const entry of await registry()) {
+      try {
+        const parsed = candidate(entry);
+        if (!known.has(parsed.ref.toString())) created.push(parsed);
+      } catch {
+        incomplete = true;
+      }
+    }
+    const memberships = host => {
+      if (!groups.has(host.audience)) {
+        groups.set(host.audience, actorGroups(viewer, host, fetch).catch(failure => {
+          incomplete = true;
+          reasons.add('group-host:' + (failure.reason ?? 'error'));
+          console.error('Group membership lookup failed:', failure.reason, failure.status ?? '');
+          return new Set();
+        }));
+      }
+      return groups.get(host.audience);
+    };
+    const admit = async entry => {
+      if (entry.mode === 'invited' && entry.recipientDid !== viewer.did) return undefined;
+      if (entry.mode === 'owned' && entry.ownerDid !== viewer.did) return undefined;
+      if (entry.mode === 'group' && !(await memberships(entry.host)).has(entry.groupDid)) return undefined;
+      try {
+        // Mint a fresh viewer-scoped credential. A nomination from an invite
+        // or Group Host cannot by itself expose a private Space name.
+        await proofs(entry.ref, { renew: true, signal: AbortSignal.timeout(5000) });
+      } catch (failure) {
+        const denied = ['SpaceNotFound', 'SpaceDeleted', 'NotAuthorized', 'AppNotAuthorized', 'UserNotAuthorized']
+          .includes(failure.error);
+        if (!denied) {
+          incomplete = true;
+          reasons.add('space:' + (failure.error ?? 'error'));
+        }
+        return undefined;
+      }
+      const space = entry.ref.toString();
+      return {
+        space, name: entry.name, mode: entry.mode,
+        ...(entry.write && { write: true }),
+        ...(entry.kind && { kind: entry.kind }),
+      };
+    };
+    const entries = [...configured, ...created].filter(entry => only === undefined || entry.ref.toString() === only);
+    const results = new Array(entries.length);
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(mintConcurrency, entries.length) }, async () => {
+      while (next < entries.length) {
+        const at = next++;
+        results[at] = await admit(entries[at]);
+      }
+    }));
+    const crates = new Map();
+    for (const crate of results) if (crate) crates.set(crate.space, crate);
+    return { crates: [...crates.values()], incomplete, ...(reasons.size && { reasons: [...reasons] }) };
+  }
+
   return {
     groupHost: audience => hosts.get(audience),
     groupHosts: () => [...hosts.values()],
-    async list(viewer) {
-      if (!didPattern.test(viewer?.did ?? '') || viewer?.session?.did !== viewer.did) {
-        throw new Error('Discovery requires a verified viewer session');
-      }
-      const proofs = credentials(viewer.session, fetch);
-      const groups = new Map();
-      const crates = new Map();
-      let incomplete = false;
-      const reasons = new Set();
-      const known = new Set(configured.map(entry => entry.ref.toString()));
-      const created = [];
-      for (const entry of await registry()) {
-        try {
-          const parsed = candidate(entry);
-          if (!known.has(parsed.ref.toString())) created.push(parsed);
-        } catch {
-          incomplete = true;
-        }
-      }
-      for (const entry of [...configured, ...created]) {
-        if (entry.mode === 'invited' && entry.recipientDid !== viewer.did) continue;
-        if (entry.mode === 'owned' && entry.ownerDid !== viewer.did) continue;
-        if (entry.mode === 'group') {
-          if (!groups.has(entry.host.audience)) {
-            try {
-              groups.set(entry.host.audience, await actorGroups(viewer, entry.host, fetch));
-            } catch (failure) {
-              groups.set(entry.host.audience, new Set());
-              incomplete = true;
-              reasons.add('group-host:' + (failure.reason ?? 'error'));
-              console.error('Group membership lookup failed:', failure.reason, failure.status ?? '');
-            }
-          }
-          if (!groups.get(entry.host.audience).has(entry.groupDid)) continue;
-        }
-
-        try {
-          // Mint a fresh viewer-scoped credential. A nomination from an invite
-          // or Group Host cannot by itself expose a private Space name.
-          await proofs(entry.ref, { renew: true, signal: AbortSignal.timeout(5000) });
-        } catch (failure) {
-          const denied = ['SpaceNotFound', 'SpaceDeleted', 'NotAuthorized', 'AppNotAuthorized', 'UserNotAuthorized']
-            .includes(failure.error);
-          if (!denied) {
-            incomplete = true;
-            reasons.add('space:' + (failure.error ?? 'error'));
-          }
-          continue;
-        }
-        const space = entry.ref.toString();
-        crates.set(space, {
-          space, name: entry.name, mode: entry.mode,
-          ...(entry.write && { write: true }),
-          ...(entry.kind && { kind: entry.kind }),
-        });
-      }
-      return { crates: [...crates.values()], incomplete, ...(reasons.size && { reasons: [...reasons] }) };
+    list(viewer) {
+      return admitted(viewer);
+    },
+    // The same checks as list, for one Space only: a crate is opened without
+    // minting a credential for every other crate the viewer can see.
+    async check(viewer, space) {
+      const { crates, incomplete, reasons } = await admitted(viewer, space);
+      return { crate: crates[0], incomplete, ...(reasons && { reasons }) };
     },
   };
 }

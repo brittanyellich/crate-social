@@ -124,3 +124,39 @@ test('a member removed from the group cannot write, even by calling the operatio
   }), { status: 403 });
   assert.equal(writes, 0);
 });
+
+test('opening a crate checks access once, for that crate only, and lists writers concurrently as metadata', async () => {
+  const space = 'at:space/did:plc:group/social.crate.experimental.documents/team';
+  const collection = 'social.crate.experimental.document';
+  const writers = ['did:plc:a', 'did:plc:b', 'did:plc:c'];
+  const checks = [];
+  let inFlight = 0;
+  let peak = 0;
+  const workspace = createHostedWorkspace({
+    handleOf: async did => did,
+    discovery: {
+      async list() { throw new Error('opening a crate must not re-list every crate'); },
+      async check(_viewer, selected) {
+        checks.push(selected);
+        return { crate: selected === space ? { space, mode: 'group' } : undefined, incomplete: false };
+      },
+    },
+    reader: () => ({
+      async *writers() { for (const repo of writers) yield { repo }; },
+      async listRecords({ repo }) {
+        peak = Math.max(peak, ++inFlight);
+        await new Promise(resolve => setTimeout(resolve, 5));
+        inFlight--;
+        return { body: { records: [{ collection, rkey: '3mbyjror2u222', cid: 'bafy', value: {
+          $type: collection, path: repo.slice(-1) + '.md', markdown: '# secret body', createdAt: '2026-12-11T00:00:00Z',
+        } }] } };
+      },
+    }),
+  });
+  const { documents } = await workspace.run({ did: 'did:plc:a' }, 'list_documents', { space });
+  assert.deepEqual(checks, [space]);
+  assert.ok(peak > 1, 'writers are listed concurrently');
+  assert.deepEqual(documents.map(doc => doc.path).sort(), ['a.md', 'b.md', 'c.md']);
+  assert.ok(documents.every(doc => doc.markdown === undefined));
+  await assert.rejects(workspace.run({ did: 'did:plc:a' }, 'list_documents', { space: space + 'x' }), { status: 403 });
+});

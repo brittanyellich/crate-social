@@ -1,0 +1,8 @@
+# C=3 F=20 writers=2 latency=150ms
+{"label":"list_crates","ms":455,"remoteCalls":10,"ok":true,"calls":{"vault.registry":1,"plc.resolve":3,"pds.getDelegationToken":3,"authority.authorizeSpaceSync":3}}
+{"label":"list_documents(c0)","ms":1059,"remoteCalls":10,"ok":true,"calls":{"vault.registry":1,"plc.resolve":2,"pds.getDelegationToken":2,"authority.authorizeSpaceSync":2,"authority.listWriters":1,"pds.listRecords":2}}
+{"label":"get_record","ms":906,"remoteCalls":8,"ok":true,"calls":{"vault.registry":1,"plc.resolve":2,"pds.getDelegationToken":2,"authority.authorizeSpaceSync":2,"pds.getRecord":1}}
+# C=100 F=1000 writers=10 latency=150ms
+{"label":"list_crates","ms":4079,"remoteCalls":301,"ok":true,"calls":{"vault.registry":1,"plc.resolve":100,"pds.getDelegationToken":100,"authority.authorizeSpaceSync":100}}
+{"label":"list_documents(c0)","ms":1064,"remoteCalls":18,"ok":true,"calls":{"vault.registry":1,"plc.resolve":2,"pds.getDelegationToken":2,"authority.authorizeSpaceSync":2,"authority.listWriters":1,"pds.listRecords":10}}
+{"label":"get_record","ms":908,"remoteCalls":8,"ok":true,"calls":{"vault.registry":1,"plc.resolve":2,"pds.getDelegationToken":2,"authority.authorizeSpaceSync":2,"pds.getRecord":1}}

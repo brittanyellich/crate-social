@@ -71,8 +71,9 @@ async function writeOwn(viewer, nsid, body) {
 export function createHostedWorkspace({ discovery, reader = readSpace, handleOf = handleResolver() }) {
   const named = async items => Promise.all(items.map(async item => ({ ...item, authorHandle: await handleOf(item.authorDid) })));
   async function find(viewer, space) {
-    const { crates, incomplete } = await discovery.list(viewer);
-    const crate = crates.find(crate => crate.space === space);
+    const { crate, incomplete } = discovery.check
+      ? await discovery.check(viewer, space)
+      : await discovery.list(viewer).then(({ crates, incomplete }) => ({ crate: crates.find(crate => crate.space === space), incomplete }));
     if (!crate) {
       if (incomplete) throw new WorkspaceError(503, 'Crate access could not be confirmed.');
       throw new WorkspaceError(403, 'Crate access denied.');
@@ -80,13 +81,9 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
     return crate;
   }
 
-  async function open(viewer, space) {
-    await find(viewer, space);
-    return reader(viewer, space);
-  }
-
+  // The caller has just checked access with find().
   async function records(viewer, space) {
-    const client = await open(viewer, space);
+    const client = reader(viewer, space);
     const signal = AbortSignal.timeout(12_000);
     const writers = new Set();
     // This pilot scans a bounded document collection on demand.
@@ -100,9 +97,10 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
     // in their own repo, so a returning member still sees their own.
     const self = !writers.has(viewer.did);
     if (self) writers.add(viewer.did);
-    const records = [];
-    for (const repo of writers) {
+    let total = 0;
+    const listed = await Promise.all([...writers].map(async repo => {
       const own = self && repo === viewer.did;
+      const found = [];
       let cursor;
       for (let page = 0; page < 10; page++) {
         let result;
@@ -116,8 +114,8 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
           if (row.collection !== collection || !recordKey.test(row.rkey)) continue;
           const uri = [space, repo, collection, row.rkey].join('/');
           const record = showRecord({ uri, cid: row.cid, repo, value: row.value });
-          if (record) records.push(record);
-          if (records.length > 1000) throw new WorkspaceError(503, 'This Crate exceeds the pilot search limit.');
+          if (record) found.push(record);
+          if (++total > 1000) throw new WorkspaceError(503, 'This Crate exceeds the pilot search limit.');
         }
         const next = result.body.cursor;
         if (!next) break;
@@ -126,7 +124,9 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
         }
         cursor = next;
       }
-    }
+      return found;
+    }));
+    const records = listed.flat();
     return records;
   }
 
@@ -156,7 +156,7 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
         if (repo !== viewer.did || nsid !== collection || !recordKey.test(key ?? '') || rest.length) {
           throw new WorkspaceError(403, 'You can only edit your own documents.');
         }
-        const client = await open(viewer, space);
+        const client = reader(viewer, space);
         const { body } = await client.getRecord(collection, key, { repo, signal: AbortSignal.timeout(8000) });
         const current = showRecord({ ...body, repo });
         if (!current) throw new WorkspaceError(404, 'Document unavailable.');
@@ -173,6 +173,7 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
           throw new WorkspaceError(400, 'Enter a search query.');
         }
         const term = query.trim().toLowerCase();
+        await find(viewer, space);
         return { matches: await named((await records(viewer, space))
           .filter(record => (record.path + '\n' + record.markdown).toLowerCase().includes(term))
           .slice(0, 50).map(metadata)) };
@@ -185,11 +186,10 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
         if (!didPattern.test(repo) || nsid !== collection || !recordKey.test(key) || rest.length) {
           throw new WorkspaceError(400, 'Invalid document reference.');
         }
-        const client = await open(viewer, space);
-        const { body } = await client.getRecord(collection, key, { repo, signal: AbortSignal.timeout(8000) });
+        const crate = await find(viewer, space);
+        const { body } = await reader(viewer, space).getRecord(collection, key, { repo, signal: AbortSignal.timeout(8000) });
         const record = showRecord({ ...body, repo });
         if (!record || record.uri !== uri) throw new WorkspaceError(404, 'Document unavailable.');
-        const crate = await find(viewer, space);
         return { ...record, authorHandle: await handleOf(repo), canEdit: canWriteTo(crate) && repo === viewer.did };
       }
       throw new WorkspaceError(400, 'Unknown operation.');

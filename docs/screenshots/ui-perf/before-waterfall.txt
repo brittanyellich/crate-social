@@ -1,0 +1,16 @@
+# before
+crates visible: 2180ms; file tree (after click): 5530ms; document (after click): 8349ms
+waterfall (ms from navigation):
+      5 →   119  /app/
+    125 →   235  /app/crate.css
+    125 →   234  /app/crate.js
+    239 →   355  /app/fonts/inter.woff2
+    240 →   354  /app/fonts/space-grotesk.woff2
+    249 →   356  /app/handle-typeahead.js
+    249 →   356  /assets/markdown-it.js
+    367 →   669  /api/session
+    672 →   976  /api/operations/can_create
+    673 →  1732  /api/operations/list_crates
+   2207 →  5090  /api/operations/list_documents
+   5546 →  8114  /api/operations/get_record
+warm reload: crates visible 2160ms; static requests revalidated: 7

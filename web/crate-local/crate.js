@@ -460,7 +460,7 @@ async function openCrate(crate, consent = true) {
   clearDocument();
   element('prompt').hidden = false;
   element('prompt').textContent = 'Choose a file to open it.';
-  element('tree').replaceChildren();
+  element('tree').textContent = 'Loading files…';
   element('file-count').hidden = true;
   element('new-file').hidden = true;
   element('file-controls').hidden = false;
@@ -495,6 +495,7 @@ function clearCrate() {
 }
 
 function signedOut() {
+  earlyCrates = undefined;
   directoryRequest++;
   clearCrate();
   element('workspace').hidden = true;
@@ -505,9 +506,16 @@ function signedOut() {
   element('crates').replaceChildren();
 }
 
+// Hosted boot asks for the session and the crate list together; a signed-out
+// visitor gets two 401s instead of waiting for one before the other.
+let earlyCrates = hosted ? operation('list_crates') : undefined;
+earlyCrates?.catch(() => {});
+
 async function loadCrates() {
   const current = ++directoryRequest;
-  const { crates, incomplete } = await operation('list_crates');
+  const pending = earlyCrates ?? operation('list_crates');
+  earlyCrates = undefined;
+  const { crates, incomplete } = await pending;
   if (incomplete) element('status').textContent = 'Some Crate memberships could not be refreshed.';
   if (current !== directoryRequest) return {};
   if (selectedSpace && !crates.some(crate => crate.space === selectedSpace)) clearCrate();
@@ -526,6 +534,7 @@ async function loadCrates() {
     const name = document.createElement('span');
     name.className = 'crate-name';
     name.textContent = crate.name;
+    name.title = crate.name;
     entry.replaceChildren(badge, name);
     const count = document.createElement('span');
     count.className = 'crate-count';
@@ -723,7 +732,7 @@ function personCard(person, extra) {
   setAvatar(avatar, person.handle || person.did, person);
   const text = document.createElement('span');
   const name = document.createElement('strong');
-  name.append(person.displayName || person.handle, agentBadge(person));
+  name.append(person.displayName || person.handle || person.did, agentBadge(person));
   const handle = document.createElement('small');
   handle.textContent = person.handle === person.did ? person.did : '@' + person.handle;
   text.append(name);
@@ -733,7 +742,7 @@ function personCard(person, extra) {
   return card;
 }
 
-function ownerForm(action, fields, label) {
+function ownerForm(action, fields, label, size) {
   const form = document.createElement('form');
   form.method = 'post';
   form.action = '/oauth/owner-action';
@@ -746,7 +755,7 @@ function ownerForm(action, fields, label) {
   }
   const submit = document.createElement('button');
   submit.type = 'submit';
-  submit.className = 'quiet';
+  submit.className = size ? 'quiet ' + size : 'quiet';
   submit.textContent = label;
   form.append(submit);
   return form;
@@ -888,11 +897,17 @@ async function openPeople(crate, token, expired, recipient) {
   list.replaceChildren();
   for (const member of members) {
     const item = document.createElement('li');
-    const state = member.accepted ? 'Member' : member.expired ? 'Invite expired' : 'Invited · can access now';
+    const state = member.accepted ? 'Member' : member.expired ? 'Invite expired' : 'Invited';
     const tag = document.createElement('small');
     tag.className = 'member-state';
     tag.textContent = state;
-    item.append(personCard(member, tag), ownerForm('revoke', { space: crate.space, did: member.did }, member.accepted ? 'Remove' : 'Revoke'));
+    if (!member.accepted && !member.expired) {
+      tag.title = 'Invited · can access now';
+      const detail = document.createElement('span');
+      detail.textContent = 'can access now';
+      tag.append(detail);
+    }
+    item.append(personCard(member, tag), ownerForm('revoke', { space: crate.space, did: member.did }, member.accepted ? 'Remove' : 'Revoke', 'small'));
     list.append(item);
   }
   if (!members.length) list.textContent = 'Nobody yet. Invite someone above.';
