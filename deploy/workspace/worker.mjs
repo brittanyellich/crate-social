@@ -1,4 +1,5 @@
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
+import { holdContainer, keepWarm } from './keep-warm.mjs';
 
 const VAULT_HOST = 'oauth-vault.internal';
 const PORT = 8080;
@@ -72,6 +73,12 @@ export class VaultBridge extends WorkerEntrypoint {
 }
 
 export class CrateWorkspace extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    // A restarted Durable Object (e.g. after a deploy) starts without a timeout.
+    if (ctx.container?.running) ctx.waitUntil(holdContainer(ctx.container));
+  }
+
   async start() {
     const container = this.ctx.container;
     if (container.running) return;
@@ -86,6 +93,7 @@ export class CrateWorkspace extends DurableObject {
       },
     });
     this.ctx.waitUntil(container.monitor().catch(() => {}));
+    await holdContainer(container);
   }
 
   async fetch(request) {
@@ -110,6 +118,11 @@ export class CrateWorkspace extends DurableObject {
 }
 
 export default {
+  // Cron trigger (wrangler.jsonc): keep the single container warm.
+  scheduled(controller, env, ctx) {
+    ctx.waitUntil(keepWarm(env));
+  },
+
   async fetch(request, env) {
     const url = new URL(request.url);
     // Local acceptance hooks; ALLOW_TEST_HOOKS is never set in production.
