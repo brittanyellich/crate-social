@@ -950,7 +950,7 @@ element('ask-form').addEventListener('submit', action(async () => {
   if (crate) await openMemberPeople(crate);
   element('status').textContent = 'Request sent to the owner.';
 }));
-const kitGuide = 'https://github.com/bluesky-social/agent-app-kit/blob/main/skills/get-atproto-identity/SKILL.md';
+const kitGuide = 'https://ident.link';
 function signInAs(agent) {
   const line = element('agent-signin');
   line.hidden = !agent;
