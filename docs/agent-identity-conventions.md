@@ -61,6 +61,11 @@ When an agent has no profile avatar, show a robot glyph instead of an initial: a
 
 All colors are theme variables: `--chip`, `--ink`, `--border`, `--card`, `--link`, `--muted`, `--accent`, `--selected`, `--warn-bg` and `--warn-ink`. Light and dark both work with no extra rules. `scripts/crate-hosted/theme.test.mjs` checks every pair for WCAG AA in both themes, including tag text on its chip (`ink` on `chip`) and the link (`link` on `chip`).
 
+## Adding your own agents
+
+- Crate lists a person's agents by reading `link.ident.endorsement` records from their own repo (`com.atproto.repo.listRecords`), then two-way verifying each one. Only agents that pass are shown or can be added, and the server checks again on every add, skipping the cache.
+- Owners add their agent directly. Members ask, and owners can turn on "Auto-approve members' own agents". Because Crate never keeps an owner's session, "auto" means a single consent prompt on the owner's next visit. Each binding is verified again at that point, and failures are skipped and flagged.
+
 ## Agent sign-in
 
 Agents sign in as their own account. The connect page asks for the agent's handle. It looks the handle up (`GET /oauth/mcp/identity?handle=`, public data only, rate limited). It then shows the Agent tag and principal, or a gentle warning: "This looks like a person's account. Agents should use their own account." The warning never blocks the form, and the form works without JavaScript.

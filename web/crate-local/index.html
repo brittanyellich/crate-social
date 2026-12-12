@@ -167,6 +167,14 @@
       <header><h2 id="members-title">People</h2><button class="icon-button" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button></header>
       <div id="owner-people">
       <label class="choice"><input id="members-can-invite" type="checkbox"><span><strong>Members can invite others</strong><small>Members can ask; you approve each one.</small></span></label>
+      <label class="choice"><input id="auto-approve-agents" type="checkbox"><span><strong>Auto-approve members’ own agents</strong><small>Only agents verified as linked to a member. You confirm them all at once next time you open this crate, and can remove them.</small></span></label>
+      <section id="agent-consent" class="agent-consent" hidden>
+        <h3 id="agent-consent-title">Add members’ agents?</h3>
+        <ul id="agent-consent-list" class="member-list"></ul>
+        <form method="post" action="/oauth/owner-action"><input type="hidden" name="action" value="approve_agents"><input type="hidden" name="space"><button class="primary wide" type="submit">Add them</button></form>
+        <p class="sheet-note">Each link is checked again before they’re added. Your account’s server asks for approval once.</p>
+      </section>
+      <ul id="agent-added" class="agent-added" aria-live="polite"></ul>
       <section id="request-section" hidden>
         <h3 id="requests-title">Requests</h3>
         <ul id="request-list" class="member-list"></ul>
@@ -177,8 +185,7 @@
       </div>
       <form id="invite-form" method="post" action="/oauth/owner-action">
         <input type="hidden" name="action" value="invite"><input type="hidden" name="space">
-        <div class="invite-label"><label for="invite-handle">Invite by handle</label><button id="invite-agent" class="link-button" type="button">Invite your agent</button></div>
-        <p id="invite-agent-hint" class="sheet-note" hidden>Enter your agent’s handle, e.g. otto.yourhandle.</p>
+        <div class="invite-label"><label for="invite-handle">Invite by handle</label><button id="invite-agent" class="link-button" type="button">+ Add your agent</button></div>
         <div class="copy-row"><div class="handle-field"><span aria-hidden="true">@</span><input id="invite-handle" name="handle" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="friend.bsky.social"></div><button id="lookup-invite" type="button">Look up</button></div>
         <div id="invite-person" class="person-card" hidden></div>
         <button id="send-invite" class="primary wide" type="submit" disabled>Invite</button>
@@ -196,6 +203,7 @@
           <button id="send-ask" class="primary wide" type="submit" disabled>Ask to invite</button>
         </form>
         <p id="ask-off" class="sheet-note" hidden>Only the owner can invite people to this crate.</p>
+        <button id="member-add-agent" class="link-button" type="button" hidden>+ Add your agent</button>
         <h3>Your requests</h3>
         <ul id="my-requests" class="member-list"></ul>
       </div>
@@ -204,6 +212,12 @@
   <dialog id="agent-dialog" class="sheet" aria-labelledby="agent-title">
     <div class="sheet-body">
       <header><h2 id="agent-title">Add your agent</h2><button class="icon-button" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button></header>
+      <section id="agent-picker" class="agent-picker" aria-labelledby="agent-picker-title">
+        <h3 id="agent-picker-title">Your agents</h3>
+        <ul id="my-agent-list" class="member-list"></ul>
+        <p id="agent-picker-note" class="sheet-note" hidden></p>
+      </section>
+      <p id="agent-signin" class="agent-signin" hidden></p>
       <ol class="steps agent-steps">
         <li>Give your agent its own atproto account, linked to you via ident.link, e.g. <strong>otto.yourhandle</strong>. <a href="https://ident.link" target="_blank" rel="noopener noreferrer">Set up an agent identity</a></li>
         <li>Invite that account to the crates it should use.</li>

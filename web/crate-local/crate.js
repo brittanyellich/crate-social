@@ -444,7 +444,7 @@ async function loadFiles(space, current) {
   filterFiles();
 }
 
-async function openCrate(crate) {
+async function openCrate(crate, consent = true) {
   if (!discardChanges()) return false;
   const current = ++view;
   selectedSpace = crate.space;
@@ -467,9 +467,10 @@ async function openCrate(crate) {
   crateFiles = [];
   element('manage-people').hidden = !(crate.mode === 'owned' && crate.kind === 'invite');
   if (hosted && crate.mode === 'invited') operation('list_invite_requests', { space: crate.space }).then(view => {
-    if (selectedSpace === crate.space) element('manage-people').hidden = !(view.membersCanInvite || view.requests.length);
+    if (selectedSpace === crate.space) element('manage-people').hidden = !(view.membersCanInvite || view.agentsAllowed || view.requests.length);
   }).catch(() => {});
   await loadFiles(crate.space, current);
+  if (hosted && consent && current === view && crate.mode === 'owned' && crate.kind === 'invite' && !document.querySelector('dialog[open]')) await offerAgentConsent(crate);
   return current === view;
 }
 
@@ -575,8 +576,9 @@ async function signedIn(viewer) {
     const hash = new URLSearchParams(location.hash.slice(1));
     if (requested || params.has('invite')) history.replaceState(null, '', location.pathname);
     if (created) {
-      await openCrate(created);
-      if (params.has('manage')) await openPeople(created, hash.get('invite'), params.get('expired'), hash.get('for'));
+      await openCrate(created, !params.has('manage'));
+      if (params.has('manage') && hash.has('agent')) await openAgentDialog(created, hash.get('agent'));
+      else if (params.has('manage')) await openPeople(created, hash.get('invite'), params.get('expired'), hash.get('for'));
     }
     let pendingInvite = params.get('invite');
     try {
@@ -786,13 +788,15 @@ async function openMemberPeople(crate) {
   const view = await operation('list_invite_requests', { space: crate.space });
   element('ask-form').hidden = !view.membersCanInvite;
   element('ask-off').hidden = view.membersCanInvite;
+  element('member-add-agent').hidden = !view.agentsAllowed;
   const list = element('my-requests');
   list.replaceChildren();
   const owner = view.owner?.displayName || (view.owner?.handle ? '@' + view.owner.handle : 'the owner');
   for (const request of view.requests.toSorted((a, b) => b.createdAt - a.createdAt)) {
     const approved = request.status === 'approved' && request.invite;
     const { item, note } = requestItem(request, approved ? [copyRow(request.invite, 'Invite link')] : []);
-    note.textContent = request.status === 'pending' ? 'Waiting for ' + owner
+    note.textContent = request.kind === 'agent' && request.status === 'pending' ? 'Your agent · waiting for ' + owner + ' to open the crate'
+      : request.status === 'pending' ? 'Waiting for ' + owner
       : approved ? 'Approved. Send them this link; it works once, only for that account.' : 'Declined';
     list.append(item);
   }
@@ -802,22 +806,55 @@ async function openMemberPeople(crate) {
 async function loadRequests(crate) {
   const view = await operation('list_invite_requests', { space: crate.space });
   element('members-can-invite').checked = view.membersCanInvite;
-  element('request-section').hidden = !view.requests.length;
-  element('requests-title').textContent = 'Requests (' + view.requests.length + ')';
+  element('auto-approve-agents').checked = view.autoApproveAgents;
+  const forWhom = request => request.requester.handle ? '@' + request.requester.handle : request.requesterDid;
+  const batch = view.autoApproveAgents ? view.requests.filter(row => row.kind === 'agent' && row.status === 'pending') : [];
+  const rest = view.requests.filter(row => !batch.includes(row));
+  element('agent-consent').hidden = !batch.length;
+  element('agent-consent').querySelector('[name=space]').value = crate.space;
+  element('agent-consent-title').textContent = batch.length === 1 ? 'Add a member’s agent?' : 'Add ' + batch.length + ' members’ agents?';
+  element('agent-consent-list').replaceChildren(...batch.map(request => {
+    const { item, note } = requestItem(request, []);
+    note.textContent = 'Agent of ' + forWhom(request);
+    return item;
+  }));
+  const added = element('agent-added');
+  added.replaceChildren(...(view.added ?? []).map(request => {
+    const item = document.createElement('li');
+    const text = document.createElement('p');
+    const name = document.createElement('strong');
+    name.textContent = request.recipient.handle || request.recipientDid;
+    text.append('Added: ', name, agentBadge(request.recipient), ' for ' + forWhom(request));
+    const undo = ownerForm('revoke', { space: crate.space, did: request.recipientDid }, 'Undo');
+    const ok = button('Dismiss', async () => { await operation('dismiss_added', { space: crate.space, id: request.id }); item.remove(); });
+    ok.className = 'quiet';
+    item.append(text, undo, ok);
+    return item;
+  }));
+  element('request-section').hidden = !rest.length;
+  element('requests-title').textContent = 'Requests (' + rest.length + ')';
   const list = element('request-list');
   list.replaceChildren();
-  for (const request of view.requests) {
+  for (const request of rest) {
+    const unverified = request.status === 'unverified';
     const { item, note } = requestItem(request, [
-      ownerForm('approve', { space: crate.space, request: request.id }, 'Approve'),
+      ...(unverified ? [] : [ownerForm('approve', { space: crate.space, request: request.id }, 'Approve')]),
       button('Decline', async () => {
         await operation('decline_invite_request', { space: crate.space, id: request.id });
         await loadRequests(crate);
       }),
     ]);
-    note.textContent = 'Asked by ' + (request.requester.handle ? '@' + request.requester.handle : request.requesterDid);
+    note.textContent = unverified ? 'Couldn’t verify ' + (request.recipient.handle || request.recipientDid) + ' — skipped'
+      : request.kind === 'agent' ? 'Agent of ' + forWhom(request) : 'Asked by ' + forWhom(request);
     item.lastChild.className = 'quiet';
     list.append(item);
   }
+}
+
+// The owner's next visit is the only time Crate can ask: it never keeps their session.
+async function offerAgentConsent(crate) {
+  const view = await operation('list_invite_requests', { space: crate.space }).catch(() => undefined);
+  if (view?.autoApproveAgents && view.requests.some(row => row.kind === 'agent' && row.status === 'pending') || view?.added?.length) await openPeople(crate);
 }
 
 async function openPeople(crate, token, expired, recipient) {
@@ -841,7 +878,6 @@ async function openPeople(crate, token, expired, recipient) {
   element('invite-form').reset();
   element('invite-form').elements.space.value = crate.space;
   element('invite-person').hidden = true;
-  element('invite-agent-hint').hidden = true;
   element('invite-handle').placeholder = 'friend.bsky.social';
   element('invite-handle').removeAttribute('aria-describedby');
   element('send-invite').disabled = true;
@@ -867,6 +903,12 @@ async function openPeople(crate, token, expired, recipient) {
 element('manage-people').addEventListener('click', action(async () => {
   const crate = availableCrates.find(entry => entry.space === selectedSpace);
   if (crate) await openPeople(crate);
+}));
+element('auto-approve-agents').addEventListener('change', action(async event => {
+  const on = event.target.checked;
+  await operation('set_auto_approve_agents', { space: peopleSpace, on }).catch(error => { event.target.checked = !on; throw error; });
+  const crate = peopleCrate();
+  if (crate) await loadRequests(crate);
 }));
 element('members-can-invite').addEventListener('change', action(async event => {
   const crate = availableCrates.find(entry => entry.space === peopleSpace);
@@ -908,12 +950,78 @@ element('ask-form').addEventListener('submit', action(async () => {
   if (crate) await openMemberPeople(crate);
   element('status').textContent = 'Request sent to the owner.';
 }));
-element('invite-agent').addEventListener('click', () => {
-  element('invite-agent-hint').hidden = false;
-  element('invite-handle').placeholder = 'otto.yourhandle';
-  element('invite-handle').setAttribute('aria-describedby', 'invite-agent-hint');
-  element('invite-handle').focus();
-});
+const kitGuide = 'https://github.com/bluesky-social/agent-app-kit/blob/main/skills/get-atproto-identity/SKILL.md';
+function signInAs(agent) {
+  const line = element('agent-signin');
+  line.hidden = !agent;
+  if (!agent) return;
+  const name = document.createElement('strong');
+  name.textContent = agent.handle;
+  line.replaceChildren('When it connects, sign in as ', name, agentBadge(agent), '.');
+}
+
+// Lists the signed-in person's two-way verified agents and what they can do
+// with each in this crate. The server checks every add again.
+async function renderAgentPicker(crate) {
+  const list = element('my-agent-list');
+  const note = element('agent-picker-note');
+  note.hidden = true;
+  list.textContent = 'Looking for your linked agents…';
+  const { agents } = await operation('list_my_agents', {});
+  list.replaceChildren();
+  if (!agents.length) {
+    const empty = document.createElement('li');
+    empty.className = 'agent-empty';
+    const link = document.createElement('a');
+    link.href = kitGuide; link.target = '_blank'; link.rel = 'noopener noreferrer';
+    link.textContent = 'Set up an agent identity';
+    empty.append('No linked agents yet. ', link);
+    list.append(empty);
+    return;
+  }
+  const say = text => { note.hidden = false; note.textContent = text; };
+  const pending = crate?.mode === 'invited' ? (await operation('list_invite_requests', { space: crate.space })).requests : [];
+  const members = crate?.mode === 'owned' && crate.kind === 'invite' ? (await operation('list_members', { space: crate.space })).members : [];
+  if (!crate) say('Open a crate to add your agent to it.');
+  else if (crate.mode === 'owned' && crate.kind !== 'invite') say('Private crates are just for you. Make a shared crate to work with your agent.');
+  else if ((crate.mode === 'group' || crate.kind === 'community')) say('Community crates follow the community’s members. Ask a community admin to add your agent to the community.');
+  for (const agent of agents) {
+    const item = document.createElement('li');
+    let control;
+    const label = 'Add to ' + crate?.name;
+    if (crate?.mode === 'owned' && crate.kind === 'invite') {
+      control = members.some(member => member.did === agent.did) ? Object.assign(document.createElement('small'), { textContent: 'In this crate' })
+        : ownerForm('add_agent', { space: crate.space, did: agent.did }, label);
+    } else if (crate?.mode === 'invited') {
+      const waiting = pending.find(row => row.kind === 'agent' && row.recipientDid === agent.did && row.status === 'pending');
+      control = waiting ? Object.assign(document.createElement('small'), { textContent: 'Waiting for the owner to open the crate' })
+        : button(label, async () => {
+          await operation('request_agent', { space: crate.space, did: agent.did });
+          signInAs(agent);
+          await renderAgentPicker(crate);
+          element('status').textContent = 'Asked the owner to add ' + agent.handle + '.';
+        });
+    } else if (crate?.mode === 'group' || crate?.kind === 'community') {
+      control = button('Copy handle', async () => { await navigator.clipboard.writeText(agent.handle); element('status').textContent = 'Copied ' + agent.handle + '.'; });
+    }
+    if (control?.tagName === 'BUTTON') control.className = 'quiet';
+    item.append(personCard(agent));
+    if (control) item.append(control);
+    list.append(item);
+  }
+}
+
+async function openAgentDialog(crate, agentDid) {
+  if (element('members-dialog').open) element('members-dialog').close();
+  if (element('agent-dialog').open) element('agent-dialog').close();
+  signInAs(undefined);
+  element('agent-dialog').showModal();
+  await renderAgentPicker(crate).catch(() => { element('my-agent-list').textContent = 'Couldn’t load your agents.'; });
+  if (agentDid) signInAs(await profileOf(agentDid));
+}
+const peopleCrate = () => availableCrates.find(entry => entry.space === peopleSpace);
+element('invite-agent').addEventListener('click', action(() => openAgentDialog(peopleCrate())));
+element('member-add-agent').addEventListener('click', action(() => openAgentDialog(peopleCrate())));
 element('invite-handle').addEventListener('input', () => {
   invitee = undefined;
   element('send-invite').disabled = true;
@@ -1042,7 +1150,7 @@ element('mcp-url').value = mcpUrl;
 for (const span of document.querySelectorAll('[data-mcp-url]')) span.textContent = mcpUrl;
 element('connect-agent').addEventListener('click', () => {
   element('account').open = false;
-  element('agent-dialog').showModal();
+  openAgentDialog(availableCrates.find(entry => entry.space === selectedSpace));
   element('copy-mcp-url').focus();
 });
 element('agent-dialog').addEventListener('close', () => setTimeout(() => document.querySelector('#account summary').focus()));

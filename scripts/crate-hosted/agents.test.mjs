@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Secp256k1Keypair } from '@atproto/crypto';
 import { blocksToCarFile, MemoryBlockstore, Repo } from '@atproto/repo';
-import { agentFields, agentTtl, agentVerifier } from './agents.mjs';
+import { agentBinding, agentFields, agentLister, agentTtl, agentVerifier } from './agents.mjs';
 
 const collection = 'link.ident.endorsement';
 const agent = 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa';
@@ -33,6 +33,7 @@ function network({ declares = [alice], endorsements = { [alice]: agent }, unreac
         service: [{ id: '#atproto_pds', type: 'AtprotoPersonalDataServer', serviceEndpoint: pdsOf(did) }],
       };
     }
+    if (url.pathname === '/xrpc/com.atproto.repo.listRecords') return { records: (state.listed ?? []).map(([rkey, agentField]) => ({ uri: 'at://' + url.searchParams.get('repo') + '/' + collection + '/' + rkey, value: { $type: collection, agent: agentField } })) };
     const owner = url.searchParams.get('did');
     assert.equal(url.origin, pdsOf(owner));
     assert.equal(url.pathname, '/xrpc/com.atproto.sync.getRecord');
@@ -113,4 +114,14 @@ test('person payloads carry an agent field only for confirmed agents', async () 
   assert.deepEqual((await fields(agent)).agent.principals.map(p => p.handle), ['alice.example', 'bob.example']);
   assert.deepEqual(await fields(alice), {});
   assert.deepEqual(await agentFields(async () => { throw new Error('boom'); })(agent), {});
+});
+
+test('a principal lists only agents bound both ways to them', async () => {
+  const net = network();
+  net.state.listed = [[agent, agent], ['did:plc:eeeeeeeeeeeeeeeeeeeeeeee', 'did:plc:eeeeeeeeeeeeeeeeeeeeeeee'], [agent, 'did:plc:ffffffffffffffffffffffff']];
+  const verify = verifier(net);
+  assert.deepEqual(await agentLister({ read: net.read, verifyAgent: verify })(alice), [agent]);
+  assert.deepEqual(await agentLister({ read: net.read, verifyAgent: verify })(bob), [], 'someone else’s agent is not listed');
+  assert.equal(await agentBinding(verify)(bob, agent), false);
+  assert.equal(await agentBinding(verify)(alice, agent, { fresh: true }), true);
 });
