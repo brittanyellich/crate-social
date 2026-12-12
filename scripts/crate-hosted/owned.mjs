@@ -61,7 +61,11 @@ export function ownedStore(storage) {
   };
 }
 
-export function ownerActions({ store, now = Date.now }) {
+// Owners have this on unless they turn it off: it only admits accounts bound
+// by ident.link to someone already in the crate, re-verified at approval.
+export const autoApprovesAgents = crate => crate.autoApproveAgents !== false;
+
+export function ownerActions({ store, now = Date.now, isAgentOf = async () => false }) {
   async function call(session, nsid, body) {
     const response = await session.fetchHandler('/xrpc/' + nsid, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
@@ -83,6 +87,18 @@ export function ownerActions({ store, now = Date.now }) {
       if (invite.recipientDid === did) await store.dropInvite(invite.id);
     }
     await store.registry.del(space + '|' + did);
+  }
+
+  // An agent joins directly: membership plus a list entry, no invite link.
+  async function admit(crate, agentDid, forDid) {
+    for (const old of await store.invitesFor(crate.space)) if (old.recipientDid === agentDid) await store.dropInvite(old.id);
+    await store.saveInvite({
+      id: hash(randomBytes(24).toString('base64url')), space: crate.space, name: crate.name, ownerDid: crate.ownerDid,
+      recipientDid: agentDid, agentOf: forDid, createdAt: now(), expiresAt: forever, acceptedAt: now(),
+    });
+    await store.registry.set(crate.space + '|' + agentDid, {
+      space: crate.space, mode: 'invited', write: true, name: crate.name, recipientDid: agentDid, ownerDid: crate.ownerDid, agentOf: forDid,
+    });
   }
 
   // Each action runs with a session the owner approved for it alone.
@@ -125,9 +141,44 @@ export function ownerActions({ store, now = Date.now }) {
     async approve({ viewer, session, space, requestId }) {
       const request = (await store.requestsFor(space)).find(row => row.id === requestId);
       if (request?.status !== 'pending' || request.expiresAt <= now()) throw new OwnerError('request', 'That request has expired or was already handled.');
+      if (request.kind === 'agent') return this.approveAgents({ viewer, session, space, requestIds: [request.id] });
       const result = await this.invite({ viewer, session, space, recipientDid: request.recipientDid });
       await store.saveRequest({ ...request, status: 'approved', token: result.token, expiresAt: now() + inviteTtl });
       return result;
+    },
+
+    async addAgent({ viewer, session, space, agentDid }) {
+      const crate = await owned(viewer, space);
+      if (crate.kind !== 'invite') throw new OwnerError('kind', 'This crate is just for you.');
+      if (!(await isAgentOf(viewer.did, agentDid, { fresh: true }))) throw new OwnerError('agent', 'That account isn’t verified as your agent.');
+      await call(session, 'com.atproto.memberspace.putMembers', { space, members: [{ did: agentDid, read: true, write: true }] });
+      await admit(crate, agentDid, viewer.did);
+      await store.saveRequest({ id: randomBytes(12).toString('base64url'), kind: 'agent', space, requesterDid: viewer.did, recipientDid: agentDid, createdAt: now(), expiresAt: now() + inviteTtl, status: 'approved' });
+      return { space, added: [{ agentDid, forDid: viewer.did }], skipped: [] };
+    },
+
+    // Members' agents, in one owner approval. Each binding is checked again
+    // now; anything that no longer verifies is skipped and flagged.
+    async approveAgents({ viewer, session, space, requestIds }) {
+      const crate = await owned(viewer, space);
+      const pending = (await store.requestsFor(space)).filter(row => row.kind === 'agent' && row.status === 'pending' &&
+        row.expiresAt > now() && (!requestIds || requestIds.includes(row.id)));
+      const added = [], skipped = [];
+      for (const request of pending) {
+        const member = await store.registry.get(space + '|' + request.requesterDid);
+        const ok = member?.mode === 'invited' && await isAgentOf(request.requesterDid, request.recipientDid, { fresh: true });
+        (ok ? added : skipped).push(request);
+      }
+      if (added.length) {
+        await call(session, 'com.atproto.memberspace.putMembers', { space, members: added.map(row => ({ did: row.recipientDid, read: true, write: true })) });
+      }
+      for (const request of added) {
+        await admit(crate, request.recipientDid, request.requesterDid);
+        await store.saveRequest({ ...request, status: 'approved', expiresAt: now() + inviteTtl });
+      }
+      for (const request of skipped) await store.saveRequest({ ...request, status: 'unverified' });
+      const view = row => ({ agentDid: row.recipientDid, forDid: row.requesterDid });
+      return { space, added: added.map(view), skipped: skipped.map(view) };
     },
 
     async revoke({ viewer, session, space, recipientDid }) {
@@ -181,7 +232,7 @@ export function inviteAcceptance({ store, now = Date.now }) {
 }
 
 // Members ask; only the owner's own approval ever touches the space's membership.
-export function inviteRequests({ store, now = Date.now }) {
+export function inviteRequests({ store, now = Date.now, isAgentOf = async () => false }) {
   async function owned(space) {
     const crate = await store.registry.get(space);
     if (crate?.mode !== 'owned') throw new OwnerError('crate', 'That crate wasn’t found.');
@@ -202,8 +253,29 @@ export function inviteRequests({ store, now = Date.now }) {
       if (crate.ownerDid !== viewer.did) throw new OwnerError('owner', 'Only the crate’s owner can manage it.');
       if (crate.kind !== 'invite') throw new OwnerError('kind', 'This crate is just for you.');
       await store.registry.set(space, { ...crate, membersCanInvite: on === true });
-      if (on !== true) for (const request of await store.requestsFor(space)) if (request.status === 'pending') await store.dropRequest(request.id);
+      if (on !== true) for (const request of await store.requestsFor(space)) if (request.status === 'pending' && request.kind !== 'agent') await store.dropRequest(request.id);
       return { membersCanInvite: on === true };
+    },
+    async agentSetting(viewer, space, on) {
+      const crate = await owned(space);
+      if (crate.ownerDid !== viewer.did) throw new OwnerError('owner', 'Only the crate’s owner can manage it.');
+      if (crate.kind !== 'invite') throw new OwnerError('kind', 'This crate is just for you.');
+      await store.registry.set(space, { ...crate, autoApproveAgents: on === true });
+      return { autoApproveAgents: on === true };
+    },
+    // A member adding their own agent asks the owner. This works even with
+    // member invites off; only a two-way verified agent of the member counts.
+    async requestAgent(viewer, space, agentDid) {
+      const crate = await owned(space);
+      const member = await store.registry.get(space + '|' + viewer.did);
+      if (member?.mode !== 'invited' || member.ownerDid !== crate.ownerDid) throw new OwnerError('member', 'Only members of this crate can add their agent.');
+      if (crate.kind !== 'invite') throw new OwnerError('kind', 'This crate is just for its owner.');
+      if (!didPattern.test(agentDid ?? '') || !(await isAgentOf(viewer.did, agentDid))) throw new OwnerError('agent', 'That account isn’t verified as your agent.');
+      if (agentDid === crate.ownerDid || await store.registry.get(space + '|' + agentDid)) throw new OwnerError('recipient', 'Your agent is already in this crate.');
+      for (const old of await live(space)) if (old.recipientDid === agentDid) await store.dropRequest(old.id);
+      const request = { id: randomBytes(12).toString('base64url'), kind: 'agent', space, requesterDid: viewer.did, recipientDid: agentDid, createdAt: now(), expiresAt: now() + inviteTtl, status: 'pending' };
+      await store.saveRequest(request);
+      return view(request);
     },
     async request(viewer, space, recipientDid) {
       const crate = await owned(space);
@@ -223,20 +295,32 @@ export function inviteRequests({ store, now = Date.now }) {
     async decline(viewer, space, id) {
       const crate = await owned(space);
       if (crate.ownerDid !== viewer.did) throw new OwnerError('owner', 'Only the crate’s owner can manage it.');
-      const request = (await live(space)).find(row => row.id === id && row.status === 'pending');
+      const request = (await live(space)).find(row => row.id === id && (row.status === 'pending' || row.status === 'unverified'));
       if (request) await store.saveRequest({ ...request, status: 'declined' });
+      return { space };
+    },
+    async dismiss(viewer, space, id) {
+      const crate = await owned(space);
+      if (crate.ownerDid !== viewer.did) throw new OwnerError('owner', 'Only the crate’s owner can manage it.');
+      const request = (await live(space)).find(row => row.id === id && row.status === 'approved');
+      if (request) await store.saveRequest({ ...request, seen: true });
       return { space };
     },
     // The owner sees pending requests; a member sees only their own.
     async list(viewer, space) {
       const crate = await owned(space);
       if (crate.ownerDid === viewer.did) {
-        return { role: 'owner', membersCanInvite: Boolean(crate.membersCanInvite), requests: (await live(space)).filter(row => row.status === 'pending').map(view) };
+        const rows = await live(space);
+        return {
+          role: 'owner', membersCanInvite: Boolean(crate.membersCanInvite), autoApproveAgents: autoApprovesAgents(crate),
+          requests: rows.filter(row => row.status === 'pending' || row.status === 'unverified').map(view),
+          added: rows.filter(row => row.kind === 'agent' && row.status === 'approved' && !row.seen).map(view),
+        };
       }
       const member = await store.registry.get(space + '|' + viewer.did);
       if (member?.mode !== 'invited') throw new OwnerError('member', 'Only members of this crate can see its invite requests.');
       return {
-        role: 'member', ownerDid: crate.ownerDid, membersCanInvite: crate.kind === 'invite' && Boolean(crate.membersCanInvite),
+        role: 'member', ownerDid: crate.ownerDid, agentsAllowed: crate.kind === 'invite', membersCanInvite: crate.kind === 'invite' && Boolean(crate.membersCanInvite),
         requests: (await live(space)).filter(row => row.requesterDid === viewer.did).map(view),
       };
     },

@@ -106,9 +106,10 @@ export function agentVerifier({ read = defaultRead, profile = async () => ({}), 
     return { result: { agent: true, principals }, ttl: agentTtl.confirmed };
   }
 
-  return async function verifyAgent(did) {
+  // fresh: skip the cache, for decisions such as adding an agent to a crate.
+  return async function verifyAgent(did, { fresh = false } = {}) {
     const hit = cache.get(did);
-    if (hit && hit.expires > now()) return hit.value;
+    if (!fresh && hit && hit.expires > now()) return hit.value;
     const pending = check(did).then(({ result, ttl }) => {
       cache.set(did, { value: Promise.resolve(result), expires: now() + ttl });
       return result;
@@ -126,3 +127,31 @@ export const agentFields = verifyAgent => async did => {
   const result = await verifyAgent(did).catch(() => ({ agent: false }));
   return result.agent ? { agent: { principals: result.principals } } : {};
 };
+
+// True only when agentDid is a two-way verified ident.link agent of principalDid.
+export const agentBinding = verifyAgent => async (principalDid, agentDid, options) => {
+  const result = await verifyAgent(agentDid, options).catch(() => ({ agent: false }));
+  return result.agent === true && result.principals.some(principal => principal.did === principalDid);
+};
+
+// The agents a person has endorsed in their own repo, kept only when each
+// agent also declares them (two-way). Public reads; no session involved.
+export function agentLister({ read = defaultRead, verifyAgent, limit = 20 }) {
+  const bound = agentBinding(verifyAgent);
+  return async function linkedAgents(principalDid) {
+    if (!validDid(principalDid)) return [];
+    const doc = await read(didDocumentUrl(principalDid));
+    if (doc?.id !== principalDid) return [];
+    const services = (Array.isArray(doc.service) ? doc.service : []).filter(({ id }) => id === '#atproto_pds' || id === principalDid + '#atproto_pds');
+    if (services.length !== 1) return [];
+    const url = new URL('/xrpc/com.atproto.repo.listRecords', new URL(services[0].serviceEndpoint).origin);
+    url.search = new URLSearchParams({ repo: principalDid, collection, limit: '50' });
+    const { records = [] } = await read(url);
+    const candidates = [...new Set(records
+      .map(row => ({ rkey: String(row.uri ?? '').split('/').pop(), agent: row.value?.agent }))
+      .filter(({ rkey, agent }) => rkey === agent && validDid(agent) && agent !== principalDid)
+      .map(({ agent }) => agent))].slice(0, limit);
+    const checked = await Promise.all(candidates.map(async agent => (await bound(principalDid, agent)) ? agent : undefined));
+    return checked.filter(Boolean);
+  };
+}

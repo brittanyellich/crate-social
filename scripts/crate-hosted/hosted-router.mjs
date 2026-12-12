@@ -2,7 +2,7 @@ import { Router, json, urlencoded } from 'express';
 import { createBrowserOAuth } from './browser-oauth.mjs';
 import { communityCreation, communityRegistry } from './community.mjs';
 import { actorGroups, clientScope, createDiscovery, discoveryScope, groupCreationScope } from './discovery.mjs';
-import { agentFields, agentVerifier } from './agents.mjs';
+import { agentBinding, agentFields, agentLister, agentVerifier } from './agents.mjs';
 import { handleResolver } from './handles.mjs';
 import { publicFetch } from './public-network.mjs';
 import { inviteAcceptance, inviteRequests, ownedStore, ownerActions, ownerScope, OwnerError } from './owned.mjs';
@@ -17,9 +17,11 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
   const verifyAgent = agentVerifier({ handleOf: handles, profile: handles.profile });
   const agentOf = agentFields(verifyAgent);
   const store = ownedStore(storage);
-  const actions = ownerActions({ store });
+  const isAgentOf = agentBinding(verifyAgent);
+  const linkedAgents = agentLister({ verifyAgent });
+  const actions = ownerActions({ store, isAgentOf });
   const invites = inviteAcceptance({ store });
-  const requests = inviteRequests({ store });
+  const requests = inviteRequests({ store, isAgentOf });
   const crateLink = (space, extra = '') => '/app/?crate=' + encodeURIComponent(space) + extra;
   const oauth = await createBrowserOAuth({
     origin, keys, storage,
@@ -45,6 +47,16 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
         }
         if (action === 'revoke' && /^did:[a-z0-9]+:[A-Za-z0-9.:%_-]+$/.test(body.did ?? '')) return { action, space, recipientDid: body.did };
         if (action === 'members') return { action, space };
+        if (action === 'add_agent') {
+          if (crate.kind !== 'invite') throw new OwnerError('kind', 'This crate is just for you.');
+          if (!(await isAgentOf(viewer.did, body.did))) throw new OwnerError('agent', 'That account isn’t verified as your agent.');
+          return { action, space, agentDid: body.did };
+        }
+        if (action === 'approve_agents') {
+          const ids = (await store.requestsFor(space)).filter(row => row.kind === 'agent' && row.status === 'pending' && row.expiresAt > Date.now()).map(row => row.id);
+          if (!ids.length) throw new OwnerError('request', 'There are no agents waiting to be added.');
+          return { action, space, requestIds: ids };
+        }
         if (action === 'approve') {
           const request = (await store.requestsFor(space)).find(row => row.id === body.request);
           if (request?.status !== 'pending' || request.expiresAt <= Date.now()) throw new OwnerError('request', 'That request has expired or was already handled.');
@@ -55,8 +67,11 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
       async run({ viewer, session, request }) {
         if (request.action === 'create') return crateLink((await actions.create({ viewer, session, ...request })).space,
           request.kind === 'invite' ? '&manage=1' : '');
+        if (request.action === 'add_agent') return crateLink((await actions.addAgent({ viewer, session, ...request })).space, '&manage=1#agent=' + encodeURIComponent(request.agentDid));
+        if (request.action === 'approve_agents') return crateLink((await actions.approveAgents({ viewer, session, ...request })).space, '&manage=1');
         if (request.action === 'invite' || request.action === 'approve') {
           const { space, token } = await actions[request.action]({ viewer, session, ...request });
+          if (!token) return crateLink(space, '&manage=1');
           return crateLink(space, '&manage=1#invite=' + token + '&for=' + encodeURIComponent(request.recipientDid));
         }
         if (request.action === 'revoke') return crateLink((await actions.revoke({ viewer, session, ...request })).space, '&manage=1');
@@ -95,11 +110,18 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
       if (!did) throw new WorkspaceError(404, 'We couldn’t find that handle.');
       return requests.request(viewer, String(space ?? ''), did);
     }),
+    set_auto_approve_agents: asked((viewer, { space, on }) => requests.agentSetting(viewer, String(space ?? ''), on)),
+    request_agent: asked((viewer, { space, did }) => requests.requestAgent(viewer, String(space ?? ''), did)),
+    dismiss_added: asked((viewer, { space, id }) => requests.dismiss(viewer, String(space ?? ''), id)),
+    async list_my_agents(viewer) {
+      const dids = await linkedAgents(viewer.did).catch(() => []);
+      return { agents: await Promise.all(dids.map(person)) };
+    },
     decline_invite_request: asked((viewer, { space, id }) => requests.decline(viewer, String(space ?? ''), id)),
     list_invite_requests: asked(async (viewer, { space }) => {
       const view = await requests.list(viewer, String(space ?? ''));
-      const withPeople = await Promise.all(view.requests.map(async row => ({ ...row, requester: await person(row.requesterDid), recipient: await person(row.recipientDid) })));
-      return { ...view, requests: withPeople, ...(view.ownerDid ? { owner: await person(view.ownerDid) } : {}) };
+      const people = rows => Promise.all((rows ?? []).map(async row => ({ ...row, requester: await person(row.requesterDid), recipient: await person(row.recipientDid) })));
+      return { ...view, requests: await people(view.requests), ...(view.added ? { added: await people(view.added) } : {}), ...(view.ownerDid ? { owner: await person(view.ownerDid) } : {}) };
     }),
     async profile(_viewer, { did }) {
       if (!/^did:[a-z0-9]+:[A-Za-z0-9.:%_-]+$/.test(did ?? '')) throw new WorkspaceError(400, 'Expected a DID.');

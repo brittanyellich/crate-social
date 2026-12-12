@@ -409,3 +409,13 @@ span.invited:not(.crate-icon) { border: 0; padding: 1px 7px; font-size: 11px; fo
 .agent-popover.flip { left: auto; right: 0; }
 .avatar .robot { width: 66%; height: 66%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .avatar .robot circle { fill: currentColor; stroke: none; }
+.agent-picker { margin-bottom: 16px; }
+.agent-picker li, .agent-added li { display: flex; align-items: center; gap: 10px; justify-content: space-between; flex-wrap: wrap; }
+.agent-picker small { color: var(--muted); }
+.agent-empty { color: var(--muted); }
+.agent-signin { padding: 10px 12px; border-radius: 10px; background: var(--chip); color: var(--ink); }
+.agent-consent { border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin: 12px 0; }
+.agent-consent h3 { margin-top: 0; }
+.agent-added { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 8px; }
+.agent-added li { padding: 10px 12px; border-radius: 10px; background: var(--chip); color: var(--ink); }
+.agent-added p { margin: 0; flex: 1 1 200px; }
