@@ -78,7 +78,10 @@ export function clientScope(groupHosts = []) {
   return [...new Set([...discoveryScope(groupHosts).split(' '), ...groupCreationScope.split(' ')])].join(' ');
 }
 
-export function createDiscovery({ entries, groupHosts, registry = async () => [], fetch = publicFetch, credentials = discoveryCredentials }) {
+// Successful access checks may be reused for up to checkTtlMs, per viewer DID
+// and Space, in this process only. Denials and unconfirmed checks are never
+// cached. forget() drops entries the moment this server changes access.
+export function createDiscovery({ entries, groupHosts, registry = async () => [], fetch = publicFetch, credentials = discoveryCredentials, checkTtlMs = 0, now = Date.now }) {
   if (!Array.isArray(entries) || entries.length > 100 || !Array.isArray(groupHosts) || groupHosts.length > 8) {
     throw new Error('Expected a bounded pilot registry and Group Host list');
   }
@@ -176,17 +179,41 @@ export function createDiscovery({ entries, groupHosts, registry = async () => []
     return { crates: [...crates.values()], incomplete, ...(reasons.size && { reasons: [...reasons] }) };
   }
 
+  const checked = new Map();
+  const cacheKey = (did, space) => did + '\n' + space;
+  const remember = (did, crate) => {
+    if (checkTtlMs <= 0) return;
+    checked.set(cacheKey(did, crate.space), { crate, expiresAt: now() + checkTtlMs });
+    if (checked.size > 10_000) checked.delete(checked.keys().next().value);
+  };
+
   return {
     groupHost: audience => hosts.get(audience),
     groupHosts: () => [...hosts.values()],
-    list(viewer) {
-      return admitted(viewer);
+    async list(viewer) {
+      const result = await admitted(viewer);
+      for (const crate of result.crates) remember(viewer.did, crate);
+      return result;
     },
     // The same checks as list, for one Space only: a crate is opened without
     // minting a credential for every other crate the viewer can see.
     async check(viewer, space) {
+      if (!didPattern.test(viewer?.did ?? '') || viewer?.session?.did !== viewer.did) {
+        throw new Error('Discovery requires a verified viewer session');
+      }
+      const key = cacheKey(viewer.did, space);
+      const hit = checked.get(key);
+      if (hit && hit.expiresAt > now()) return { crate: hit.crate, incomplete: false };
+      checked.delete(key);
       const { crates, incomplete, reasons } = await admitted(viewer, space);
+      if (crates[0]) remember(viewer.did, crates[0]);
       return { crate: crates[0], incomplete, ...(reasons && { reasons }) };
+    },
+    // Called when this server removes someone or changes a Space's access.
+    // Without a did, every viewer's entry for the Space is dropped.
+    forget(space, did) {
+      if (did) return void checked.delete(cacheKey(did, space));
+      for (const key of checked.keys()) if (key.endsWith('\n' + space)) checked.delete(key);
     },
   };
 }

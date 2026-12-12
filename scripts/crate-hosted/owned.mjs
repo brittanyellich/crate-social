@@ -72,7 +72,7 @@ export function ownedStore(storage, now = Date.now) {
 // by ident.link to someone already in the crate, re-verified at approval.
 export const autoApprovesAgents = crate => crate.autoApproveAgents !== false;
 
-export function ownerActions({ store, now = Date.now, isAgentOf = async () => false }) {
+export function ownerActions({ store, now = Date.now, isAgentOf = async () => false, accessChanged = () => {} }) {
   async function call(session, nsid, body) {
     const response = await session.fetchHandler('/xrpc/' + nsid, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
@@ -89,11 +89,16 @@ export function ownerActions({ store, now = Date.now, isAgentOf = async () => fa
   }
 
   async function removeMember(session, space, did) {
-    await call(session, 'com.atproto.memberspace.removeMembers', { space, dids: [did] });
+    try {
+      await call(session, 'com.atproto.memberspace.removeMembers', { space, dids: [did] });
+    } finally {
+      accessChanged(space, did);
+    }
     for (const invite of await store.invitesFor(space)) {
       if (invite.recipientDid === did) await store.dropInvite(invite.id);
     }
     await store.registry.del(space + '|' + did);
+    accessChanged(space, did);
   }
 
   // An agent joins directly: membership plus a list entry, no invite link.

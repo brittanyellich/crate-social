@@ -10,16 +10,21 @@ import { discoveryRoutes } from './discovery-routes.mjs';
 import { createHostedWorkspace, WorkspaceError } from './workspace.mjs';
 import { mcpRoutes } from './mcp.mjs';
 
+// How long a successful access check is reused for the same viewer and Space.
+// A removal made outside this server (on the PDS or Group Host) takes effect
+// within this window; removals made here take effect immediately.
+export const accessCheckTtlMs = 30_000;
+
 export async function createHostedCrateRouter({ origin, keys, storage, entries, groupHosts }) {
   const registry = communityRegistry(storage);
   const handles = handleResolver();
   const verifyAgent = agentVerifier({ handleOf: handles, profile: handles.profile });
   const agentOf = agentFields(verifyAgent);
   const store = ownedStore(storage);
-  const discovery = createDiscovery({ entries, groupHosts, registry: async () => [...await registry.list(), ...await store.pendingEntries()] });
+  const discovery = createDiscovery({ entries, groupHosts, registry: async () => [...await registry.list(), ...await store.pendingEntries()], checkTtlMs: accessCheckTtlMs });
   const isAgentOf = agentBinding(verifyAgent);
   const linkedAgents = agentLister({ verifyAgent });
-  const actions = ownerActions({ store, isAgentOf });
+  const actions = ownerActions({ store, isAgentOf, accessChanged: (space, did) => discovery.forget(space, did) });
   const invites = inviteAcceptance({ store });
   const requests = inviteRequests({ store, isAgentOf });
   const crateLink = (space, extra = '') => '/app/?crate=' + encodeURIComponent(space) + extra;
