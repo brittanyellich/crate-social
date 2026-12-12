@@ -1,4 +1,5 @@
-import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readdir, readFile } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -29,10 +30,34 @@ const origin = new URL(config.origin);
 const routes = await createHostedCrateRouter({ ...config, storage, keys });
 const workspace = fileURLToPath(new URL('../../web/crate-local/', import.meta.url));
 const marketing = fileURLToPath(new URL('../../public/', import.meta.url));
-const document = (await readFile(resolve(workspace, 'index.html'), 'utf8'))
-  .replace('<body>', '<body data-auth-mode="atproto">');
 const renderer = fileURLToPath(new URL('../crate-local/node_modules/markdown-it/dist/browser/', import.meta.url));
-await readFile(resolve(renderer, 'markdown-it.esm.min.mjs'));
+const markdownIt = await readFile(resolve(renderer, 'markdown-it.esm.min.mjs'));
+
+// Static assets carry the deploy's content hash, so browsers keep them for a
+// year and a new deploy is a new URL. The page itself is never cached.
+const assets = new Map();
+for (const name of ['crate.js', 'crate.css', 'handle-typeahead.js', 'fonts/inter.woff2', 'fonts/space-grotesk.woff2']) {
+  assets.set(name, await readFile(resolve(workspace, name)));
+}
+const digest = createHash('sha256').update(markdownIt);
+for (const [name, bytes] of assets) digest.update(name).update(bytes);
+for (const name of await readdir(workspace)) if (!assets.has(name) && name !== 'fonts') digest.update(name);
+const revision = digest.digest('hex').slice(0, 12);
+const v = '?v=' + revision;
+assets.set('crate.js', assets.get('crate.js').toString()
+  .replace("from '/assets/markdown-it.js'", "from '/assets/markdown-it.js" + v + "'")
+  .replace("from '/app/handle-typeahead.js'", "from '/app/handle-typeahead.js" + v + "'"));
+assets.set('crate.css', assets.get('crate.css').toString().replace(/url\((fonts\/[a-z-]+\.woff2)\)/g, 'url($1' + v + ')'));
+const document = (await readFile(resolve(workspace, 'index.html'), 'utf8'))
+  .replace('<body>', '<body data-auth-mode="atproto">')
+  .replace('href="/app/crate.css"', 'href="/app/crate.css' + v + '"')
+  .replace('<script type="module" src="/app/crate.js"></script>',
+    '<link rel="modulepreload" href="/assets/markdown-it.js' + v + '">\n  ' +
+    '<link rel="modulepreload" href="/app/handle-typeahead.js' + v + '">\n  ' +
+    '<link rel="preload" href="/app/fonts/inter.woff2' + v + '" as="font" type="font/woff2" crossorigin>\n  ' +
+    '<script type="module" src="/app/crate.js' + v + '"></script>');
+const types = { js: 'text/javascript', css: 'text/css', woff2: 'font/woff2' };
+const cacheFor = req => req.query.v === revision ? 'public, max-age=31536000, immutable' : 'no-cache';
 
 const app = express();
 app.disable('x-powered-by');
@@ -41,9 +66,14 @@ app.use((req, res, next) => req.headers.host === origin.host ? next() : res.send
 app.use(routes);
 app.get('/app', (_req, res) => res.redirect(308, '/app/'));
 app.get('/app/', (_req, res) => res.set('Cache-Control', 'private, no-store').type('html').send(document));
+app.get('/app/*name', (req, res, next) => {
+  const name = req.params.name.join('/');
+  if (!assets.has(name)) return next();
+  res.set('Cache-Control', cacheFor(req)).type(types[name.split('.').pop()]).send(assets.get(name));
+});
 app.use('/app', express.static(workspace, { index: false }));
-app.get('/assets/markdown-it.js', (_req, res) =>
-  res.type('text/javascript').sendFile('markdown-it.esm.min.mjs', { root: renderer }));
+app.get('/assets/markdown-it.js', (req, res) =>
+  res.set('Cache-Control', cacheFor(req)).type('text/javascript').send(markdownIt));
 app.get(['/library', '/library.html'], (_req, res) => res.redirect(302, '/app/'));
 app.use(express.static(marketing));
 app.use((error, _req, res, _next) => (console.error('Request failed:', error?.name, error?.message), res.status(503)).json({ error: 'Crate is temporarily unavailable.' }));

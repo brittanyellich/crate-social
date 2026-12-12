@@ -419,3 +419,26 @@ span.invited:not(.crate-icon) { border: 0; padding: 1px 7px; font-size: 11px; fo
 .agent-added { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 8px; }
 .agent-added li { padding: 10px 12px; border-radius: 10px; background: var(--chip); color: var(--ink); }
 .agent-added p { margin: 0; flex: 1 1 200px; }
+
+/* Long crate names stay on one line; the Invited tag never squeezes them. */
+#crates button > .crate-name { white-space: nowrap; }
+#crates button > .invited:not(.crate-icon), #crates button > .crate-count { flex: none; }
+
+/* People dialog */
+#members-dialog { width: min(34rem, calc(100vw - 24px)); }
+#members-dialog .sheet-body { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 20px 22px 22px; }
+#members-dialog :is(#owner-people, #member-people:not([hidden])) { display: grid; gap: 16px; min-width: 0; }
+#members-dialog :is(form, section) { display: grid; gap: 10px; min-width: 0; }
+#members-dialog h3 { margin-top: 8px; }
+#members-dialog .copy-row { gap: 10px; }
+#members-dialog .member-list { gap: 4px; }
+#members-dialog .member-list li { gap: 12px; padding: 8px 0; }
+#members-dialog .member-list li:not(.request) + li { border-top: 1px solid var(--rule); }
+.member-state { display: grid; justify-items: end; gap: 1px; }
+.member-state span { font-size: 11px; color: var(--muted); }
+.quiet.small { min-height: 30px; padding: 0 10px; font-size: 12px; font-weight: 550; border-radius: 8px; }
+@media (max-width: 30rem) {
+  #members-dialog .sheet-body { padding: 16px; }
+  #members-dialog .person { display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: 10px; row-gap: 2px; }
+  #members-dialog .person .member-state { grid-column: 2; margin-left: 0; display: flex; gap: 6px; }
+}

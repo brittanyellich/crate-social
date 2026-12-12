@@ -66,7 +66,7 @@ test('Group Host membership and named invite both require fresh Space access', a
     { space: groupSpace, name: 'Team', mode: 'group' },
     { space: inviteSpace, name: 'Notes', mode: 'invited' },
   ], incomplete: false });
-  assert.deepEqual(f.proven, [[member, groupSpace], [member, inviteSpace]]);
+  assert.deepEqual(f.proven.toSorted(), [[member, groupSpace], [member, inviteSpace]].toSorted());
   assert.ok(f.requests.some(query => new URLSearchParams(query).get('cursor') === 'page-2'));
 
   f.proven.length = 0;
@@ -136,4 +136,36 @@ test('owned crates list only for their owner, accepted invites only for their in
   assert.deepEqual((await as('did:plc:stranger')).crates, []);
   live.clear();
   assert.deepEqual((await as('did:plc:friend')).crates, []);
+});
+
+test('listing mints credentials in parallel; check mints only for the crate opened, with the same rules', async () => {
+  const owner = 'did:plc:owner';
+  const spaces = Array.from({ length: 6 }, (_, i) => 'at:space/' + owner + '/social.crate.experimental.documents/c' + i);
+  const minted = [];
+  let inFlight = 0;
+  let peak = 0;
+  const live = new Set(spaces);
+  const discovery = createDiscovery({
+    entries: [], groupHosts: [],
+    registry: async () => spaces.map((space, i) => ({ space, mode: 'owned', kind: 'invite', name: 'Crate ' + i, ownerDid: owner })),
+    credentials: () => async ref => {
+      minted.push(ref.toString());
+      peak = Math.max(peak, ++inFlight);
+      await new Promise(resolve => setTimeout(resolve, 5));
+      inFlight--;
+      if (!live.has(ref.toString())) throw Object.assign(new Error('denied'), { error: 'NotAuthorized' });
+    },
+  });
+  const as = did => ({ did, session: { did } });
+  assert.deepEqual((await discovery.list(as(owner))).crates.map(crate => crate.space), spaces);
+  assert.ok(peak > 1, 'credential mints overlap');
+  minted.length = 0;
+  assert.deepEqual(await discovery.check(as(owner), spaces[2]), {
+    crate: { space: spaces[2], name: 'Crate 2', mode: 'owned', kind: 'invite' }, incomplete: false,
+  });
+  assert.deepEqual(minted, [spaces[2]]);
+  assert.equal((await discovery.check(as('did:plc:someone-else'), spaces[0])).crate, undefined);
+  live.delete(spaces[2]);
+  assert.equal((await discovery.check(as(owner), spaces[2])).crate, undefined);
+  await assert.rejects(discovery.check({ did: owner, session: { did: 'did:plc:other' } }, spaces[0]), /verified viewer/);
 });
