@@ -36,7 +36,7 @@ const markdownIt = await readFile(resolve(renderer, 'markdown-it.esm.min.mjs'));
 // Static assets carry the deploy's content hash, so browsers keep them for a
 // year and a new deploy is a new URL. The page itself is never cached.
 const assets = new Map();
-for (const name of ['crate.js', 'crate.css', 'handle-typeahead.js', 'fonts/inter.woff2', 'fonts/space-grotesk.woff2']) {
+for (const name of ['crate.js', 'crate.css', 'handle-typeahead.js', 'crate-cache.js', 'fonts/inter.woff2', 'fonts/space-grotesk.woff2']) {
   assets.set(name, await readFile(resolve(workspace, name)));
 }
 const digest = createHash('sha256').update(markdownIt);
@@ -46,7 +46,8 @@ const revision = digest.digest('hex').slice(0, 12);
 const v = '?v=' + revision;
 assets.set('crate.js', assets.get('crate.js').toString()
   .replace("from '/assets/markdown-it.js'", "from '/assets/markdown-it.js" + v + "'")
-  .replace("from '/app/handle-typeahead.js'", "from '/app/handle-typeahead.js" + v + "'"));
+  .replace("from '/app/handle-typeahead.js'", "from '/app/handle-typeahead.js" + v + "'")
+  .replace("from '/app/crate-cache.js'", "from '/app/crate-cache.js" + v + "'"));
 assets.set('crate.css', assets.get('crate.css').toString().replace(/url\((fonts\/[a-z-]+\.woff2)\)/g, 'url($1' + v + ')'));
 const document = (await readFile(resolve(workspace, 'index.html'), 'utf8'))
   .replace('<body>', '<body data-auth-mode="atproto">')
@@ -54,6 +55,7 @@ const document = (await readFile(resolve(workspace, 'index.html'), 'utf8'))
   .replace('<script type="module" src="/app/crate.js"></script>',
     '<link rel="modulepreload" href="/assets/markdown-it.js' + v + '">\n  ' +
     '<link rel="modulepreload" href="/app/handle-typeahead.js' + v + '">\n  ' +
+    '<link rel="modulepreload" href="/app/crate-cache.js' + v + '">\n  ' +
     '<link rel="preload" href="/app/fonts/inter.woff2' + v + '" as="font" type="font/woff2" crossorigin>\n  ' +
     '<script type="module" src="/app/crate.js' + v + '"></script>');
 const types = { js: 'text/javascript', css: 'text/css', woff2: 'font/woff2' };
