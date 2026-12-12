@@ -12,11 +12,11 @@ import { mcpRoutes } from './mcp.mjs';
 
 export async function createHostedCrateRouter({ origin, keys, storage, entries, groupHosts }) {
   const registry = communityRegistry(storage);
-  const discovery = createDiscovery({ entries, groupHosts, registry: registry.list });
   const handles = handleResolver();
   const verifyAgent = agentVerifier({ handleOf: handles, profile: handles.profile });
   const agentOf = agentFields(verifyAgent);
   const store = ownedStore(storage);
+  const discovery = createDiscovery({ entries, groupHosts, registry: async () => [...await registry.list(), ...await store.pendingEntries()] });
   const isAgentOf = agentBinding(verifyAgent);
   const linkedAgents = agentLister({ verifyAgent });
   const actions = ownerActions({ store, isAgentOf });
