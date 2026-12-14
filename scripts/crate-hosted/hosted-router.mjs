@@ -8,7 +8,7 @@ import { publicFetch } from './public-network.mjs';
 import { inviteAcceptance, inviteRequests, ownedStore, ownerActions, ownerScope, OwnerError } from './owned.mjs';
 import { discoveryRoutes } from './discovery-routes.mjs';
 import { createHostedWorkspace, readSpace, WorkspaceError } from './workspace.mjs';
-import { createCrateIndexer } from './crate-indexer.mjs';
+import { accessChangedHook, createCrateIndexer } from './crate-indexer.mjs';
 import { mcpRoutes } from './mcp.mjs';
 
 // How long a successful access check is reused for the same viewer and Space.
@@ -25,7 +25,9 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
   const discovery = createDiscovery({ entries, groupHosts, registry: async () => [...await registry.list(), ...await store.pendingEntries()], checkTtlMs: accessCheckTtlMs });
   const isAgentOf = agentBinding(verifyAgent);
   const linkedAgents = agentLister({ verifyAgent });
-  const actions = ownerActions({ store, isAgentOf, accessChanged: (space, did) => discovery.forget(space, did) });
+  // Only when CRATE_INDEX_ENABLED is on with a valid key (crate-index.mjs).
+  const indexer = index ? createCrateIndexer({ ...index, reader: readSpace }) : undefined;
+  const actions = ownerActions({ store, isAgentOf, accessChanged: indexer ? accessChangedHook({ discovery, indexer }) : (space, did) => discovery.forget(space, did) });
   const invites = inviteAcceptance({ store });
   const requests = inviteRequests({ store, isAgentOf });
   const crateLink = (space, extra = '') => '/app/?crate=' + encodeURIComponent(space) + extra;
@@ -92,8 +94,6 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
       : undefined,
   });
   const router = Router();
-  // Only when CRATE_INDEX_ENABLED is on with a valid key (crate-index.mjs).
-  const indexer = index ? createCrateIndexer({ ...index, reader: readSpace }) : undefined;
   const workspace = createHostedWorkspace({ discovery, handleOf: handles, indexer });
   router.use(mcpRoutes({ origin, oauth, storage, scope: discoveryScope(groupHosts), workspace, handleOf: handles, agentOf }).router);
   router.use('/oauth', urlencoded({ extended: false, limit: '4kb' }));

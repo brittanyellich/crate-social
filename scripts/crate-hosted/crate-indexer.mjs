@@ -14,6 +14,10 @@ export const freshMs = 15_000;
 // writer set and drop repos that are missing from it.
 export const fullListMs = 72 * 60 * 60 * 1000;
 const budgetMs = 12_000;
+// A denied viewer erases the index only if nobody was admitted for this long.
+export const lostAccessGraceMs = 24 * 60 * 60 * 1000;
+const goneErrors = ['SpaceNotFound', 'SpaceDeleted'];
+const deniedErrors = ['NotAuthorized', 'AppNotAuthorized', 'UserNotAuthorized'];
 const pullConcurrency = 8;
 const chunkSize = 100;
 // The same bounds as the live scan.
@@ -42,9 +46,15 @@ export function createCrateIndexer({ key, call, reader, now = Date.now, log = co
     const known = new Map(state.repos.map(row => [row.repo, row]));
     const latest = new Map();
     let spaceRev = state.spaceRev;
-    for await (const entry of client.writers({ limit: 100, signal, ...(!full && { cursor: state.spaceRev }) })) {
-      latest.set(entry.repo, entry);
-      if (!spaceRev || entry.spaceRev > spaceRev) spaceRev = entry.spaceRev;
+    try {
+      for await (const entry of client.writers({ limit: 100, signal, ...(!full && { cursor: state.spaceRev }) })) {
+        latest.set(entry.repo, entry);
+        if (!spaceRev || entry.spaceRev > spaceRev) spaceRev = entry.spaceRev;
+      }
+    } catch (error) {
+      if (goneErrors.includes(error?.error)) await call('purge', { space });
+      else if (deniedErrors.includes(error?.error)) await lostAccess(space);
+      throw error;
     }
     const writer = repo => latest.has(repo) ? latest.get(repo).$type !== removedType : !full && known.get(repo)?.writer === true;
     const jobs = [];
@@ -129,6 +139,10 @@ export function createCrateIndexer({ key, call, reader, now = Date.now, log = co
     return done;
   }
 
+  async function lostAccess(space) {
+    return call('lost_access', { space, graceMs: lostAccessGraceMs });
+  }
+
   // Brings the crate's index up to date for this viewer. Returns false when the
   // index can't answer (the caller then uses the live scan).
   async function ensure(viewer, space) {
@@ -167,8 +181,31 @@ export function createCrateIndexer({ key, call, reader, now = Date.now, log = co
     changed(space) {
       dirty.add(space);
     },
+    // Access to the crate changed through this server (revoke, agent removal,
+    // invite expiry). The removed viewer already fails the access check; this
+    // drops rows indexed only for them and re-reads the writer set next time.
+    async forget(space, did) {
+      dirty.add(space);
+      if (!did) return;
+      selfPulled.delete(space + '\n' + did);
+      if (derived.has(space)) await call('forget_repo', { space, repo: did });
+    },
+    // A viewer was denied at read. Only crates this process indexed are
+    // touched, so probing random Space URIs creates nothing.
+    async lostAccess(space) {
+      if (derived.has(space)) await lostAccess(space);
+    },
     ensure,
     keysFor,
     toDocument,
+  };
+}
+
+// ownerActions' accessChanged hook: the access-check cache and the index are
+// purged together.
+export function accessChangedHook({ discovery, indexer, log = console.error }) {
+  return (space, did) => {
+    discovery.forget(space, did);
+    indexer?.forget(space, did).catch(error => log('Crate index purge failed:', error?.name, error?.status ?? ''));
   };
 }

@@ -78,6 +78,7 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
       : await discovery.list(viewer).then(({ crates, incomplete }) => ({ crate: crates.find(crate => crate.space === space), incomplete }));
     if (!crate) {
       if (incomplete) throw new WorkspaceError(503, 'Crate access could not be confirmed.');
+      indexer?.lostAccess(space).catch(error => log('Crate index purge failed:', error?.name, error?.status ?? ''));
       throw new WorkspaceError(403, 'Crate access denied.');
     }
     return crate;
