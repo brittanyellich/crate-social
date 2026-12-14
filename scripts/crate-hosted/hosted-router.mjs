@@ -173,7 +173,7 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
   router.get('/api/session', async (req, res) => {
     const viewer = await oauth.viewer(req);
     if (!viewer) return res.status(401).json({ error: 'Sign in to see your Crates.' });
-    return res.json({ did: viewer.did, handle: viewer.handle, ...(await handles.profile(viewer.did)), ...(await agentOf(viewer.did)), canCreateCommunity: groupHosts.length > 0 });
+    return res.json({ did: viewer.did, handle: viewer.handle, ...(await handles.profile(viewer.did)), ...(await agentOf(viewer.did)), canCreateCommunity: groupHosts.length > 0, ...(indexer && { indexedSearch: true }) });
   });
   router.post('/api/operations/:name', json({ limit: '8kb' }), async (req, res) => {
     if (req.headers.origin !== origin) return res.sendStatus(403);

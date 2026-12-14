@@ -201,6 +201,7 @@ span.invited:not(.crate-icon) { border: 0; padding: 1px 7px; font-size: 11px; fo
 #new-path { margin-top: .25rem; margin-bottom: 1rem; }
 .search-results { padding: 16px; margin-bottom: 20px; border: 1px solid var(--rule); border-radius: 12px; background: var(--card); }
 #result-list button { display: block; padding: 6px 10px; }
+.result-note { margin: 8px 10px 0; color: var(--muted); font-size: 0.875rem; }
 #status { position: fixed; z-index: 4; right: 24px; bottom: 24px; max-width: min(32rem, calc(100vw - 48px)); padding: 10px 14px; border-radius: 12px; background: var(--toast-bg); color: var(--toast-ink); box-shadow: 0 5px 20px color-mix(in srgb, var(--shadow) 20%, transparent); }
 #status:empty { display: none; }
 @media (max-width: 70rem) {

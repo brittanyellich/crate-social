@@ -14,6 +14,8 @@ let availableCrates = [];
 let crateFiles = [];
 let newFile = false;
 let searchRequest = 0;
+// Set by the server when the crate index is on: one search call for all crates.
+let indexedSearch = false;
 // Crate list and file metadata from the last visit, shown while fresh data loads.
 const cache = crateCache();
 let viewerDid;
@@ -623,6 +625,7 @@ async function signedIn(viewer) {
   }).catch(() => { element('community-choice').hidden = true; });
   element('crates').textContent = 'Loading Crates…';
   viewerDid = viewer.did;
+  indexedSearch = viewer.indexedSearch === true;
   cacheReady = viewer.did ? cache.claim(viewer.did) : Promise.resolve();
   if (viewer.did) {
     const did = viewer.did;
@@ -1170,8 +1173,14 @@ element('global-search').addEventListener('submit', action(async () => {
   closeSearch();
   if (!query) return;
   const current = searchRequest;
-  const { crates } = await operation('list_crates');
-  const results = await Promise.all(crates.map(async crate => {
+  let incomplete = false;
+  const results = indexedSearch ? await operation('search', { query }).then(found => {
+    incomplete = found.incomplete;
+    return found.matches.map(file => ({
+      crate: availableCrates.find(entry => entry.space === file.space) ?? { space: file.space, name: file.crateName },
+      file,
+    }));
+  }) : await operation('list_crates').then(({ crates }) => Promise.all(crates.map(async crate => {
     try {
       const { matches } = await operation('search_crate', { space: crate.space, query });
       return matches.map(file => ({ crate, file }));
@@ -1179,7 +1188,7 @@ element('global-search').addEventListener('submit', action(async () => {
       if ([403, 404].includes(error.status)) return [];
       throw error;
     }
-  }));
+  })));
   if (current !== searchRequest) return;
   element('search-results').hidden = false;
   const list = element('result-list');
@@ -1191,6 +1200,12 @@ element('global-search').addEventListener('submit', action(async () => {
     }));
   }
   if (!list.children.length) list.textContent = 'No matching documents.';
+  if (incomplete) {
+    const note = document.createElement('p');
+    note.className = 'result-note';
+    note.textContent = 'Some crates couldn’t be searched right now.';
+    list.append(note);
+  }
 }));
 window.addEventListener('keydown', event => {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && !element('global-search').hidden) {
