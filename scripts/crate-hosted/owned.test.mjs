@@ -19,7 +19,7 @@ function memoryBackend() {
 function fixture() {
   let clock = Date.UTC(2026, 11, 11);
   const now = () => clock;
-  const store = ownedStore(createOAuthStorage(memoryBackend(), Buffer.alloc(32, 7)));
+  const store = ownedStore(createOAuthStorage(memoryBackend(), Buffer.alloc(32, 7)), now);
   const calls = [];
   const session = {
     async fetchHandler(path, init) {
@@ -82,4 +82,20 @@ test('only the owner manages a crate, and private crates take no invites', async
   const { space } = await f.actions.create({ viewer: owner, session: f.session, name: 'Diary', kind: 'private' });
   await assert.rejects(f.actions.invite({ viewer: owner, session: f.session, space, recipientDid: friend.did }), /just for you/);
   await assert.rejects(f.actions.revoke({ viewer: friend, session: f.session, space, recipientDid: owner.did }), /owner/);
+});
+
+test('an invitee sees the crate before opening the link, until it is accepted, revoked or expires', async () => {
+  const f = fixture();
+  const { space } = await f.actions.create({ viewer: owner, session: f.session, name: 'Explorers', kind: 'invite' });
+  const { token } = await f.actions.invite({ viewer: owner, session: f.session, space, recipientDid: friend.did });
+  assert.deepEqual(await f.store.pendingEntries(), [{ space, mode: 'invited', write: true, name: 'Explorers', recipientDid: friend.did, ownerDid: owner.did }]);
+  await f.invites.accept(friend, token);
+  assert.deepEqual(await f.store.pendingEntries(), []);
+
+  await f.actions.invite({ viewer: owner, session: f.session, space, recipientDid: stranger.did });
+  await f.actions.revoke({ viewer: owner, session: f.session, space, recipientDid: stranger.did });
+  assert.deepEqual(await f.store.pendingEntries(), []);
+  await f.actions.invite({ viewer: owner, session: f.session, space, recipientDid: stranger.did });
+  f.advance(inviteTtl + 1);
+  assert.deepEqual(await f.store.pendingEntries(), []);
 });

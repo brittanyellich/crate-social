@@ -30,7 +30,7 @@ function crateKey(name) {
 
 // Crate's record of the crates people own and the invites they sent. Space
 // membership itself lives with the owner's PDS; these only decide what to list.
-export function ownedStore(storage) {
+export function ownedStore(storage, now = Date.now) {
   const registry = storage.scoped('registry', 'crate', forever);
   const invites = storage.scoped('registry', 'invite', forever);
   const requests = storage.scoped('registry', 'inviteRequest', forever);
@@ -47,6 +47,13 @@ export function ownedStore(storage) {
     },
     async invitesFor(space) {
       return (await invites.list()).map(row => row.value).filter(invite => invite.space === space);
+    },
+    // An invite starts membership at once, so its recipient sees the crate
+    // before opening the link; discovery still checks real Space access.
+    async pendingEntries() {
+      return (await invites.list()).map(row => row.value)
+        .filter(invite => !invite.acceptedAt && invite.expiresAt > now())
+        .map(({ space, name, ownerDid, recipientDid }) => ({ space, mode: 'invited', write: true, name, recipientDid, ownerDid }));
     },
     async invite(token) {
       return invites.get(hash(token));
