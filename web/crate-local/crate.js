@@ -1,5 +1,6 @@
 import MarkdownIt from '/assets/markdown-it.js';
 import { handleTypeahead } from '/app/handle-typeahead.js';
+import { crateCache } from '/app/crate-cache.js';
 
 const renderer = new MarkdownIt({ html: false });
 renderer.renderer.rules.image = (tokens, index) => renderer.utils.escapeHtml(tokens[index].content);
@@ -13,6 +14,11 @@ let availableCrates = [];
 let crateFiles = [];
 let newFile = false;
 let searchRequest = 0;
+// Crate list and file metadata from the last visit, shown while fresh data loads.
+const cache = crateCache();
+let viewerDid;
+let cacheReady = Promise.resolve();
+let cratesFresh = false;
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 function themeChoice() {
   try { const saved = localStorage.getItem('crate.theme'); if (['light', 'dark', 'system'].includes(saved)) return saved; } catch {}
@@ -68,6 +74,7 @@ function action(handler) {
     } catch (error) {
       if (error.status === 401 && !element('workspace').hidden) signedOut();
       if (error.status === 403 && selectedSpace) {
+        if (viewerDid) cache.dropCrate(viewerDid, selectedSpace);
         clearCrate();
         await loadCrates().catch(() => {});
       }
@@ -426,8 +433,27 @@ function filterFiles() {
 }
 
 async function loadFiles(space, current) {
-  const { documents, canWrite } = await operation('list_documents', { space });
+  const did = viewerDid;
+  const pending = operation('list_documents', { space });
+  let fresh = false;
+  if (did) cacheReady.then(() => cache.files(did, space)).then(cached => {
+    if (cached && !fresh && current === view) showFiles(space, cached);
+  });
+  let listed;
+  try {
+    listed = await pending;
+  } catch (error) {
+    if (did && [403, 404].includes(error.status)) cache.dropCrate(did, space);
+    throw error;
+  } finally {
+    fresh = true;
+  }
   if (current !== view) return;
+  if (did) cacheReady.then(() => cache.saveFiles(did, space, listed));
+  showFiles(space, listed);
+}
+
+function showFiles(space, { documents, canWrite }) {
   crateFiles = documents;
   const folders = new Set();
   for (const { path } of documents) {
@@ -495,6 +521,9 @@ function clearCrate() {
 }
 
 function signedOut() {
+  cache.clear();
+  viewerDid = undefined;
+  cratesFresh = false;
   earlyCrates = undefined;
   directoryRequest++;
   clearCrate();
@@ -524,8 +553,19 @@ async function loadCrates() {
   const { crates, incomplete } = await pending;
   if (incomplete) element('status').textContent = 'Some Crate memberships could not be refreshed.';
   if (current !== directoryRequest) return {};
+  cratesFresh = true;
+  // A partial list could drop crates that are only temporarily unconfirmed.
+  if (viewerDid && !incomplete) {
+    const did = viewerDid;
+    cacheReady.then(() => cache.saveCrates(did, crates));
+  }
   if (selectedSpace && !crates.some(crate => crate.space === selectedSpace)) clearCrate();
   if (availableCrates.some(previous => !crates.some(crate => crate.space === previous.space))) closeSearch();
+  renderCrates(crates);
+  return { crates };
+}
+
+function renderCrates(crates) {
   availableCrates = crates;
   const list = element('crates');
   list.replaceChildren();
@@ -563,7 +603,6 @@ async function loadCrates() {
   } else if (!selectedSpace) {
     element('prompt').textContent = 'Choose a Crate to browse its files.';
   }
-  return { crates };
 }
 
 async function signedIn(viewer) {
@@ -583,6 +622,14 @@ async function signedIn(viewer) {
     element('community-choice').hidden = !community;
   }).catch(() => { element('community-choice').hidden = true; });
   element('crates').textContent = 'Loading Crates…';
+  viewerDid = viewer.did;
+  cacheReady = viewer.did ? cache.claim(viewer.did) : Promise.resolve();
+  if (viewer.did) {
+    const did = viewer.did;
+    cacheReady.then(() => cache.crates(did)).then(cached => {
+      if (cached?.length && !cratesFresh && viewerDid === did) renderCrates(cached);
+    });
+  }
   try {
     const { crates } = await loadCrates();
     const requested = new URLSearchParams(location.search).get('crate');
@@ -1112,6 +1159,7 @@ element('sign-out').addEventListener('click', action(async () => {
   } else {
     await api('logout', {});
   }
+  await cache.clear();
   location.reload();
 }));
 

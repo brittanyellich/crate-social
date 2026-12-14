@@ -71,6 +71,9 @@ test('configured hosted launcher preserves landing bytes and guards private rout
     const source = await script.text();
     assert.ok(source.includes("from '/assets/markdown-it.js?v=" + revision + "'"));
     assert.ok(source.includes("from '/app/handle-typeahead.js?v=" + revision + "'"));
+    assert.ok(source.includes("from '/app/crate-cache.js?v=" + revision + "'"));
+    assert.match(page, new RegExp('modulepreload" href="/app/crate-cache\\.js\\?v=' + revision));
+    assert.equal((await request('/app/crate-cache.js?v=' + revision)).headers.get('cache-control'), immutable);
     const styles = await (await request('/app/crate.css?v=' + revision)).text();
     assert.ok(styles.includes('fonts/inter.woff2?v=' + revision));
     assert.equal((await request('/app/fonts/inter.woff2?v=' + revision)).headers.get('cache-control'), immutable);
