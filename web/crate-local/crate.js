@@ -511,8 +511,14 @@ function signedOut() {
 let earlyCrates = hosted ? operation('list_crates') : undefined;
 earlyCrates?.catch(() => {});
 
+// Returning to the tab re-lists at most once a minute; the refresh button
+// always re-lists.
+const returnRefreshMs = 60_000;
+let cratesLoadedAt = 0;
+
 async function loadCrates() {
   const current = ++directoryRequest;
+  cratesLoadedAt = Date.now();
   const pending = earlyCrates ?? operation('list_crates');
   earlyCrates = undefined;
   const { crates, incomplete } = await pending;
@@ -629,9 +635,14 @@ toggleCrates.addEventListener('click', () => {
 });
 
 element('refresh-crates').addEventListener('click', action(loadCrates));
-window.addEventListener('focus', action(async () => {
-  if (!element('workspace').hidden) await loadCrates();
-}));
+const relist = action(loadCrates);
+const refreshOnReturn = event => {
+  if (element('workspace').hidden || document.visibilityState === 'hidden') return;
+  if (Date.now() - cratesLoadedAt < returnRefreshMs) return;
+  relist(event);
+};
+window.addEventListener('focus', refreshOnReturn);
+document.addEventListener('visibilitychange', refreshOnReturn);
 
 {
   const reason = new URLSearchParams(location.search).get('signin');
