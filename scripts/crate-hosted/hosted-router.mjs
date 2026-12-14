@@ -7,7 +7,8 @@ import { handleResolver } from './handles.mjs';
 import { publicFetch } from './public-network.mjs';
 import { inviteAcceptance, inviteRequests, ownedStore, ownerActions, ownerScope, OwnerError } from './owned.mjs';
 import { discoveryRoutes } from './discovery-routes.mjs';
-import { createHostedWorkspace, WorkspaceError } from './workspace.mjs';
+import { createHostedWorkspace, readSpace, WorkspaceError } from './workspace.mjs';
+import { createCrateIndexer } from './crate-indexer.mjs';
 import { mcpRoutes } from './mcp.mjs';
 
 // How long a successful access check is reused for the same viewer and Space.
@@ -15,7 +16,7 @@ import { mcpRoutes } from './mcp.mjs';
 // within this window; removals made here take effect immediately.
 export const accessCheckTtlMs = 30_000;
 
-export async function createHostedCrateRouter({ origin, keys, storage, entries, groupHosts }) {
+export async function createHostedCrateRouter({ origin, keys, storage, entries, groupHosts, index }) {
   const registry = communityRegistry(storage);
   const handles = handleResolver();
   const verifyAgent = agentVerifier({ handleOf: handles, profile: handles.profile });
@@ -91,7 +92,9 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
       : undefined,
   });
   const router = Router();
-  const workspace = createHostedWorkspace({ discovery, handleOf: handles });
+  // Only when CRATE_INDEX_ENABLED is on with a valid key (crate-index.mjs).
+  const indexer = index ? createCrateIndexer({ ...index, reader: readSpace }) : undefined;
+  const workspace = createHostedWorkspace({ discovery, handleOf: handles, indexer });
   router.use(mcpRoutes({ origin, oauth, storage, scope: discoveryScope(groupHosts), workspace, handleOf: handles, agentOf }).router);
   router.use('/oauth', urlencoded({ extended: false, limit: '4kb' }));
   router.use(oauth.router);

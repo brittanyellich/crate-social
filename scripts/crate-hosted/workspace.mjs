@@ -26,14 +26,14 @@ export class WorkspaceError extends Error {
   }
 }
 
-function readSpace(viewer, space) {
+export function readSpace(viewer, space) {
   return new SpaceReader({ spaceType, collections: [] }, SpaceRef.parse(space), {
     fetch: publicFetch,
     credentialProvider: discoveryCredentials(viewer.session),
   });
 }
 
-function showRecord({ uri, cid, repo, value }) {
+export function showRecord({ uri, cid, repo, value }) {
   if (value?.$type !== collection ||
       typeof value.path !== 'string' || Buffer.byteLength(value.path) > limits.path.maxLength ||
       /[\\\x00-\x1f\x7f]/.test(value.path) ||
@@ -68,7 +68,9 @@ async function writeOwn(viewer, nsid, body) {
   return result;
 }
 
-export function createHostedWorkspace({ discovery, reader = readSpace, handleOf = handleResolver() }) {
+// `indexer` (crate-indexer.mjs) is set only when CRATE_INDEX_ENABLED is on and
+// the key is valid; without it every path is the live scan.
+export function createHostedWorkspace({ discovery, reader = readSpace, handleOf = handleResolver(), indexer, log = console.error }) {
   const named = async items => Promise.all(items.map(async item => ({ ...item, authorHandle: await handleOf(item.authorDid) })));
   async function find(viewer, space) {
     const { crate, incomplete } = discovery.check
@@ -132,6 +134,18 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
 
   const metadata = ({ markdown: _markdown, ...record }) => record;
 
+  // The caller has just checked access with find(). Any index failure falls
+  // back to the live scan.
+  async function indexed(viewer, space) {
+    if (!indexer) return undefined;
+    try {
+      return await indexer.documents(viewer, space);
+    } catch (error) {
+      log('Crate index unavailable, using the live scan:', error?.name, error?.status ?? '');
+      return undefined;
+    }
+  }
+
   return {
     async run(viewer, operation, { space, uri, query, path, markdown, expectedCid } = {}) {
       if (operation === 'list_crates') return discovery.list(viewer);
@@ -139,7 +153,7 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
         const crate = await find(viewer, space);
         const canWrite = canWriteTo(crate);
         return {
-          documents: await named((await records(viewer, space)).map(record => metadata({ ...record, canEdit: canWrite && record.authorDid === viewer.did }))),
+          documents: await named((await indexed(viewer, space) ?? await records(viewer, space)).map(record => metadata({ ...record, canEdit: canWrite && record.authorDid === viewer.did }))),
           canWrite,
         };
       }
@@ -150,6 +164,7 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
           validDocument(path, markdown);
           const record = { $type: collection, path: path.trim(), markdown, createdAt: new Date().toISOString() };
           const { uri, cid } = await writeOwn(viewer, 'com.atproto.space.createRecord', { space, repo: viewer.did, collection, record });
+          indexer?.changed(space);
           return { uri: toSpaceUri(space, uri, viewer.did), cid };
         }
         const [repo, nsid, key, ...rest] = (typeof uri === 'string' && uri.startsWith(space + '/') ? uri.slice(space.length + 1) : '').split('/');
@@ -166,6 +181,7 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
         validDocument(current.path, markdown);
         const record = { $type: collection, path: current.path, markdown, createdAt: current.createdAt };
         const result = await writeOwn(viewer, 'com.atproto.space.putRecord', { space, repo: viewer.did, collection, rkey: key, record });
+        indexer?.changed(space);
         return { uri, cid: result.cid };
       }
       if (operation === 'search_crate') {

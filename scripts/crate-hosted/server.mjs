@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createHostedCrateRouter } from './hosted-router.mjs';
 import { createOAuthStorage, openOAuthStorage, remoteBackend } from './oauth-storage.mjs';
+import { indexSettings, remoteIndex } from './crate-index.mjs';
 
 // Cloudflare Containers pass configuration and secrets as environment values and
 // reach the OAuth vault Durable Object through a Worker outbound intercept.
@@ -27,7 +28,10 @@ if (remote) {
   keys = JSON.parse(await readFile(config.signingKeysFile, 'utf8'));
 }
 const origin = new URL(config.origin);
-const routes = await createHostedCrateRouter({ ...config, storage, keys });
+// Off unless CRATE_INDEX_ENABLED is "true" with a valid key (fails closed).
+const indexing = indexSettings();
+const index = indexing.enabled ? { key: indexing.key, call: remoteIndex(indexing.url) } : undefined;
+const routes = await createHostedCrateRouter({ ...config, storage, keys, index });
 const workspace = fileURLToPath(new URL('../../web/crate-local/', import.meta.url));
 const marketing = fileURLToPath(new URL('../../public/', import.meta.url));
 const renderer = fileURLToPath(new URL('../crate-local/node_modules/markdown-it/dist/browser/', import.meta.url));
