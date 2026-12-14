@@ -29,9 +29,10 @@ function fixture() {
       return Response.json({ uri: 'at://x', cid: 'bafy' });
     },
   };
+  const changed = [];
   return {
-    store, calls, session, now, advance: ms => { clock += ms; },
-    actions: ownerActions({ store, now }), invites: inviteAcceptance({ store, now }),
+    store, calls, session, now, changed, advance: ms => { clock += ms; },
+    actions: ownerActions({ store, now, accessChanged: (space, did) => changed.push([space, did]) }), invites: inviteAcceptance({ store, now }),
   };
 }
 
@@ -68,12 +69,14 @@ test('revoking removes membership right away; expired invites are removed when t
   assert.deepEqual(f.calls.at(-1), ['com.atproto.memberspace.removeMembers', { space, dids: [friend.did] }]);
   assert.equal(await f.store.registry.get(space + '|' + friend.did), undefined);
   assert.equal((await f.invites.view(friend, token)).status, 'expired');
+  assert.deepEqual(f.changed.at(-1), [space, friend.did], 'access cache purged for the removed member');
 
   const second = await f.actions.invite({ viewer: owner, session: f.session, space, recipientDid: stranger.did });
   f.advance(inviteTtl + 1);
   await assert.rejects(f.invites.accept(stranger, second.token), /expired/);
   const { expired } = await f.actions.members({ viewer: owner, session: f.session, space });
   assert.deepEqual(expired, [stranger.did]);
+  assert.deepEqual(f.changed.at(-1), [space, stranger.did]);
   assert.deepEqual(f.calls.at(-1), ['com.atproto.memberspace.removeMembers', { space, dids: [stranger.did] }]);
 });
 

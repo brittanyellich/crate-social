@@ -169,3 +169,67 @@ test('listing mints credentials in parallel; check mints only for the crate open
   assert.equal((await discovery.check(as(owner), spaces[2])).crate, undefined);
   await assert.rejects(discovery.check({ did: owner, session: { did: 'did:plc:other' } }, spaces[0]), /verified viewer/);
 });
+
+test('access-check cache: hit, expiry, purge on removal, per-user, denials never cached', async () => {
+  const owner = 'did:plc:owner';
+  const friend = 'did:plc:friend';
+  const space = 'at:space/' + owner + '/social.crate.experimental.documents/plans';
+  const other = 'at:space/' + owner + '/social.crate.experimental.documents/other';
+  let clock = 1_000;
+  const minted = [];
+  const live = new Map([[owner, new Set([space, other])], [friend, new Set([space])]]);
+  const discovery = createDiscovery({
+    entries: [], groupHosts: [], checkTtlMs: 30_000, now: () => clock,
+    registry: async () => [
+      { space, mode: 'owned', kind: 'invite', name: 'Plans', ownerDid: owner },
+      { space: other, mode: 'owned', kind: 'invite', name: 'Other', ownerDid: owner },
+      { space, mode: 'invited', write: true, name: 'Plans', recipientDid: friend, ownerDid: owner },
+    ],
+    credentials: session => async ref => {
+      minted.push([session.did, ref.toString()]);
+      if (!live.get(session.did)?.has(ref.toString())) throw Object.assign(new Error('denied'), { error: 'NotAuthorized' });
+    },
+  });
+  const as = did => ({ did, session: { did } });
+
+  // Hit: the second check costs no remote call.
+  assert.equal((await discovery.check(as(friend), space)).crate.mode, 'invited');
+  assert.equal((await discovery.check(as(friend), space)).crate.mode, 'invited');
+  assert.equal(minted.length, 1);
+
+  // Cross-user: the friend's entry never answers for anyone else.
+  assert.equal((await discovery.check(as('did:plc:stranger'), space)).crate, undefined);
+  assert.equal((await discovery.check(as(owner), space)).crate.mode, 'owned');
+  assert.equal(minted.length, 2, 'stranger is rejected by registry rules, owner mints their own');
+
+  // Expiry: after the TTL a removal made elsewhere is seen.
+  live.get(friend).delete(space);
+  clock += 29_999;
+  assert.ok((await discovery.check(as(friend), space)).crate, 'still inside the documented window');
+  clock += 2;
+  assert.equal((await discovery.check(as(friend), space)).crate, undefined);
+
+  // Denials are never cached: restored access is seen on the next call.
+  live.get(friend).add(space);
+  assert.ok((await discovery.check(as(friend), space)).crate);
+
+  // Purge: a removal made on this server takes effect at once, only for that viewer.
+  assert.ok((await discovery.check(as(owner), space)).crate);
+  live.get(friend).delete(space);
+  discovery.forget(space, friend);
+  assert.equal((await discovery.check(as(friend), space)).crate, undefined);
+  const before = minted.length;
+  assert.ok((await discovery.check(as(owner), space)).crate);
+  assert.equal(minted.length, before, "owner's entry survives the friend's removal");
+
+  // Space-wide purge, and listing seeds the cache for the crate opened next.
+  discovery.forget(space);
+  await discovery.check(as(owner), space);
+  assert.equal(minted.length, before + 1);
+  await discovery.list(as(owner));
+  const listed = minted.length;
+  await discovery.check(as(owner), other);
+  assert.equal(minted.length, listed);
+
+  await assert.rejects(discovery.check({ did: owner, session: { did: friend } }, space), /verified viewer/);
+});
