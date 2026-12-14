@@ -220,7 +220,7 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
         let incomplete = Boolean(unlisted);
         const found = [];
         let next = 0;
-        await Promise.all(Array.from({ length: Math.min(8, crates.length) }, async () => {
+        await Promise.all(Array.from({ length: Math.min(32, crates.length) }, async () => {
           while (next < crates.length) {
             const crate = crates[next++];
             const tag = document => ({ space: crate.space, crateName: crate.name, ...document });

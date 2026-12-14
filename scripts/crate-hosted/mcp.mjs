@@ -61,7 +61,7 @@ written to that account's repository, signed as you.
    your account from the People panel at https://crate.social/app/.
 `;
 
-export function mcpRoutes({ origin, oauth, storage, scope, workspace, handleOf, agentOf = async () => ({}) }) {
+export function mcpRoutes({ origin, oauth, storage, scope, workspace, handleOf, agentOf = async () => ({}), indexedSearch = false }) {
   const resource = origin + '/mcp';
   const resourceMetadata = origin + '/.well-known/oauth-protected-resource/mcp';
   const callback = origin + '/oauth/mcp-callback';
@@ -301,6 +301,7 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, handleOf, 
     search_crate: ['Search a crate’s document paths and Markdown for keywords.', { space, query: z.string().min(1).max(512) }],
     get_record: ['Read one document’s Markdown, author and CID.', { space, uri }],
     add_record: ['Save a new Markdown document to a crate, written as your account.', { space, path: z.string().min(1).max(512).describe('Relative path such as notes/plan.md'), markdown: z.string() }],
+    ...(indexedSearch && { search_crate: ['Search document paths and Markdown for whole words and word starts (all words must match; path matches rank first). Omit space to search every crate you can read.', { space: space.optional(), query: z.string().min(1).max(512) }] }),
     update_record: ['Replace the Markdown of a document you wrote. Pass the CID you read to avoid overwriting newer changes.', { space, uri, markdown: z.string(), expectedCid: z.string().max(256).optional() }],
   };
 
@@ -326,7 +327,7 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, handleOf, 
     for (const [operation, [description, inputSchema]] of Object.entries(tools)) {
       server.registerTool(operation, { description, inputSchema }, async args => {
         try {
-          const result = await workspace.run(viewer, operation, args);
+          const result = await workspace.run(viewer, indexedSearch && operation === 'search_crate' && !args.space ? 'search' : operation, args);
           if (operation === 'list_crates' && !result.crates?.length) {
             result.hint = viewer.handle + ' isn’t in any crates yet. Ask a crate owner to add this account from People at ' + origin + '/app/.';
           }

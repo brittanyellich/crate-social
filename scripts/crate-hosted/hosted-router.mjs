@@ -95,7 +95,7 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
   });
   const router = Router();
   const workspace = createHostedWorkspace({ discovery, handleOf: handles, indexer });
-  router.use(mcpRoutes({ origin, oauth, storage, scope: discoveryScope(groupHosts), workspace, handleOf: handles, agentOf }).router);
+  router.use(mcpRoutes({ origin, oauth, storage, scope: discoveryScope(groupHosts), workspace, handleOf: handles, agentOf, indexedSearch: Boolean(indexer) }).router);
   router.use('/oauth', urlencoded({ extended: false, limit: '4kb' }));
   router.use(oauth.router);
   router.use(discoveryRoutes({ viewer: oauth.viewer, discovery }));
