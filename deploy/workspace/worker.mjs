@@ -1,7 +1,10 @@
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import { holdContainer, keepWarm } from './keep-warm.mjs';
+import { createIndexStore, IndexRequestError } from './crate-index-store.mjs';
+import { containerEnv } from './container-env.mjs';
 
 const VAULT_HOST = 'oauth-vault.internal';
+const INDEX_HOST = 'crate-index.internal';
 const PORT = 8080;
 const WORKSPACE_PATHS = [/^\/app(?:\/.*)?$/, /^\/oauth\/.+$/, /^\/api\/.+$/, /^\/assets\/markdown-it\.js$/, /^\/mcp\/?$/, /^\/\.well-known\/oauth-(?:protected-resource(?:\/mcp)?|authorization-server)$/];
 
@@ -72,6 +75,50 @@ export class VaultBridge extends WorkerEntrypoint {
   }
 }
 
+// One per crate (docs/design/crate-index.md). It holds only ciphertext and
+// keyed hashes from the container, and has no public route.
+export class CrateIndex extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.store = createIndexStore({
+      sql: ctx.storage.sql,
+      transaction: run => ctx.storage.transactionSync(run),
+      destroy: async () => { await ctx.storage.deleteAlarm(); await ctx.storage.deleteAll(); },
+      setAlarm: at => ctx.storage.setAlarm(at),
+    });
+  }
+
+  async fetch(request) {
+    if (request.method !== 'POST') return new Response(null, { status: 405 });
+    try {
+      const op = new URL(request.url).pathname.replace(/^\/v1\//, '');
+      return Response.json(await this.store.handle(op, await request.json()));
+    } catch (error) {
+      if (error instanceof IndexRequestError) return new Response(error.message, { status: error.status });
+      if (error instanceof SyntaxError) return new Response('Bad request', { status: 400 });
+      throw error;
+    }
+  }
+
+  alarm() {
+    return this.store.alarm();
+  }
+}
+
+// Outbound intercept: the container's only path to the index. Each request is
+// routed to the object of the crate it names.
+export class IndexBridge extends WorkerEntrypoint {
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.hostname !== INDEX_HOST || !/^\/v1\/[a-z_]+$/.test(url.pathname) || request.method !== 'POST') return new Response(null, { status: 403 });
+    const body = await request.text();
+    let space;
+    try { space = JSON.parse(body).space; } catch {}
+    if (typeof space !== 'string' || !space || space.length > 2048) return new Response('Bad request', { status: 400 });
+    return this.env.CRATE_INDEX.getByName(space).fetch(new Request('https://index' + url.pathname, { method: 'POST', body }));
+  }
+}
+
 export class CrateWorkspace extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -83,15 +130,9 @@ export class CrateWorkspace extends DurableObject {
     const container = this.ctx.container;
     if (container.running) return;
     await container.interceptOutboundHttp(VAULT_HOST, this.ctx.exports.VaultBridge);
-    container.start({
-      enableInternet: true,
-      env: {
-        CRATE_OAUTH_VAULT_URL: 'http://' + VAULT_HOST,
-        CRATE_HOSTED_CONFIG_JSON: this.env.CRATE_HOSTED_CONFIG_JSON,
-        CRATE_OAUTH_STORAGE_KEY: this.env.CRATE_OAUTH_STORAGE_KEY,
-        CRATE_OAUTH_SIGNING_KEYS: this.env.CRATE_OAUTH_SIGNING_KEYS,
-      },
-    });
+    const env = containerEnv(this.env, { vault: 'http://' + VAULT_HOST, index: 'http://' + INDEX_HOST });
+    if (env.CRATE_INDEX_URL) await container.interceptOutboundHttp(INDEX_HOST, this.ctx.exports.IndexBridge);
+    container.start({ enableInternet: true, env });
     this.ctx.waitUntil(container.monitor().catch(() => {}));
     await holdContainer(container);
   }
