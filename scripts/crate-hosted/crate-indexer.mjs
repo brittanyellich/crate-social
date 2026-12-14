@@ -1,5 +1,5 @@
 import { parseCid } from '@atproto/lex-data';
-import { crateKeys, documentTerms } from './crate-index.mjs';
+import { crateKeys, documentTerms, queryTokens } from './crate-index.mjs';
 import { documentCollection } from './discovery.mjs';
 import { showRecord } from './workspace.mjs';
 
@@ -176,6 +176,19 @@ export function createCrateIndexer({ key, call, reader, now = Date.now, log = co
       const { docs } = await call('list', { space, check: keys.check, self: viewer.did });
       return docs.map(row => toDocument(space, keys, row)).filter(Boolean)
         .sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+    },
+    // Matches for whole words and word prefixes in paths and Markdown, best
+    // first (path hits count ×5, ties newest first), or undefined to fall back.
+    async search(viewer, space, query, limit = 50) {
+      const keys = keysFor(space);
+      const tokens = queryTokens(keys, query);
+      if (!tokens.length) return undefined;
+      if (!(await ensure(viewer, space))) return undefined;
+      const { rows } = await call('search', { space, check: keys.check, tokens, self: viewer.did, limit: 200 });
+      return rows.map(row => ({ score: row.score, document: toDocument(space, keys, row) }))
+        .filter(row => row.document)
+        .sort((a, b) => b.score - a.score || (a.document.createdAt < b.document.createdAt ? 1 : a.document.createdAt > b.document.createdAt ? -1 : 0))
+        .slice(0, limit);
     },
     // A write through this server: the next read refreshes at once.
     changed(space) {

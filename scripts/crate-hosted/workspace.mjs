@@ -147,8 +147,24 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
     }
   }
 
+  async function searchIndexed(viewer, space, query) {
+    if (!indexer) return undefined;
+    try {
+      return await indexer.search(viewer, space, query);
+    } catch (error) {
+      log('Crate index unavailable, using the live scan:', error?.name, error?.status ?? '');
+      return undefined;
+    }
+  }
+  async function searchLive(viewer, space, query) {
+    const term = query.trim().toLowerCase();
+    return (await records(viewer, space))
+      .filter(record => (record.path + '\n' + record.markdown).toLowerCase().includes(term))
+      .slice(0, 50).map(metadata);
+  }
+
   return {
-    async run(viewer, operation, { space, uri, query, path, markdown, expectedCid } = {}) {
+    async run(viewer, operation, { space, uri, query, path, markdown, expectedCid, limit } = {}) {
       if (operation === 'list_crates') return discovery.list(viewer);
       if (operation === 'list_documents') {
         const crate = await find(viewer, space);
@@ -189,11 +205,36 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
         if (typeof query !== 'string' || !query.trim() || query.length > 512) {
           throw new WorkspaceError(400, 'Enter a search query.');
         }
-        const term = query.trim().toLowerCase();
         await find(viewer, space);
-        return { matches: await named((await records(viewer, space))
-          .filter(record => (record.path + '\n' + record.markdown).toLowerCase().includes(term))
-          .slice(0, 50).map(metadata)) };
+        const hits = await searchIndexed(viewer, space, query);
+        return { matches: await named(hits ? hits.map(hit => metadata(hit.document)) : await searchLive(viewer, space, query)) };
+      }
+      // Across every crate the viewer is admitted to right now. Only with the
+      // index; without it this operation doesn't exist.
+      if (operation === 'search' && indexer) {
+        if (typeof query !== 'string' || !query.trim() || query.length > 512) {
+          throw new WorkspaceError(400, 'Enter a search query.');
+        }
+        const max = Number.isSafeInteger(limit) && limit > 0 ? Math.min(limit, 50) : 50;
+        const { crates, incomplete: unlisted } = await discovery.list(viewer);
+        let incomplete = Boolean(unlisted);
+        const found = [];
+        let next = 0;
+        await Promise.all(Array.from({ length: Math.min(8, crates.length) }, async () => {
+          while (next < crates.length) {
+            const crate = crates[next++];
+            const tag = document => ({ space: crate.space, crateName: crate.name, ...document });
+            try {
+              const hits = await searchIndexed(viewer, crate.space, query);
+              if (hits) for (const hit of hits) found.push({ score: hit.score, match: tag(metadata(hit.document)) });
+              else for (const match of await searchLive(viewer, crate.space, query)) found.push({ score: 0, match: tag(match) });
+            } catch {
+              incomplete = true;
+            }
+          }
+        }));
+        found.sort((a, b) => b.score - a.score || (a.match.createdAt < b.match.createdAt ? 1 : a.match.createdAt > b.match.createdAt ? -1 : 0));
+        return { matches: await named(found.slice(0, max).map(row => row.match)), incomplete };
       }
       if (operation === 'get_record') {
         if (typeof space !== 'string' || typeof uri !== 'string' || !uri.startsWith(space + '/')) {
