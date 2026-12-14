@@ -20,10 +20,15 @@
   "durable_objects": {
     "bindings": [
       { "name": "WORKSPACE", "class_name": "CrateWorkspace" },
-      { "name": "OAUTH_VAULT", "class_name": "OAuthVault" }
+      { "name": "OAUTH_VAULT", "class_name": "OAuthVault" },
+      { "name": "CRATE_INDEX", "class_name": "CrateIndex" }
     ]
   },
   "migrations": [
-    { "tag": "v1", "new_sqlite_classes": ["CrateWorkspace", "OAuthVault"] }
-  ]
+    { "tag": "v1", "new_sqlite_classes": ["CrateWorkspace", "OAuthVault"] },
+    { "tag": "v2", "new_sqlite_classes": ["CrateIndex"] }
+  ],
+  // Server-side crate index (docs/design/crate-index.md). Off unless "true";
+  // also needs the CRATE_INDEX_KEY secret, or it stays off.
+  "vars": { "CRATE_INDEX_ENABLED": "false" }
 }

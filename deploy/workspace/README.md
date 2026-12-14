@@ -4,6 +4,10 @@
 
 OAuth state and sessions are AES-256-GCM encrypted inside the container and stored as ciphertext in the SQLite-backed `OAuthVault` Durable Object. The container reaches the vault only through an outbound intercept on `http://oauth-vault.internal` (`VaultBridge`); the vault has no public route. Callback state is deleted on read (`DELETE … RETURNING`), so it is consumed once. Refreshes are serialized in-process, which is sufficient with one container instance.
 
+## Crate index (off by default)
+
+`CrateIndex` is a SQLite Durable Object per crate (docs/design/crate-index.md), reached only from the container through an outbound intercept on `http://crate-index.internal` (`IndexBridge`). It stores AES-GCM sealed metadata and HMAC search tokens; the key (`CRATE_INDEX_KEY`) stays in the container. Nothing uses it unless `CRATE_INDEX_ENABLED` is `"true"` **and** `CRATE_INDEX_KEY` is set; otherwise the container gets exactly the pre-index environment.
+
 ## Secrets
 
 `CRATE_OAUTH_STORAGE_KEY` (32 bytes, base64), `CRATE_OAUTH_SIGNING_KEYS` (JSON array of private P-256 JWKs), `CRATE_HOSTED_CONFIG_JSON` (origin, pilot `entries`, `groupHosts`). Set with `wrangler secret put`. Rotating the storage key invalidates all sessions.

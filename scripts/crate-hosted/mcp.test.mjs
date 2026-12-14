@@ -30,7 +30,7 @@ const handleOf = Object.assign(async () => 'agent.example.com', { didOf: async h
 const agentOf = async did => did === 'did:plc:otto'
   ? { agent: { principals: [{ did: 'did:plc:person', handle: 'person.example.com', avatar: 'https://cdn.bsky.app/a.jpg' }] } } : {};
 
-async function fixture({ crates = [{ space: 'at:space/x', name: 'Book club' }] } = {}) {
+async function fixture({ crates = [{ space: 'at:space/x', name: 'Book club' }], indexedSearch } = {}) {
   const storage = createOAuthStorage(memoryBackend(), Buffer.alloc(32, 9));
   const revoked = new Set();
   const calls = [];
@@ -63,7 +63,7 @@ async function fixture({ crates = [{ space: 'at:space/x', name: 'Book club' }] }
     },
   };
   const app = express();
-  app.use(mcpRoutes({ origin: 'https://crate.test', oauth, storage, scope: 'atproto', workspace, handleOf, agentOf }).router);
+  app.use(mcpRoutes({ origin: 'https://crate.test', oauth, storage, scope: 'atproto', workspace, handleOf, agentOf, ...(indexedSearch !== undefined && { indexedSearch }) }).router);
   const server = app.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
   const base = 'http://127.0.0.1:' + server.address().port;
@@ -230,4 +230,28 @@ test('an agent in no crates is told to ask an owner to add it', async () => {
     const listed = await (await f.call('/mcp', rpc(tokens.access_token, 'tools/call', { name: 'list_crates', arguments: {} }))).json();
     assert.match(listed.result.structuredContent.hint, /isn’t in any crates yet/);
   } finally { f.close(); }
+});
+
+test('search_crate: unchanged schema with the index off; with it on, space is optional and omitting it searches every crate', async () => {
+  const schemas = {};
+  for (const indexedSearch of [undefined, false, true]) {
+    const f = await fixture({ indexedSearch });
+    try {
+      const { clientId, code, verifier } = await connect(f);
+      const tokens = await (await f.call('/oauth/mcp/token', form({ grant_type: 'authorization_code', code, code_verifier: verifier, client_id: clientId, redirect_uri: 'http://127.0.0.1:7777/cb' }))).json();
+      const listed = await (await f.call('/mcp', rpc(tokens.access_token, 'tools/list'))).json();
+      schemas[indexedSearch] = JSON.stringify(listed.result.tools.find(tool => tool.name === 'search_crate'));
+      if (indexedSearch) {
+        await f.call('/mcp', rpc(tokens.access_token, 'tools/call', { name: 'search_crate', arguments: { query: 'plan' } }));
+        await f.call('/mcp', rpc(tokens.access_token, 'tools/call', { name: 'search_crate', arguments: { space: 'at:space/x', query: 'plan' } }));
+        assert.deepEqual(f.calls.slice(-2).map(c => c[0]), ['search', 'search_crate']);
+      } else {
+        const refused = await (await f.call('/mcp', rpc(tokens.access_token, 'tools/call', { name: 'search_crate', arguments: { query: 'plan' } }))).json();
+        assert.ok(refused.result?.isError || refused.error, 'space still required');
+      }
+    } finally { f.close(); }
+  }
+  assert.equal(schemas[false], schemas[undefined], 'flag off: identical');
+  assert.notEqual(schemas[true], schemas[false]);
+  assert.ok(!JSON.parse(schemas[true]).inputSchema.required.includes('space'));
 });
