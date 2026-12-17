@@ -74,6 +74,28 @@ async function writeOwn(viewer, nsid, body) {
 
 // `indexer` (crate-indexer.mjs) is set only when CRATE_INDEX_ENABLED is on and
 // the key is valid; without it every path is the live scan.
+function staleCid(sent, now, verb) {
+  return new WorkspaceError(409, 'This document changed since you read it (you sent CID ' + String(sent).slice(0, 80) + ', it is now ' + now + '). Read it again with get_record' +
+    (verb === 'delete' ? ' and check it before deleting.' : ', re-apply your edit, and retry with the new CID.'), 'stale_cid');
+}
+
+// The record key of a document the viewer wrote in this crate, or a clear refusal.
+// Records live in their author's own account, so only the author can change or
+// delete one, the crate owner included.
+function ownRecordKey(viewer, space, uri, crate, verb) {
+  const [repo, nsid, key, ...rest] = (typeof uri === 'string' && uri.startsWith(space + '/') ? uri.slice(space.length + 1) : '').split('/');
+  if (repo === viewer.did && nsid === collection && recordKey.test(key ?? '') && !rest.length) return key;
+  if (repo === viewer.did || !didPattern.test(repo ?? '') || nsid !== collection) {
+    throw new WorkspaceError(403, 'That isn’t a document reference in this crate. Use the uri from list_documents or get_record.', 'bad_uri');
+  }
+  if (verb === 'delete') {
+    throw new WorkspaceError(403, crate.mode === 'owned'
+      ? 'Only its author can delete this document: it’s stored in their account, not yours, even though you own this crate. To take away their access, remove them from People.'
+      : 'You can only delete documents you wrote.', 'not_author');
+  }
+  throw new WorkspaceError(403, 'You can only edit documents you wrote, and this one was written by another account. Save your version as a new document with add_record instead.', 'not_author');
+}
+
 export const maxMarkdownBytes = limits.markdown.maxLength;
 
 // A short, safe reason code for an unexpected error: its class name, never its message.
@@ -177,6 +199,19 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
 
   return {
     async run(viewer, operation, { space, uri, query, path, markdown, expectedCid, limit } = {}) {
+      if (operation === 'delete_record') {
+        const crate = await find(viewer, space);
+        if (!canWriteTo(crate)) throw new WorkspaceError(403, 'This Crate is read-only for you.', 'read_only');
+        const key = ownRecordKey(viewer, space, uri, crate, 'delete');
+        if (typeof expectedCid !== 'string' || !expectedCid) {
+          throw new WorkspaceError(400, 'Pass the CID you read (from get_record) as expectedCid, so a document that changed since is never deleted.', 'cid_required');
+        }
+        const { body } = await reader(viewer, space).getRecord(collection, key, { repo: viewer.did, signal: AbortSignal.timeout(8000) });
+        if (body.cid !== expectedCid) throw staleCid(expectedCid, body.cid, 'delete');
+        await writeOwn(viewer, 'com.atproto.space.deleteRecord', { space, repo: viewer.did, collection, rkey: key });
+        indexer?.changed(space);
+        return { deleted: uri };
+      }
       if (operation === 'list_crates') return discovery.list(viewer);
       if (operation === 'list_documents') {
         const crate = await find(viewer, space);
@@ -197,25 +232,24 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
           indexer?.changed(space);
           return { uri: toSpaceUri(space, uri, viewer.did), cid };
         }
-        const [repo, nsid, key, ...rest] = (typeof uri === 'string' && uri.startsWith(space + '/') ? uri.slice(space.length + 1) : '').split('/');
-        if (repo !== viewer.did || nsid !== collection || !recordKey.test(key ?? '') || rest.length) {
-          throw new WorkspaceError(403, repo === viewer.did || !didPattern.test(repo ?? '')
-            ? 'That isn’t a document reference in this crate. Use the uri from list_documents or get_record.'
-            : 'You can only edit documents you wrote, and this one was written by another account. Save your version as a new document with add_record instead.',
-          repo === viewer.did || !didPattern.test(repo ?? '') ? 'bad_uri' : 'not_author');
-        }
+        const key = ownRecordKey(viewer, space, uri, crate, 'edit');
         const client = reader(viewer, space);
-        const { body } = await client.getRecord(collection, key, { repo, signal: AbortSignal.timeout(8000) });
-        const current = showRecord({ ...body, repo });
+        const { body } = await client.getRecord(collection, key, { repo: viewer.did, signal: AbortSignal.timeout(8000) });
+        const current = showRecord({ ...body, repo: viewer.did });
         if (!current) throw new WorkspaceError(404, 'Document unavailable.');
-        if (expectedCid && body.cid !== expectedCid) {
-          throw new WorkspaceError(409, 'This document changed since you read it (you sent CID ' + String(expectedCid).slice(0, 80) + ', it is now ' + body.cid + '). Read it again with get_record, re-apply your edit, and retry with the new CID.', 'stale_cid');
+        if (expectedCid && body.cid !== expectedCid) throw staleCid(expectedCid, body.cid, 'edit');
+        // An optional new path renames or moves the document in the same write,
+        // keeping its URI. Another document already at that path is a conflict.
+        const nextPath = path === undefined || path === null ? current.path : typeof path === 'string' ? path.trim() : path;
+        validDocument(nextPath, markdown);
+        if (nextPath !== current.path) {
+          const taken = (await indexed(viewer, space) ?? await records(viewer, space)).find(other => other.path === nextPath && other.uri !== uri);
+          if (taken) throw new WorkspaceError(409, 'Another document is already at ' + nextPath + '. Choose a different path.', 'path_taken');
         }
-        validDocument(current.path, markdown);
-        const record = { $type: collection, path: current.path, markdown, createdAt: current.createdAt };
+        const record = { $type: collection, path: nextPath, markdown, createdAt: current.createdAt };
         const result = await writeOwn(viewer, 'com.atproto.space.putRecord', { space, repo: viewer.did, collection, rkey: key, record });
         indexer?.changed(space);
-        return { uri, cid: result.cid };
+        return { uri, cid: result.cid, path: nextPath };
       }
       if (operation === 'search_crate') {
         if (typeof query !== 'string' || !query.trim() || query.length > 512) {

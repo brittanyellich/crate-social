@@ -13,6 +13,9 @@ let openRecord;
 let availableCrates = [];
 let crateFiles = [];
 let newFile = false;
+// Mirrors the document lexicon's markdown maxLength (UTF-8 bytes).
+const maxMarkdownBytes = 524288;
+const utf8 = new TextEncoder();
 let searchRequest = 0;
 // Set by the server when the crate index is on: one search call for all crates.
 let indexedSearch = false;
@@ -145,8 +148,21 @@ function renderMarkdown(id, markdown) {
 }
 
 function discardChanges() {
-  return element('editor').hidden || (newFile ? !element('draft').value && !element('new-path').value : element('draft').value === openRecord?.markdown) ||
+  return element('editor').hidden || (newFile ? !element('draft').value && !element('new-path').value
+    : element('draft').value === openRecord?.markdown && element('new-path').value.trim() === openRecord?.path) ||
     window.confirm('Discard your unsaved changes?');
+}
+
+function showDraftSize() {
+  const size = utf8.encode(element('draft').value).length;
+  const label = element('draft-size');
+  const over = size > maxMarkdownBytes;
+  label.classList.toggle('over', over);
+  label.classList.toggle('near', !over && size > maxMarkdownBytes * 0.9);
+  label.textContent = over
+    ? `Too large: ${size.toLocaleString()} of ${maxMarkdownBytes.toLocaleString()} bytes`
+    : `${size.toLocaleString()} of ${maxMarkdownBytes.toLocaleString()} bytes`;
+  element('save-document').disabled = over;
 }
 
 function closeEditor() {
@@ -309,6 +325,7 @@ function showDocument(record) {
     else file.removeAttribute('aria-current');
   }
   element('edit-document').hidden = !record.canEdit;
+  element('delete-document').hidden = !(hosted && record.canEdit);
   element('markdown').hidden = false;
   renderMarkdown('markdown', record.markdown);
   element('document').hidden = false;
@@ -342,11 +359,19 @@ element('edit-document').addEventListener('click', () => {
   element('edit-document').hidden = true;
   element('markdown').hidden = true;
   element('draft').value = openRecord.markdown;
+  // The path is editable too: changing it renames or moves the document in the same save.
+  element('new-path-label').hidden = !hosted;
+  element('new-path').required = hosted;
+  element('new-path').value = openRecord.path;
   renderMarkdown('edit-preview', openRecord.markdown);
+  showDraftSize();
   element('draft').focus();
 });
 
-element('draft').addEventListener('input', () => renderMarkdown('edit-preview', element('draft').value));
+element('draft').addEventListener('input', () => {
+  renderMarkdown('edit-preview', element('draft').value);
+  showDraftSize();
+});
 element('cancel-edit').addEventListener('click', action(() => {
   if (!discardChanges()) return;
   if (newFile) {
@@ -379,9 +404,12 @@ element('editor').addEventListener('submit', action(async () => {
       if (current !== view) return;
       await openDocument(uri);
     } else {
-      const receipt = await operation('update_record', { space, uri: record.uri, expectedCid: record.cid, markdown });
+      const newPath = path.value.trim();
+      const moving = hosted && newPath && newPath !== record.path;
+      const receipt = await operation('update_record', { space, uri: record.uri, expectedCid: record.cid, markdown, ...(moving && { path: newPath }) });
       if (current !== view) return;
       showDocument({ ...record, ...receipt, markdown });
+      if (moving) await loadFiles(space, current);
     }
     element('status').textContent = 'Document saved.';
     element('edit-document').focus();
@@ -404,6 +432,21 @@ element('copy-uri').addEventListener('click', action(async () => {
   element('status').textContent = 'Record URI copied.';
 }));
 
+element('delete-document').addEventListener('click', action(async () => {
+  const record = openRecord;
+  if (!record?.canEdit) return;
+  element('document-menu').open = false;
+  if (!window.confirm(`Delete ${record.path}? This can’t be undone.`)) return;
+  const space = selectedSpace;
+  const current = ++view;
+  await operation('delete_record', { space, uri: record.uri, expectedCid: record.cid });
+  if (current !== view) return;
+  clearDocument();
+  await loadFiles(space, current);
+  element('prompt').hidden = false;
+  element('status').textContent = 'Document deleted.';
+}));
+
 element('new-file').addEventListener('click', action(() => {
   if (!discardChanges()) return;
   view++;
@@ -422,6 +465,7 @@ element('new-file').addEventListener('click', action(() => {
   element('new-path-label').hidden = false;
   element('new-path').required = true;
   element('save-document').textContent = 'Save file';
+  showDraftSize();
   element('new-path').focus();
 }));
 

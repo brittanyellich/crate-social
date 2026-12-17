@@ -6,6 +6,8 @@
   --files: #fcfbfe;
   --ink: #1b1640;
   --muted: #5e5a78;
+  --warning: #8a4b00;
+  --danger: #b42318;
   --accent: #5b3fd9;
   --link: #4b32c3;
   --on-accent: #fff;
@@ -35,6 +37,8 @@
   --files: #181524;
   --ink: #ecebf7;
   --muted: #aaa6c4;
+  --warning: #f0b45a;
+  --danger: #ff8a80;
   --accent: #9d8cff;
   --link: #b8acff;
   --on-accent: #13111d;
@@ -61,6 +65,8 @@
     --files: #181524;
     --ink: #ecebf7;
     --muted: #aaa6c4;
+  --warning: #f0b45a;
+  --danger: #ff8a80;
     --accent: #9d8cff;
     --link: #b8acff;
     --on-accent: #13111d;
@@ -193,7 +199,11 @@ span.invited:not(.crate-icon) { border: 0; padding: 1px 7px; font-size: 11px; fo
 .editor-grid textarea, #edit-preview { width: 100%; min-height: 16rem; padding: .75rem; border: 1px solid var(--border); border-radius: 8px; }
 .editor-grid textarea { resize: vertical; background: var(--card); font: 13px/1.6 ui-monospace, monospace; }
 #edit-preview { background: var(--paper); }
-.editor-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
+.editor-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-top: 1rem; }
+.draft-size { margin-left: auto; color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
+.draft-size.near { color: var(--warning); }
+.draft-size.over { color: var(--danger); font-weight: 600; }
+.menu button.danger { color: var(--danger); }
 .login { max-width: 28rem; margin: clamp(2rem, 9vw, 6rem) auto; padding: 1.25rem; }
 .login h1 { font: 700 2.25rem "Space Grotesk", Inter, sans-serif; }
 .login label { display: block; margin: .85rem 0; }
