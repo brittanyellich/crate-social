@@ -63,13 +63,13 @@ test('configured hosted launcher preserves landing bytes and guards private rout
     assert.match(page, /data-auth-mode="atproto"/);
     const revision = page.match(/\/app\/crate\.js\?v=([0-9a-f]{12})"/)[1];
     assert.match(page, new RegExp('/app/crate\\.css\\?v=' + revision));
-    assert.match(page, new RegExp('modulepreload" href="/assets/markdown-it\\.js\\?v=' + revision));
+    assert.match(page, new RegExp('modulepreload" href="/app/markdown-it\\.js\\?v=' + revision));
     const immutable = 'public, max-age=31536000, immutable';
     const script = await request('/app/crate.js?v=' + revision);
     assert.equal(script.headers.get('cache-control'), immutable);
     assert.match(script.headers.get('content-type'), /text\/javascript/);
     const source = await script.text();
-    assert.ok(source.includes("from '/assets/markdown-it.js?v=" + revision + "'"));
+    assert.ok(source.includes("from '/app/markdown-it.js?v=" + revision + "'"));
     assert.ok(source.includes("from '/app/handle-typeahead.js?v=" + revision + "'"));
     assert.ok(source.includes("from '/app/crate-cache.js?v=" + revision + "'"));
     assert.match(page, new RegExp('modulepreload" href="/app/crate-cache\\.js\\?v=' + revision));
@@ -77,7 +77,11 @@ test('configured hosted launcher preserves landing bytes and guards private rout
     const styles = await (await request('/app/crate.css?v=' + revision)).text();
     assert.ok(styles.includes('fonts/inter.woff2?v=' + revision));
     assert.equal((await request('/app/fonts/inter.woff2?v=' + revision)).headers.get('cache-control'), immutable);
-    assert.equal((await request('/assets/markdown-it.js?v=' + revision)).headers.get('cache-control'), immutable);
+    const renderer = await request('/app/markdown-it.js?v=' + revision);
+    assert.equal(renderer.status, 200);
+    assert.match(renderer.headers.get('content-type'), /javascript/);
+    assert.equal(renderer.headers.get('cache-control'), immutable);
+    assert.equal(await renderer.text(), await (await request('/assets/markdown-it.js')).text());
     const stale = await request('/app/crate.js?v=000000000000');
     assert.equal(stale.headers.get('cache-control'), 'no-cache');
     assert.ok(stale.headers.get('etag'));
