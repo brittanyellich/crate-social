@@ -211,6 +211,14 @@
       </div>
     </div>
   </dialog>
+  <dialog id="approve-dialog" class="sheet" aria-labelledby="approve-title">
+    <div class="sheet-body">
+      <header><h2 id="approve-title">Approve an agent’s request</h2><button class="icon-button" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button></header>
+      <p id="approve-summary" class="approve-summary"></p>
+      <p class="sheet-note">An agent prepared this change. Nothing happens unless you approve it with your own account; for changes to a crate, only its owner can. Your account’s server will ask you to confirm.</p>
+      <div id="approve-actions" class="approve-actions"><button type="button" class="quiet" data-close>Cancel</button></div>
+    </div>
+  </dialog>
   <dialog id="agent-dialog" class="sheet" aria-labelledby="agent-title">
     <div class="sheet-body">
       <header><h2 id="agent-title">Add your agent</h2><button class="icon-button" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button></header>

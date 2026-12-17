@@ -61,7 +61,7 @@ written to that account's repository, signed as you.
    your account from the People panel at https://crate.social/app/.
 `;
 
-export function mcpRoutes({ origin, oauth, storage, scope, workspace, handleOf, agentOf = async () => ({}), indexedSearch = false }) {
+export function mcpRoutes({ origin, oauth, storage, scope, workspace, controls, handleOf, agentOf = async () => ({}), indexedSearch = false }) {
   const resource = origin + '/mcp';
   const resourceMetadata = origin + '/.well-known/oauth-protected-resource/mcp';
   const callback = origin + '/oauth/mcp-callback';
@@ -308,6 +308,14 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, handleOf, 
     hide_record: ['Hide a document from everyone in the crate but you. Only the crate’s owner. The document stays in its author’s account; unhide_record reverses it.', { space, uri }],
     unhide_record: ['Show a hidden document to the crate again. Only the crate’s owner.', { space, uri }],
     list_hidden: ['List the documents you have hidden in a crate. Only the crate’s owner.', { space }],
+    ...(controls && {
+      list_members: ['List a crate’s members and open invites. Only the crate’s owner or the owner’s verified agents.', { space }],
+      list_access_requests: ['List requests to add people or agents to a crate. The owner and the owner’s verified agents see all pending requests; a member sees only their own.', { space }],
+      invite_member: ['Prepare an invite for a handle. Only the crate’s owner or the owner’s verified agents can ask, and nothing changes until the owner opens the returned approvalUrl and approves with their own account.', { space, handle: z.string().min(1).max(256).describe('Handle such as alice.bsky.social') }],
+      remove_member: ['Prepare removing a member (or cancelling their invite). Only the crate’s owner or the owner’s verified agents can ask; it happens only after the owner approves the returned approvalUrl with their own account.', { space, did: z.string().max(2048).describe('The member’s DID from list_members') }],
+      approve_request: ['Prepare approving a pending person or agent request from list_access_requests. Only the crate’s owner or the owner’s verified agents can ask; it takes effect only when the owner approves the returned approvalUrl with their own account, so an agent can never approve itself.', { space, request: z.string().min(1).max(256) }],
+      create_crate: ['Prepare a new crate. Anyone signed in can ask; the crate is created, and owned, by whoever opens the returned approvalUrl and approves with their own account.', { name: z.string().min(1).max(120), kind: z.enum(['private', 'invite']).describe('private: just the owner; invite: shared with members') }],
+    }),
   };
 
   app.all('/mcp', openCors, json({ limit: '4mb' }), async (req, res) => {
@@ -332,7 +340,7 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, handleOf, 
     for (const [operation, [description, inputSchema]] of Object.entries(tools)) {
       server.registerTool(operation, { description, inputSchema }, async args => {
         try {
-          const result = await workspace.run(viewer, indexedSearch && operation === 'search_crate' && !args.space ? 'search' : operation, args);
+          const result = controls?.has(operation) ? await controls.run(viewer, operation, args) : await workspace.run(viewer, indexedSearch && operation === 'search_crate' && !args.space ? 'search' : operation, args);
           if (operation === 'list_crates' && !result.crates?.length) {
             result.hint = viewer.handle + ' isn’t in any crates yet. Ask a crate owner to add this account from People at ' + origin + '/app/.';
           }
