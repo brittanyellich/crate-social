@@ -3,7 +3,7 @@ import { Router, json, urlencoded } from 'express';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
-import { WorkspaceError } from './workspace.mjs';
+import { maxMarkdownBytes, reasonCode, WorkspaceError } from './workspace.mjs';
 
 // Agents connect to /mcp as themselves: an MCP client registers, then the
 // agent's own atproto account approves Crate on its own server. Crate keeps
@@ -295,14 +295,15 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, handleOf, 
 
   const space = z.string().max(2048).describe('The crate’s at:space URI from list_crates');
   const uri = z.string().max(4096).describe('The document URI from list_documents, search_crate or get_record');
+  const maxNote = 'Full Markdown text, at most ' + maxMarkdownBytes.toLocaleString('en-US') + ' bytes of UTF-8 (512 KB).';
   const tools = {
     list_crates: ['List the crates your account can read, with their names and whether you can write to them.', {}],
     list_documents: ['List every document in a crate (paths, authors and URIs, without the Markdown).', { space }],
     search_crate: ['Search a crate’s document paths and Markdown for keywords.', { space, query: z.string().min(1).max(512) }],
     get_record: ['Read one document’s Markdown, author and CID.', { space, uri }],
-    add_record: ['Save a new Markdown document to a crate, written as your account.', { space, path: z.string().min(1).max(512).describe('Relative path such as notes/plan.md'), markdown: z.string() }],
+    add_record: ['Save a new Markdown document to a crate, written as your account.', { space, path: z.string().min(1).max(512).describe('Relative path such as notes/plan.md'), markdown: z.string().describe(maxNote) }],
     ...(indexedSearch && { search_crate: ['Search document paths and Markdown for whole words and word starts (all words must match; path matches rank first). Omit space to search every crate you can read.', { space: space.optional(), query: z.string().min(1).max(512) }] }),
-    update_record: ['Replace the Markdown of a document you wrote. Pass the CID you read to avoid overwriting newer changes.', { space, uri, markdown: z.string(), expectedCid: z.string().max(256).optional() }],
+    update_record: ['Replace the Markdown of a document you wrote. Pass the CID you read to avoid overwriting newer changes.', { space, uri, markdown: z.string().describe(maxNote), expectedCid: z.string().max(256).optional() }],
   };
 
   app.all('/mcp', openCors, json({ limit: '1mb' }), async (req, res) => {
@@ -312,7 +313,7 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, handleOf, 
       viewer = await agent(req);
     } catch (error) {
       console.error('MCP auth failed:', error?.name, error?.message);
-      return res.status(503).json({ error: 'Crate is temporarily unavailable.' });
+      return res.status(503).json({ error: 'Crate is temporarily unavailable (' + reasonCode(error) + ').', code: reasonCode(error) });
     }
     if (!viewer) {
       return res.status(401).set('WWW-Authenticate', 'Bearer resource_metadata="' + resourceMetadata + '"')
@@ -333,8 +334,8 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, handleOf, 
           }
           return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
         } catch (error) {
-          const message = error instanceof WorkspaceError ? error.message
-            : ['RecordNotFound', 'RepoNotFound'].includes(error?.error) ? 'Document unavailable.' : 'Crate is temporarily unavailable.';
+          const message = error instanceof WorkspaceError ? error.message + (error.code ? ' [' + error.code + ']' : '')
+            : ['RecordNotFound', 'RepoNotFound'].includes(error?.error) ? 'Document unavailable. [not_found]' : 'Crate is temporarily unavailable. [' + reasonCode(error) + ']';
           if (!(error instanceof WorkspaceError)) console.error('MCP tool failed:', operation, error?.name, error?.message);
           return { isError: true, content: [{ type: 'text', text: message }] };
         }

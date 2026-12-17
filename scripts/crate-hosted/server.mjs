@@ -85,7 +85,14 @@ app.get('/assets/markdown-it.js', (req, res) =>
   res.set('Cache-Control', cacheFor(req)).type('text/javascript').send(markdownIt));
 app.get(['/library', '/library.html'], (_req, res) => res.redirect(302, '/app/'));
 app.use(express.static(marketing));
-app.use((error, _req, res, _next) => (console.error('Request failed:', error?.name, error?.message), res.status(503)).json({ error: 'Crate is temporarily unavailable.' }));
+app.use((error, _req, res, _next) => {
+  console.error('Request failed:', error?.name, error?.message);
+  if (error?.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'That request is too large for Crate (the limit is ' + error.limit + ' bytes). Nothing was saved.', code: 'request_too_large' });
+  }
+  const code = typeof error?.name === 'string' && /^[A-Za-z]{1,40}$/.test(error.name) ? error.name : 'Error';
+  return res.status(503).json({ error: 'Crate is temporarily unavailable (' + code + ').', code });
+});
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.CRATE_LISTEN_HOST ?? '127.0.0.1';

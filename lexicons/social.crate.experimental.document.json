@@ -18,7 +18,7 @@
           },
           "markdown": {
             "type": "string",
-            "maxLength": 65536,
+            "maxLength": 524288,
             "description": "Markdown source text."
           },
           "createdAt": {
