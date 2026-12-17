@@ -11,7 +11,9 @@
     { "pattern": "crate.social/oauth/*", "zone_name": "crate.social" },
     { "pattern": "crate.social/api/*", "zone_name": "crate.social" },
     { "pattern": "crate.social/assets/markdown-it.js", "zone_name": "crate.social" },
-    { "pattern": "crate.social/mcp", "zone_name": "crate.social" },
+    // Wildcard so /mcp?codemode=false (OpenCode) and /mcp/ reach the Worker;
+    // an exact pattern misses any query string and falls through to the static host.
+    { "pattern": "crate.social/mcp*", "zone_name": "crate.social" },
     { "pattern": "crate.social/.well-known/oauth-*", "zone_name": "crate.social" }
   ],
   "containers": [
