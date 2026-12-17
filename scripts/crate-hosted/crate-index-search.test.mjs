@@ -107,3 +107,35 @@ test('flag off: no search operation, search_crate is the live scan', async () =>
   const a = await off.run(viewer(alice), 'search_crate', { space: team, query: 'oadma' });
   assert.deepEqual(paths(a).sort(), ['notes/standup.md', 'plans/roadmap.md'], 'substring match, as before');
 });
+
+test('canEdit agrees across list_documents, search_crate and search for owner, editor and reader, with and without the index', async () => {
+  const host = fakeSpaceHost();
+  const owner = 'did:plc:owner', editor = 'did:plc:editor', reader = 'did:plc:reader';
+  const roles = { [owner]: { mode: 'owned' }, [editor]: { mode: 'invited', write: true }, [reader]: { mode: 'invited' } };
+  const base = host.discovery([team], { [team]: 'Team' });
+  const as = (did, crate) => crate && { ...crate, ...roles[did] };
+  const discovery = {
+    async check(v, space) { const r = await base.check(v, space); return { ...r, crate: as(v.did, r.crate) }; },
+    async list(v) { const r = await base.list(v); return { ...r, crates: r.crates.map(c => as(v.did, c)) }; },
+    forget() {},
+  };
+  const handleOf = async did => did;
+  const indexer = createCrateIndexer({ key: randomBytes(32), call: remoteIndex('http://crate-index.internal', memoryIndexes().fetch), reader: host.reader, log: () => {} });
+  const indexed = createHostedWorkspace({ discovery, reader: host.reader, handleOf, indexer, log: () => {} });
+  const live = createHostedWorkspace({ discovery, reader: host.reader, handleOf });
+  for (const did of [owner, editor, reader]) {
+    host.allow(team, did);
+    host.put(did, rkey(), { path: did.split(':').pop() + '/roadmap.md', markdown: 'roadmap', createdAt: '2026-06-01T00:00:00.000Z' });
+  }
+  const edits = matches => Object.fromEntries(matches.map(m => [m.uri, m.canEdit]));
+  for (const did of [owner, editor, reader]) {
+    for (const workspace of [indexed, live]) {
+      const listed = edits((await workspace.run(viewer(did), 'list_documents', { space: team })).documents);
+      assert.deepEqual(edits((await workspace.run(viewer(did), 'search_crate', { space: team, query: 'roadmap' })).matches), listed);
+      if (workspace === indexed) assert.deepEqual(edits((await workspace.run(viewer(did), 'search', { query: 'roadmap' })).matches), listed);
+      const documents = (await workspace.run(viewer(did), 'list_documents', { space: team })).documents;
+      assert.deepEqual(documents.filter(d => d.authorDid === did).map(d => d.canEdit), [did !== reader], did);
+      assert.equal(Object.values(listed).filter(Boolean).length, did === reader ? 0 : 1);
+    }
+  }
+});

@@ -163,6 +163,9 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
       .slice(0, 50).map(metadata);
   }
 
+  // One rule for every listing and search: you can edit your own documents in a crate you can write to.
+  const editable = (viewer, crate) => record => ({ ...record, canEdit: canWriteTo(crate) && record.authorDid === viewer.did });
+
   return {
     async run(viewer, operation, { space, uri, query, path, markdown, expectedCid, limit } = {}) {
       if (operation === 'list_crates') return discovery.list(viewer);
@@ -170,7 +173,8 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
         const crate = await find(viewer, space);
         const canWrite = canWriteTo(crate);
         return {
-          documents: await named((await indexed(viewer, space) ?? await records(viewer, space)).map(record => metadata({ ...record, canEdit: canWrite && record.authorDid === viewer.did }))),
+          documents: await named((await indexed(viewer, space) ?? await records(viewer, space))
+            .map(editable(viewer, crate)).map(metadata)),
           canWrite,
         };
       }
@@ -205,9 +209,10 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
         if (typeof query !== 'string' || !query.trim() || query.length > 512) {
           throw new WorkspaceError(400, 'Enter a search query.');
         }
-        await find(viewer, space);
+        const crate = await find(viewer, space);
         const hits = await searchIndexed(viewer, space, query);
-        return { matches: await named(hits ? hits.map(hit => metadata(hit.document)) : await searchLive(viewer, space, query)) };
+        const matches = hits ? hits.map(hit => metadata(hit.document)) : await searchLive(viewer, space, query);
+        return { matches: await named(matches.map(editable(viewer, crate))) };
       }
       // Across every crate the viewer is admitted to right now. Only with the
       // index; without it this operation doesn't exist.
@@ -223,7 +228,7 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
         await Promise.all(Array.from({ length: Math.min(32, crates.length) }, async () => {
           while (next < crates.length) {
             const crate = crates[next++];
-            const tag = document => ({ space: crate.space, crateName: crate.name, ...document });
+            const tag = document => ({ space: crate.space, crateName: crate.name, ...editable(viewer, crate)(document) });
             try {
               const hits = await searchIndexed(viewer, crate.space, query);
               if (hits) for (const hit of hits) found.push({ score: hit.score, match: tag(metadata(hit.document)) });
