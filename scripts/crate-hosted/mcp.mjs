@@ -303,7 +303,8 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, handleOf, 
     get_record: ['Read one document’s Markdown, author and CID.', { space, uri }],
     add_record: ['Save a new Markdown document to a crate, written as your account.', { space, path: z.string().min(1).max(512).describe('Relative path such as notes/plan.md'), markdown: z.string().describe(maxNote) }],
     ...(indexedSearch && { search_crate: ['Search document paths and Markdown for whole words and word starts (all words must match; path matches rank first). Omit space to search every crate you can read.', { space: space.optional(), query: z.string().min(1).max(512) }] }),
-    update_record: ['Replace the Markdown of a document you wrote. Pass the CID you read to avoid overwriting newer changes.', { space, uri, markdown: z.string().describe(maxNote), expectedCid: z.string().max(256).optional() }],
+    update_record: ['Replace the Markdown of a document you wrote, and optionally rename or move it to a new path in the same save (its uri stays the same). Pass the CID you read to avoid overwriting newer changes.', { space, uri, markdown: z.string().describe(maxNote), expectedCid: z.string().max(256).optional(), path: z.string().min(1).max(512).optional().describe('New relative path, to rename or move the document') }],
+    delete_record: ['Delete a document you wrote. Pass the CID you read with get_record, so a document that changed since is never deleted.', { space, uri, expectedCid: z.string().min(1).max(256) }],
   };
 
   app.all('/mcp', openCors, json({ limit: '4mb' }), async (req, res) => {

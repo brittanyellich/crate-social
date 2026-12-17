@@ -132,7 +132,7 @@ test('an agent signs in as its own account, calls tools as itself, refreshes and
     assert.equal(replay.status, 400, 'codes are single-use');
 
     const listed = await (await f.call('/mcp', rpc(tokens.access_token, 'tools/list'))).json();
-    assert.deepEqual(listed.result.tools.map(tool => tool.name).sort(), ['add_record', 'get_record', 'list_crates', 'list_documents', 'search_crate', 'update_record']);
+    assert.deepEqual(listed.result.tools.map(tool => tool.name).sort(), ['add_record', 'delete_record', 'get_record', 'list_crates', 'list_documents', 'search_crate', 'update_record']);
     const crates = await (await f.call('/mcp', rpc(tokens.access_token, 'tools/call', { name: 'list_crates', arguments: {} }))).json();
     assert.equal(crates.result.structuredContent.crates[0].name, 'Book club');
     assert.deepEqual(f.calls.at(-1).slice(0, 2), ['list_crates', agentDid], 'tools run as the agent’s own account');
