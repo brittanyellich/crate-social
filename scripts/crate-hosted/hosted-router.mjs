@@ -5,7 +5,7 @@ import { actorGroups, clientScope, createDiscovery, discoveryScope, groupCreatio
 import { agentBinding, agentFields, agentLister, agentVerifier } from './agents.mjs';
 import { handleResolver } from './handles.mjs';
 import { publicFetch } from './public-network.mjs';
-import { inviteAcceptance, inviteRequests, ownedStore, ownerActions, ownerScope, OwnerError } from './owned.mjs';
+import { hideStore, inviteAcceptance, inviteRequests, ownedStore, ownerActions, ownerScope, OwnerError } from './owned.mjs';
 import { discoveryRoutes } from './discovery-routes.mjs';
 import { createHostedWorkspace, readSpace, reasonCode, WorkspaceError } from './workspace.mjs';
 import { accessChangedHook, createCrateIndexer } from './crate-indexer.mjs';
@@ -100,7 +100,7 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
       : undefined,
   });
   const router = Router();
-  const workspace = createHostedWorkspace({ discovery, handleOf: handles, indexer });
+  const workspace = createHostedWorkspace({ discovery, handleOf: handles, indexer, hides: hideStore(storage) });
   router.use(mcpRoutes({ origin, oauth, storage, scope: discoveryScope(groupHosts), workspace, handleOf: handles, agentOf, indexedSearch: Boolean(indexer) }).router);
   router.use('/oauth', urlencoded({ extended: false, limit: '4kb' }));
   router.use(oauth.router);

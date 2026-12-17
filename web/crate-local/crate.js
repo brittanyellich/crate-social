@@ -115,7 +115,7 @@ function fileTree(files) {
       if (!parent.has(segment)) parent.set(segment, new Map());
       parent = parent.get(segment);
     }
-    parent.set(file.uri, { name, uri: file.uri });
+    parent.set(file.uri, { name, uri: file.uri, hidden: file.hidden === true });
   }
 
   function render(branch) {
@@ -133,6 +133,13 @@ function fileTree(files) {
         const file = button(entry.name, () => openDocument(entry.uri));
         file.prepend(icon('file'));
         file.dataset.uri = entry.uri;
+        if (entry.hidden) {
+          const tag = document.createElement('span');
+          tag.className = 'hidden-tag';
+          tag.textContent = 'Hidden';
+          file.classList.add('is-hidden');
+          file.append(tag);
+        }
         if (entry.uri === openRecord?.uri) file.setAttribute('aria-current', 'page');
         row.append(file);
       }
@@ -326,6 +333,11 @@ function showDocument(record) {
   }
   element('edit-document').hidden = !record.canEdit;
   element('delete-document').hidden = !(hosted && record.canEdit);
+  // Only the crate's owner hides documents from everyone else.
+  const owner = hosted && crate?.mode === 'owned';
+  element('hide-document').hidden = !owner;
+  element('hide-document').textContent = record.hidden ? 'Unhide' : 'Hide from crate';
+  element('hidden-badge').hidden = !(owner && record.hidden);
   element('markdown').hidden = false;
   renderMarkdown('markdown', record.markdown);
   element('document').hidden = false;
@@ -430,6 +442,21 @@ element('copy-uri').addEventListener('click', action(async () => {
   await navigator.clipboard.writeText(openRecord.uri);
   element('document-menu').open = false;
   element('status').textContent = 'Record URI copied.';
+}));
+
+element('hide-document').addEventListener('click', action(async () => {
+  const record = openRecord;
+  if (!record) return;
+  element('document-menu').open = false;
+  const hiding = !record.hidden;
+  if (hiding && !window.confirm(`Hide ${record.path} from everyone in this crate but you? It stays in ${record.authorHandle}’s account, and you can unhide it.`)) return;
+  const space = selectedSpace;
+  const current = view;
+  await operation(hiding ? 'hide_record' : 'unhide_record', { space, uri: record.uri });
+  if (current !== view) return;
+  showDocument({ ...record, hidden: hiding });
+  await loadFiles(space, current);
+  element('status').textContent = hiding ? 'Document hidden from members.' : 'Document visible to members again.';
 }));
 
 element('delete-document').addEventListener('click', action(async () => {

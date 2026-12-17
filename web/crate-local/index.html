@@ -112,7 +112,7 @@
             <button id="manage-people" class="quiet" type="button" hidden><svg aria-hidden="true"><use href="#i-users"/></svg> People</button>
             <details id="document-menu">
               <summary class="quiet icon-button" aria-label="More actions"><svg aria-hidden="true"><use href="#i-more"/></svg></summary>
-              <div class="menu"><button id="copy-markdown" type="button">Copy Markdown</button><button id="copy-uri" type="button">Copy record URI</button><button id="delete-document" class="danger" type="button" hidden>Delete document</button></div>
+              <div class="menu"><button id="copy-markdown" type="button">Copy Markdown</button><button id="copy-uri" type="button">Copy record URI</button><button id="hide-document" type="button" hidden>Hide from crate</button><button id="delete-document" class="danger" type="button" hidden>Delete document</button></div>
             </details>
             <button id="edit-document" class="primary" type="button" hidden><svg aria-hidden="true"><use href="#i-edit"/></svg> Edit</button>
           </div>
@@ -121,6 +121,7 @@
           <div id="document-meta" class="document-meta">
             <span id="author-avatar" class="avatar"></span>
             <span id="attribution"></span>
+            <span id="hidden-badge" class="hidden-badge" hidden>Hidden from members</span>
             <span class="format">markdown</span>
           </div>
           <div id="markdown" class="markdown"></div>

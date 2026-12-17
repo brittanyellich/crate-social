@@ -68,6 +68,28 @@ export function ownedStore(storage, now = Date.now) {
   };
 }
 
+// The owner hide list, one entry per crate: documents its owner has hidden.
+// The documents themselves stay in their authors' accounts; Crate stops
+// showing them to anyone but the owner.
+export function hideStore(storage, now = Date.now) {
+  const hides = storage.scoped('registry', 'hide', forever);
+  const read = async space => (await hides.get(space))?.entries ?? {};
+  return {
+    async list(space) {
+      return new Set(Object.keys(await read(space)));
+    },
+    async hide(space, uri, by) {
+      const entries = await read(space);
+      if (!entries[uri]) await hides.set(space, { space, entries: { ...entries, [uri]: { by, at: new Date(now()).toISOString() } } });
+    },
+    async unhide(space, uri) {
+      const { [uri]: _dropped, ...entries } = await read(space);
+      if (Object.keys(entries).length) await hides.set(space, { space, entries });
+      else await hides.del(space);
+    },
+  };
+}
+
 // Owners have this on unless they turn it off: it only admits accounts bound
 // by ident.link to someone already in the crate, re-verified at approval.
 export const autoApprovesAgents = crate => crate.autoApproveAgents !== false;
