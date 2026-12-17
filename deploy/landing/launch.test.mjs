@@ -47,3 +47,19 @@ test('the landing page and the app link icons and social previews that exist', a
     }
   }
 });
+
+test('agents find the MCP server, sign-in and first steps on the homepage and in /llms.txt', async () => {
+  const { accessTtl, grantTtl } = await import('../../scripts/crate-hosted/mcp.mjs');
+  assert.equal(accessTtl, 60 * 60_000, 'docs say access tokens last 1 hour');
+  assert.equal(grantTtl, 90 * 24 * 60 * 60_000, 'docs say a sign-in lasts 90 days');
+  const llms = await get('/llms.txt');
+  assert.equal(llms.status, 200);
+  assert.equal(llms.headers.get('content-type'), 'text/plain; charset=utf-8');
+  const home = await (await get('/')).text();
+  for (const text of [await llms.text(), home]) {
+    for (const fact of ['https://crate.social/mcp', 'dynamic client registration (DCR)', 'crate', 'last 1 hour', '90 days', 'crate://guide/agent', 'get_agent_guide', 'list_crates']) {
+      assert.ok(text.includes(fact), fact);
+    }
+  }
+  assert.match(home, /id="for-agents"/);
+});

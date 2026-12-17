@@ -21,7 +21,8 @@
     { "pattern": "crate.social/icon-maskable-512.png", "zone_name": "crate.social" },
     { "pattern": "crate.social/og-image.png", "zone_name": "crate.social" },
     { "pattern": "crate.social/site.webmanifest", "zone_name": "crate.social" },
-    { "pattern": "crate.social/sitemap.xml", "zone_name": "crate.social" }
+    { "pattern": "crate.social/sitemap.xml", "zone_name": "crate.social" },
+    { "pattern": "crate.social/llms.txt", "zone_name": "crate.social" }
   ],
   "assets": {
     "directory": "./dist",

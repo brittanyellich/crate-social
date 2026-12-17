@@ -16,6 +16,7 @@ await cp(new URL('crate-social.svg', source), new URL('crate-social.svg', public
 await cp(new URL('icons/', source), dist, { recursive: true });
 await cp(new URL('favicon.ico', source), new URL('favicon.ico', dist));
 await cp(new URL('favicon.svg', source), new URL('favicon.svg', dist));
+await cp(new URL('llms.txt', source), new URL('llms.txt', dist));
 await writeFile(new URL('site.webmanifest', dist), JSON.stringify({
   name: 'Crate', short_name: 'Crate', description: 'A crate for your agent context on atproto.',
   start_url: '/app/', scope: '/', display: 'standalone', background_color: '#f8f7fc', theme_color: '#f8f7fc',

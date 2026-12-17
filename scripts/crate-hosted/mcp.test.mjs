@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import express from 'express';
-import { allowedRedirect, mcpRoutes } from './mcp.mjs';
+import { agentGuide, allowedRedirect, mcpRoutes } from './mcp.mjs';
 import { createOAuthStorage } from './oauth-storage.mjs';
 import { WorkspaceError } from './workspace.mjs';
 
@@ -132,7 +132,9 @@ test('an agent signs in as its own account, calls tools as itself, refreshes and
     assert.equal(replay.status, 400, 'codes are single-use');
 
     const listed = await (await f.call('/mcp', rpc(tokens.access_token, 'tools/list'))).json();
-    assert.deepEqual(listed.result.tools.map(tool => tool.name).sort(), ['add_record', 'delete_record', 'get_record', 'hide_record', 'list_crates', 'list_documents', 'list_hidden', 'search_crate', 'unhide_record', 'update_record']);
+    assert.deepEqual(listed.result.tools.map(tool => tool.name).sort(), ['add_record', 'delete_record', 'get_agent_guide', 'get_record', 'hide_record', 'list_crates', 'list_documents', 'list_hidden', 'search_crate', 'unhide_record', 'update_record']);
+    const guide = await (await f.call('/mcp', rpc(tokens.access_token, 'tools/call', { name: 'get_agent_guide', arguments: {} }))).json();
+    assert.equal(guide.result.content[0].text, agentGuide, 'the guide tool returns the resource text');
     const crates = await (await f.call('/mcp', rpc(tokens.access_token, 'tools/call', { name: 'list_crates', arguments: {} }))).json();
     assert.equal(crates.result.structuredContent.crates[0].name, 'Book club');
     assert.deepEqual(f.calls.at(-1).slice(0, 2), ['list_crates', agentDid], 'tools run as the agent’s own account');

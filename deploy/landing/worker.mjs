@@ -1,5 +1,5 @@
 export const ROOT_FILES = ['/favicon.ico', '/favicon.svg', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png',
-  '/icon-maskable-512.png', '/og-image.png', '/site.webmanifest', '/sitemap.xml'];
+  '/icon-maskable-512.png', '/og-image.png', '/site.webmanifest', '/sitemap.xml', '/llms.txt'];
 const SECURITY_HEADERS = {
   'Strict-Transport-Security': 'max-age=31536000',
   'X-Content-Type-Options': 'nosniff',
@@ -35,6 +35,7 @@ async function route(request, env) {
     const response = new Response(asset.body, asset);
     response.headers.set('Cache-Control', 'public, max-age=86400');
     if (url.pathname === '/site.webmanifest') response.headers.set('Content-Type', 'application/manifest+json');
+    if (url.pathname === '/llms.txt') response.headers.set('Content-Type', 'text/plain; charset=utf-8');
     return response;
   }
   // The catalog, directory, docs and account pages are retired; Crate is the app.

@@ -11,8 +11,8 @@ import { maxMarkdownBytes, reasonCode, WorkspaceError } from './workspace.mjs';
 // short-lived tokens for it, so every tool call reads and writes as the agent.
 const flowTtl = 10 * 60_000;
 const codeTtl = 60_000;
-const accessTtl = 60 * 60_000;
-const grantTtl = 90 * 24 * 60 * 60_000;
+export const accessTtl = 60 * 60_000;
+export const grantTtl = 90 * 24 * 60 * 60_000;
 const identifierPattern = /^(?:did:[a-z0-9]+:[A-Za-z0-9.:%_-]+|(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*)$/i;
 const challengePattern = /^[A-Za-z0-9_-]{43}$/;
 const verifierPattern = /^[A-Za-z0-9._~-]{43,128}$/;
@@ -297,6 +297,7 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, controls, 
   const uri = z.string().max(4096).describe('The document URI from list_documents, search_crate or get_record');
   const maxNote = 'Full Markdown text, at most ' + maxMarkdownBytes.toLocaleString('en-US') + ' bytes of UTF-8 (512 KB).';
   const tools = {
+    get_agent_guide: ['Read the Crate agent guide (the same text as the crate://guide/agent resource). Call it first if your client can’t read resources.', {}],
     list_crates: ['List the crates your account can read, with their names and whether you can write to them. Anyone signed in.', {}],
     list_documents: ['List every document in a crate (paths, authors and URIs, without the Markdown). Anyone who can read the crate. Documents the owner hid are left out, except for the owner, who sees them with hidden: true.', { space }],
     search_crate: ['Search a crate’s document paths and Markdown for keywords. Anyone who can read the crate; hidden documents are left out except for the owner.', { space, query: z.string().min(1).max(512) }],
@@ -333,13 +334,14 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, controls, 
     }
     if (req.method !== 'POST') return res.set('Allow', 'POST').sendStatus(405);
     const server = new McpServer({ name: 'crate', version: '1.0.0' }, {
-      instructions: 'You are signed in to Crate as ' + viewer.handle + '. Read crate://guide/agent, then call list_crates before choosing where to read or save.',
+      instructions: 'You are signed in to Crate as ' + viewer.handle + '. Read crate://guide/agent (or call get_agent_guide), then call list_crates before choosing where to read or save.',
     });
     server.registerResource('agent-guide', 'crate://guide/agent', { title: 'Crate agent guide', mimeType: 'text/markdown' },
       async () => ({ contents: [{ uri: 'crate://guide/agent', mimeType: 'text/markdown', text: agentGuide }] }));
     for (const [operation, [description, inputSchema]] of Object.entries(tools)) {
       server.registerTool(operation, { description, inputSchema }, async args => {
         try {
+          if (operation === 'get_agent_guide') return { content: [{ type: 'text', text: agentGuide }] };
           const result = controls?.has(operation) ? await controls.run(viewer, operation, args) : await workspace.run(viewer, indexedSearch && operation === 'search_crate' && !args.space ? 'search' : operation, args);
           if (operation === 'list_crates' && !result.crates?.length) {
             result.hint = viewer.handle + ' isn’t in any crates yet. Ask a crate owner to add this account from People at ' + origin + '/app/.';
