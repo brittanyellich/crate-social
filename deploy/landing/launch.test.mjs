@@ -47,3 +47,27 @@ test('the landing page and the app link icons and social previews that exist', a
     }
   }
 });
+
+test('the homepage, /llms.txt and the MCP instructions tell agents the same verified facts', async () => {
+  const { accessTtl, grantTtl, CRATE, RULES, serverInstructions, maxMcpRequest } = await import('../../scripts/crate-hosted/for-agents.mjs');
+  const { maxMarkdownBytes } = await import('../../scripts/crate-hosted/workspace.mjs');
+  assert.equal(accessTtl, 60 * 60_000, 'docs say access tokens last 1 hour');
+  assert.equal(grantTtl, 90 * 24 * 60 * 60_000, 'docs say a sign-in lasts 90 days');
+  assert.equal(maxMarkdownBytes, 512 * 1024, 'docs say 512 KB of Markdown');
+  assert.equal(maxMcpRequest, '4mb', 'docs say a 4 MB request body');
+  const llms = await get('/llms.txt');
+  assert.equal(llms.status, 200);
+  assert.equal(llms.headers.get('content-type'), 'text/plain; charset=utf-8');
+  const home = await (await get('/')).text();
+  assert.match(home, /id="for-agents"/);
+  assert.doesNotMatch(home, /<!-- for-agents -->/);
+  const instructions = serverInstructions(CRATE, 'agent.example.com');
+  for (const text of [await llms.text(), home, instructions]) {
+    for (const fact of ['crate://guide/agent', 'get_agent_guide', 'list_crates', '512 KB', '?codemode=false']) assert.ok(text.includes(fact), fact);
+  }
+  for (const text of [await (await get('/llms.txt')).text(), home]) {
+    for (const fact of ['https://crate.social/mcp', 'Dynamic Client Registration (DCR)', 'PKCE (S256)', 'crate', '1 hour', '90 days',
+      'https://crate.social/.well-known/oauth-protected-resource/mcp']) assert.ok(text.includes(fact), fact);
+  }
+  assert.equal(RULES.length, 3);
+});

@@ -958,6 +958,15 @@
       .close .ctas { justify-content: center; margin-top: 24px; }
       .app-links { display:flex;flex-wrap:wrap;justify-content:center;gap:0.65rem 1.1rem;font-size:0.875rem;line-height:1.6; padding: 1.5rem 1rem 2rem; }
       .app-links a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+      .agents { max-width: 44rem; margin: 0 auto; padding: 0 24px 96px; scroll-margin-top: 112px; }
+      .agents h2 { font-size: clamp(1.6rem, 4vw, 2.2rem); margin: 0 0 12px; }
+      .agents dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 16px 0; background: var(--card); border: 1px solid color-mix(in srgb, var(--muted) 30%, transparent); border-radius: 16px; padding: 20px; }
+      .agents dt { color: var(--muted); }
+      .agents dd { margin: 0; overflow-wrap: anywhere; }
+      .agents code { font-size: 0.95em; }
+      .agents .rules { padding-left: 1.2em; color: var(--muted); }
+      .agents .rules li { margin: 6px 0; }
+      @media (max-width: 560px) { .agents dl { grid-template-columns: 1fr; } .agents dd { margin-bottom: 8px; } }
     </style>
   </head>
   <body>
@@ -1899,6 +1908,8 @@
         </div>
       </div>
     </section>
+
+    <!-- for-agents -->
 
     <section class="close" aria-label="Get started">
       <h2>Start a crate</h2>

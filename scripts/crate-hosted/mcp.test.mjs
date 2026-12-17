@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import express from 'express';
-import { allowedRedirect, mcpRoutes } from './mcp.mjs';
+import { agentGuide, allowedRedirect, mcpRoutes } from './mcp.mjs';
 import { createOAuthStorage } from './oauth-storage.mjs';
 import { WorkspaceError } from './workspace.mjs';
 
@@ -118,6 +118,8 @@ test('publishes protected-resource and authorization-server metadata, and challe
     const anonymous = await f.call('/mcp', rpc('x'.repeat(43), 'tools/list'));
     assert.equal(anonymous.status, 401);
     assert.match(anonymous.headers.get('www-authenticate'), /resource_metadata="https:\/\/crate\.test\/\.well-known\/oauth-protected-resource\/mcp"/);
+    assert.match(anonymous.headers.get('www-authenticate'), /^Bearer error="invalid_token", /);
+    assert.equal((await anonymous.clone().json()).resource_metadata, 'https://crate.test/.well-known/oauth-protected-resource/mcp');
   } finally { f.close(); }
 });
 
@@ -132,7 +134,9 @@ test('an agent signs in as its own account, calls tools as itself, refreshes and
     assert.equal(replay.status, 400, 'codes are single-use');
 
     const listed = await (await f.call('/mcp', rpc(tokens.access_token, 'tools/list'))).json();
-    assert.deepEqual(listed.result.tools.map(tool => tool.name).sort(), ['add_record', 'delete_record', 'get_record', 'hide_record', 'list_crates', 'list_documents', 'list_hidden', 'search_crate', 'unhide_record', 'update_record']);
+    assert.deepEqual(listed.result.tools.map(tool => tool.name).sort(), ['add_record', 'delete_record', 'get_agent_guide', 'get_record', 'hide_record', 'list_crates', 'list_documents', 'list_hidden', 'search_crate', 'unhide_record', 'update_record']);
+    const guide = await (await f.call('/mcp', rpc(tokens.access_token, 'tools/call', { name: 'get_agent_guide', arguments: {} }))).json();
+    assert.equal(guide.result.content[0].text, agentGuide, 'the guide tool returns the resource text');
     const crates = await (await f.call('/mcp', rpc(tokens.access_token, 'tools/call', { name: 'list_crates', arguments: {} }))).json();
     assert.equal(crates.result.structuredContent.crates[0].name, 'Book club');
     assert.deepEqual(f.calls.at(-1).slice(0, 2), ['list_crates', agentDid], 'tools run as the agent’s own account');
