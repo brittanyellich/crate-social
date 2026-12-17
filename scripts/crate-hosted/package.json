@@ -13,7 +13,7 @@
     "@modelcontextprotocol/sdk": "1.32.2",
     "express": "5.2.1",
     "ipaddr.js": "2.3.0",
-    "undici": "7.28.0",
+    "undici": "7.30.5",
     "zod": "4.6.7"
   },
   "devDependencies": {

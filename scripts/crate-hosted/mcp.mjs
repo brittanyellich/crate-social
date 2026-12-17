@@ -39,6 +39,20 @@ export function allowedRedirect(uri) {
   return /^[a-z][a-z0-9+.-]*\.[a-z0-9+.-]+:$/.test(url.protocol);
 }
 
+// Anyone can register a client, so the consent page names where the code goes.
+export function redirectTarget(uri) {
+  const url = new URL(uri);
+  if (url.protocol === 'http:') return { local: true, label: 'an app on this device (' + url.host + ')' };
+  if (url.protocol === 'https:') return { local: false, label: url.host };
+  return { local: true, label: 'the app registered for ' + url.protocol };
+}
+
+function redirectNotice(uri) {
+  const target = redirectTarget(uri);
+  return '<p class="mcp-redirect' + (target.local ? '' : ' is-remote') + '">After you approve, Crate will send access to <strong>' + escape(target.label) + '</strong>.' +
+    (target.local ? '' : ' This is a website, not an app on your device. Only continue if you trust it and expected to connect it.') + '</p>';
+}
+
 export const agentGuide = `# Use Crate from an agent
 
 You are connected to Crate as your own atproto account. Everything you read is
@@ -142,13 +156,13 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, controls, 
     if (checked.redirect) return res.redirect(303, checked.redirect);
     const flow = token();
     await storage.scoped(flow, 'pending', Date.now() + flowTtl).set('current', checked.request);
-    const hint = typeof req.query.login_hint === 'string' && identifierPattern.test(req.query.login_hint.replace(/^@/, '')) ? req.query.login_hint.replace(/^@/, '') : '';
     res.cookie(flowCookie, flow, { ...cookieOptions, maxAge: flowTtl });
     return page(res, 200, 'Connect an agent',
       '<h1>Sign your agent in</h1>' +
-      '<p>Connecting <strong>' + escape(checked.client.client_name) + '</strong> to Crate. Enter your agent’s handle (e.g. otto.yourhandle), not your own.</p>' +
+      '<p>Connecting <strong>' + escape(checked.client.client_name) + '</strong> <span class="unverified">(unverified name, chosen by the app)</span> to Crate. Enter your agent’s handle (e.g. otto.yourhandle), not your own.</p>' +
+      redirectNotice(checked.request.redirectUri) +
       '<form method="post" action="/oauth/mcp/authorize" class="mcp-connect"><label for="mcp-identifier">Agent’s handle</label><div class="handle-field"><span aria-hidden="true">@</span>' +
-      '<input id="mcp-identifier" name="identifier" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="otto.yourhandle" aria-describedby="mcp-identity" value="' + escape(hint) + '"></div>' +
+      '<input id="mcp-identifier" name="identifier" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="otto.yourhandle" aria-describedby="mcp-identity"></div>' +
       '<div id="mcp-identity" class="mcp-identity" aria-live="polite"></div>' +
       '<button class="primary" type="submit">Continue</button></form>' +
       '<p class="hint">It will see the crates the agent’s account is a member of, and anything it saves is written to that account. Not your agent? Close this page. You can disconnect it at any time from the agent’s MCP settings.</p>');
