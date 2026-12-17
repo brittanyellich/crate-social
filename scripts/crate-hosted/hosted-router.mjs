@@ -7,7 +7,7 @@ import { handleResolver } from './handles.mjs';
 import { publicFetch } from './public-network.mjs';
 import { inviteAcceptance, inviteRequests, ownedStore, ownerActions, ownerScope, OwnerError } from './owned.mjs';
 import { discoveryRoutes } from './discovery-routes.mjs';
-import { createHostedWorkspace, readSpace, WorkspaceError } from './workspace.mjs';
+import { createHostedWorkspace, readSpace, reasonCode, WorkspaceError } from './workspace.mjs';
 import { accessChangedHook, createCrateIndexer } from './crate-indexer.mjs';
 import { mcpRoutes } from './mcp.mjs';
 
@@ -15,6 +15,12 @@ import { mcpRoutes } from './mcp.mjs';
 // A removal made outside this server (on the PDS or Group Host) takes effect
 // within this window; removals made here take effect immediately.
 export const accessCheckTtlMs = 30_000;
+
+// Writes carry a whole document (up to 512 KB of Markdown, JSON-escaped);
+// every other operation stays small.
+const smallBody = json({ limit: '8kb' }), documentBody = json({ limit: '4mb' });
+export const operationBody = (req, res, next) =>
+  (['add_record', 'update_record'].includes(req.params.name) ? documentBody : smallBody)(req, res, next);
 
 export async function createHostedCrateRouter({ origin, keys, storage, entries, groupHosts, index }) {
   const registry = communityRegistry(storage);
@@ -175,7 +181,7 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
     if (!viewer) return res.status(401).json({ error: 'Sign in to see your Crates.' });
     return res.json({ did: viewer.did, handle: viewer.handle, ...(await handles.profile(viewer.did)), ...(await agentOf(viewer.did)), canCreateCommunity: groupHosts.length > 0, ...(indexer && { indexedSearch: true }) });
   });
-  router.post('/api/operations/:name', json({ limit: '8kb' }), async (req, res) => {
+  router.post('/api/operations/:name', operationBody, async (req, res) => {
     if (req.headers.origin !== origin) return res.sendStatus(403);
     const viewer = await oauth.viewer(req);
     if (!viewer) return res.status(401).json({ error: 'Sign in to see your Crates.' });
@@ -183,11 +189,12 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
       const handler = Object.hasOwn(extra, req.params.name) ? extra[req.params.name] : undefined;
       return res.json(handler ? await handler(viewer, req.body ?? {}) : await workspace.run(viewer, req.params.name, req.body ?? {}));
     } catch (error) {
-      if (error instanceof WorkspaceError) return res.status(error.status).json({ error: error.message });
+      if (error instanceof WorkspaceError) return res.status(error.status).json({ error: error.message, ...(error.code && { code: error.code }) });
       if (['RecordNotFound', 'RepoNotFound'].includes(error.error)) {
         return res.status(404).json({ error: 'Document unavailable.' });
       }
-      return res.status(503).json({ error: 'Crate access is temporarily unavailable.' });
+      console.error('Operation failed:', req.params.name, reasonCode(error), error?.message);
+      return res.status(503).json({ error: 'Crate access is temporarily unavailable (' + reasonCode(error) + ').', code: reasonCode(error) });
     }
   });
   return router;

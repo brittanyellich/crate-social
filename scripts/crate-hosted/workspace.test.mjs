@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createHostedWorkspace } from './workspace.mjs';
+import { createHostedWorkspace, maxMarkdownBytes } from './workspace.mjs';
 
 test('read-only workspace checks current discovery before using a reader', async () => {
   const space = 'at:space/did:plc:owner/social.crate.experimental.documents/notes';
@@ -159,4 +159,24 @@ test('opening a crate checks access once, for that crate only, and lists writers
   assert.deepEqual(documents.map(doc => doc.path).sort(), ['a.md', 'b.md', 'c.md']);
   assert.ok(documents.every(doc => doc.markdown === undefined));
   await assert.rejects(workspace.run({ did: 'did:plc:a' }, 'list_documents', { space: space + 'x' }), { status: 403 });
+});
+
+test('documents up to the 512 KB limit save; larger ones are refused before writing with the size and the limit', async () => {
+  const space = 'at:space/did:plc:group/social.crate.experimental.documents/team';
+  const writes = [];
+  const viewer = { did: 'did:plc:member', session: { async fetchHandler(path, init) {
+    writes.push(JSON.parse(init.body).record.markdown.length);
+    return Response.json({ uri: 'at://did:plc:member/social.crate.experimental.document/3mbyjror2u222', cid: 'bafy' });
+  } } };
+  const workspace = createHostedWorkspace({
+    handleOf: async did => did,
+    discovery: { async list() { return { crates: [{ space, mode: 'group' }], incomplete: false }; } },
+    reader() { throw new Error('unused'); },
+  });
+  assert.equal(maxMarkdownBytes, 524288);
+  await workspace.run(viewer, 'add_record', { space, path: 'big.md', markdown: 'x'.repeat(150_000) });
+  await workspace.run(viewer, 'add_record', { space, path: 'max.md', markdown: 'x'.repeat(maxMarkdownBytes) });
+  await assert.rejects(workspace.run(viewer, 'add_record', { space, path: 'over.md', markdown: 'é'.repeat(maxMarkdownBytes / 2 + 1) }),
+    { status: 413, code: 'too_large', message: /too large: 524,290 of 524,288 bytes/ });
+  assert.deepEqual(writes, [150_000, maxMarkdownBytes]);
 });

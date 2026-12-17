@@ -20,9 +20,10 @@ function toSpaceUri(space, uri, repo) {
 }
 
 export class WorkspaceError extends Error {
-  constructor(status, message) {
+  constructor(status, message, code) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -51,8 +52,10 @@ function validDocument(path, markdown) {
       /[\\\x00-\x1f\x7f]/.test(path) || path.split('/').some(segment => !segment.trim() || segment === '.' || segment === '..')) {
     throw new WorkspaceError(400, 'Enter a file path like notes/plan.md.');
   }
-  if (typeof markdown !== 'string' || Buffer.byteLength(markdown) > limits.markdown.maxLength) {
-    throw new WorkspaceError(400, 'The document is too long.');
+  if (typeof markdown !== 'string') throw new WorkspaceError(400, 'The document needs Markdown text.', 'invalid_markdown');
+  const size = Buffer.byteLength(markdown);
+  if (size > limits.markdown.maxLength) {
+    throw new WorkspaceError(413, `The document is too large: ${size.toLocaleString('en-US')} of ${limits.markdown.maxLength.toLocaleString('en-US')} bytes (UTF-8). Shorten it or split it into smaller documents. Nothing was saved.`, 'too_large');
   }
 }
 
@@ -63,13 +66,19 @@ async function writeOwn(viewer, nsid, body) {
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {
     console.error('Crate write failed:', nsid, response.status, result.error, result.message);
-    throw new WorkspaceError(response.status === 403 ? 403 : 503, 'The document could not be saved.');
+    const why = typeof result.error === 'string' && /^[A-Za-z]{1,64}$/.test(result.error) ? result.error : 'HTTP ' + response.status;
+    throw new WorkspaceError(response.status === 403 ? 403 : 503, `Your account’s server refused the save (${why}). Nothing was changed.`, 'pds_' + why.replace(' ', '_'));
   }
   return result;
 }
 
 // `indexer` (crate-indexer.mjs) is set only when CRATE_INDEX_ENABLED is on and
 // the key is valid; without it every path is the live scan.
+export const maxMarkdownBytes = limits.markdown.maxLength;
+
+// A short, safe reason code for an unexpected error: its class name, never its message.
+export const reasonCode = error => (typeof error?.name === 'string' && /^[A-Za-z]{1,40}$/.test(error.name) ? error.name : 'Error');
+
 export function createHostedWorkspace({ discovery, reader = readSpace, handleOf = handleResolver(), indexer, log = console.error }) {
   const named = async items => Promise.all(items.map(async item => ({ ...item, authorHandle: await handleOf(item.authorDid) })));
   async function find(viewer, space) {
@@ -163,6 +172,9 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
       .slice(0, 50).map(metadata);
   }
 
+  // One rule for every listing and search: you can edit your own documents in a crate you can write to.
+  const editable = (viewer, crate) => record => ({ ...record, canEdit: canWriteTo(crate) && record.authorDid === viewer.did });
+
   return {
     async run(viewer, operation, { space, uri, query, path, markdown, expectedCid, limit } = {}) {
       if (operation === 'list_crates') return discovery.list(viewer);
@@ -170,13 +182,14 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
         const crate = await find(viewer, space);
         const canWrite = canWriteTo(crate);
         return {
-          documents: await named((await indexed(viewer, space) ?? await records(viewer, space)).map(record => metadata({ ...record, canEdit: canWrite && record.authorDid === viewer.did }))),
+          documents: await named((await indexed(viewer, space) ?? await records(viewer, space))
+            .map(editable(viewer, crate)).map(metadata)),
           canWrite,
         };
       }
       if (operation === 'add_record' || operation === 'update_record') {
         const crate = await find(viewer, space);
-        if (!canWriteTo(crate)) throw new WorkspaceError(403, 'This Crate is read-only for you.');
+        if (!canWriteTo(crate)) throw new WorkspaceError(403, 'This Crate is read-only for you.', 'read_only');
         if (operation === 'add_record') {
           validDocument(path, markdown);
           const record = { $type: collection, path: path.trim(), markdown, createdAt: new Date().toISOString() };
@@ -186,14 +199,17 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
         }
         const [repo, nsid, key, ...rest] = (typeof uri === 'string' && uri.startsWith(space + '/') ? uri.slice(space.length + 1) : '').split('/');
         if (repo !== viewer.did || nsid !== collection || !recordKey.test(key ?? '') || rest.length) {
-          throw new WorkspaceError(403, 'You can only edit your own documents.');
+          throw new WorkspaceError(403, repo === viewer.did || !didPattern.test(repo ?? '')
+            ? 'That isn’t a document reference in this crate. Use the uri from list_documents or get_record.'
+            : 'You can only edit documents you wrote, and this one was written by another account. Save your version as a new document with add_record instead.',
+          repo === viewer.did || !didPattern.test(repo ?? '') ? 'bad_uri' : 'not_author');
         }
         const client = reader(viewer, space);
         const { body } = await client.getRecord(collection, key, { repo, signal: AbortSignal.timeout(8000) });
         const current = showRecord({ ...body, repo });
         if (!current) throw new WorkspaceError(404, 'Document unavailable.');
         if (expectedCid && body.cid !== expectedCid) {
-          throw new WorkspaceError(409, 'This document changed since you opened it. Reload and try again.');
+          throw new WorkspaceError(409, 'This document changed since you read it (you sent CID ' + String(expectedCid).slice(0, 80) + ', it is now ' + body.cid + '). Read it again with get_record, re-apply your edit, and retry with the new CID.', 'stale_cid');
         }
         validDocument(current.path, markdown);
         const record = { $type: collection, path: current.path, markdown, createdAt: current.createdAt };
@@ -205,9 +221,10 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
         if (typeof query !== 'string' || !query.trim() || query.length > 512) {
           throw new WorkspaceError(400, 'Enter a search query.');
         }
-        await find(viewer, space);
+        const crate = await find(viewer, space);
         const hits = await searchIndexed(viewer, space, query);
-        return { matches: await named(hits ? hits.map(hit => metadata(hit.document)) : await searchLive(viewer, space, query)) };
+        const matches = hits ? hits.map(hit => metadata(hit.document)) : await searchLive(viewer, space, query);
+        return { matches: await named(matches.map(editable(viewer, crate))) };
       }
       // Across every crate the viewer is admitted to right now. Only with the
       // index; without it this operation doesn't exist.
@@ -223,7 +240,7 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
         await Promise.all(Array.from({ length: Math.min(32, crates.length) }, async () => {
           while (next < crates.length) {
             const crate = crates[next++];
-            const tag = document => ({ space: crate.space, crateName: crate.name, ...document });
+            const tag = document => ({ space: crate.space, crateName: crate.name, ...editable(viewer, crate)(document) });
             try {
               const hits = await searchIndexed(viewer, crate.space, query);
               if (hits) for (const hit of hits) found.push({ score: hit.score, match: tag(metadata(hit.document)) });
