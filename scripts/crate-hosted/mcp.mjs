@@ -306,7 +306,7 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, handleOf, 
     update_record: ['Replace the Markdown of a document you wrote. Pass the CID you read to avoid overwriting newer changes.', { space, uri, markdown: z.string().describe(maxNote), expectedCid: z.string().max(256).optional() }],
   };
 
-  app.all('/mcp', openCors, json({ limit: '1mb' }), async (req, res) => {
+  app.all('/mcp', openCors, json({ limit: '4mb' }), async (req, res) => {
     res.set('Cache-Control', 'no-store');
     let viewer;
     try {

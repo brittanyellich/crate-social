@@ -18,7 +18,7 @@ export const accessCheckTtlMs = 30_000;
 
 // Writes carry a whole document (up to 512 KB of Markdown, JSON-escaped);
 // every other operation stays small.
-const smallBody = json({ limit: '8kb' }), documentBody = json({ limit: '2mb' });
+const smallBody = json({ limit: '8kb' }), documentBody = json({ limit: '4mb' });
 export const operationBody = (req, res, next) =>
   (['add_record', 'update_record'].includes(req.params.name) ? documentBody : smallBody)(req, res, next);
 

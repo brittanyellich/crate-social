@@ -16,6 +16,7 @@ test('document writes accept a large body; other operations stay capped at 8 KB'
     });
     for (const name of ['add_record', 'update_record']) {
       assert.deepEqual(await (await post(name, 'x'.repeat(524288))).json(), { bytes: 524288 });
+      assert.deepEqual(await (await post(name, '"'.repeat(524288))).json(), { bytes: 524288 }, 'escape-heavy Markdown at the limit');
     }
     const refused = await post('list_documents', 'x'.repeat(10_000));
     assert.equal(refused.status, 413);
