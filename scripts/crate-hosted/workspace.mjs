@@ -101,7 +101,9 @@ export const maxMarkdownBytes = limits.markdown.maxLength;
 // A short, safe reason code for an unexpected error: its class name, never its message.
 export const reasonCode = error => (typeof error?.name === 'string' && /^[A-Za-z]{1,40}$/.test(error.name) ? error.name : 'Error');
 
-export function createHostedWorkspace({ discovery, reader = readSpace, handleOf = handleResolver(), indexer, log = console.error }) {
+// `hides` (hideStore) is the owner hide list: documents a crate's owner has
+// hidden from everyone else. Without it nothing is hidden.
+export function createHostedWorkspace({ discovery, reader = readSpace, handleOf = handleResolver(), indexer, hides, log = console.error }) {
   const named = async items => Promise.all(items.map(async item => ({ ...item, authorHandle: await handleOf(item.authorDid) })));
   async function find(viewer, space) {
     const { crate, incomplete } = discovery.check
@@ -194,6 +196,24 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
       .slice(0, 50).map(metadata);
   }
 
+  // Hidden documents disappear for everyone but the crate's owner, who sees
+  // them marked hidden so they can be unhidden. Every read path goes through this.
+  const isOwner = crate => crate.mode === 'owned';
+  async function visible(crate, documents) {
+    const hidden = hides ? await hides.list(crate.space) : new Set();
+    if (!hidden.size) return documents;
+    return isOwner(crate)
+      ? documents.map(document => hidden.has(document.uri) ? { ...document, hidden: true } : document)
+      : documents.filter(document => !hidden.has(document.uri));
+  }
+  function documentKey(space, uri) {
+    const [repo, nsid, key, ...rest] = (typeof space === 'string' && typeof uri === 'string' && uri.startsWith(space + '/') ? uri.slice(space.length + 1) : '').split('/');
+    if (!didPattern.test(repo ?? '') || nsid !== collection || !recordKey.test(key ?? '') || rest.length) {
+      throw new WorkspaceError(400, 'That isn’t a document reference in this crate. Use the uri from list_documents or get_record.', 'bad_uri');
+    }
+    return { repo, key };
+  }
+
   // One rule for every listing and search: you can edit your own documents in a crate you can write to.
   const editable = (viewer, crate) => record => ({ ...record, canEdit: canWriteTo(crate) && record.authorDid === viewer.did });
 
@@ -213,12 +233,32 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
         return { deleted: uri };
       }
       if (operation === 'list_crates') return discovery.list(viewer);
+      if (operation === 'hide_record' || operation === 'unhide_record' || operation === 'list_hidden') {
+        const crate = await find(viewer, space);
+        if (!isOwner(crate) || !hides) {
+          throw new WorkspaceError(403, 'Only this crate’s owner can hide, unhide or list hidden documents.', 'not_owner');
+        }
+        if (operation === 'list_hidden') {
+          const hidden = await hides.list(space);
+          const documents = (await indexed(viewer, space) ?? await records(viewer, space)).filter(document => hidden.has(document.uri));
+          const found = new Set(documents.map(document => document.uri));
+          return {
+            documents: await named(documents.map(editable(viewer, crate)).map(metadata).map(document => ({ ...document, hidden: true }))),
+            // Hidden entries whose document was since deleted by its author.
+            missing: [...hidden].filter(uri => !found.has(uri)),
+          };
+        }
+        documentKey(space, uri);
+        if (operation === 'hide_record') await hides.hide(space, uri, viewer.did);
+        else await hides.unhide(space, uri);
+        return { uri, hidden: operation === 'hide_record' };
+      }
       if (operation === 'list_documents') {
         const crate = await find(viewer, space);
         const canWrite = canWriteTo(crate);
         return {
-          documents: await named((await indexed(viewer, space) ?? await records(viewer, space))
-            .map(editable(viewer, crate)).map(metadata)),
+          documents: await named(await visible(crate, (await indexed(viewer, space) ?? await records(viewer, space))
+            .map(editable(viewer, crate)).map(metadata))),
           canWrite,
         };
       }
@@ -258,7 +298,7 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
         const crate = await find(viewer, space);
         const hits = await searchIndexed(viewer, space, query);
         const matches = hits ? hits.map(hit => metadata(hit.document)) : await searchLive(viewer, space, query);
-        return { matches: await named(matches.map(editable(viewer, crate))) };
+        return { matches: await named(await visible(crate, matches.map(editable(viewer, crate)))) };
       }
       // Across every crate the viewer is admitted to right now. Only with the
       // index; without it this operation doesn't exist.
@@ -277,8 +317,10 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
             const tag = document => ({ space: crate.space, crateName: crate.name, ...editable(viewer, crate)(document) });
             try {
               const hits = await searchIndexed(viewer, crate.space, query);
-              if (hits) for (const hit of hits) found.push({ score: hit.score, match: tag(metadata(hit.document)) });
-              else for (const match of await searchLive(viewer, crate.space, query)) found.push({ score: 0, match: tag(match) });
+              const rows = hits ? hits.map(hit => ({ score: hit.score, match: tag(metadata(hit.document)) }))
+                : (await searchLive(viewer, crate.space, query)).map(match => ({ score: 0, match: tag(match) }));
+              const shown = new Map((await visible(crate, rows.map(row => row.match))).map(match => [match.uri, match]));
+              for (const row of rows) if (shown.has(row.match.uri)) found.push({ ...row, match: shown.get(row.match.uri) });
             } catch {
               incomplete = true;
             }
@@ -299,7 +341,9 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
         const { body } = await reader(viewer, space).getRecord(collection, key, { repo, signal: AbortSignal.timeout(8000) });
         const record = showRecord({ ...body, repo });
         if (!record || record.uri !== uri) throw new WorkspaceError(404, 'Document unavailable.');
-        return { ...record, authorHandle: await handleOf(repo), canEdit: canWriteTo(crate) && repo === viewer.did };
+        const [shown] = await visible(crate, [record]);
+        if (!shown) throw new WorkspaceError(404, 'Document unavailable.');
+        return { ...shown, authorHandle: await handleOf(repo), canEdit: canWriteTo(crate) && repo === viewer.did };
       }
       throw new WorkspaceError(400, 'Unknown operation.');
     },

@@ -297,14 +297,17 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, handleOf, 
   const uri = z.string().max(4096).describe('The document URI from list_documents, search_crate or get_record');
   const maxNote = 'Full Markdown text, at most ' + maxMarkdownBytes.toLocaleString('en-US') + ' bytes of UTF-8 (512 KB).';
   const tools = {
-    list_crates: ['List the crates your account can read, with their names and whether you can write to them.', {}],
-    list_documents: ['List every document in a crate (paths, authors and URIs, without the Markdown).', { space }],
-    search_crate: ['Search a crate’s document paths and Markdown for keywords.', { space, query: z.string().min(1).max(512) }],
-    get_record: ['Read one document’s Markdown, author and CID.', { space, uri }],
-    add_record: ['Save a new Markdown document to a crate, written as your account.', { space, path: z.string().min(1).max(512).describe('Relative path such as notes/plan.md'), markdown: z.string().describe(maxNote) }],
-    ...(indexedSearch && { search_crate: ['Search document paths and Markdown for whole words and word starts (all words must match; path matches rank first). Omit space to search every crate you can read.', { space: space.optional(), query: z.string().min(1).max(512) }] }),
-    update_record: ['Replace the Markdown of a document you wrote, and optionally rename or move it to a new path in the same save (its uri stays the same). Pass the CID you read to avoid overwriting newer changes.', { space, uri, markdown: z.string().describe(maxNote), expectedCid: z.string().max(256).optional(), path: z.string().min(1).max(512).optional().describe('New relative path, to rename or move the document') }],
-    delete_record: ['Delete a document you wrote. Pass the CID you read with get_record, so a document that changed since is never deleted.', { space, uri, expectedCid: z.string().min(1).max(256) }],
+    list_crates: ['List the crates your account can read, with their names and whether you can write to them. Anyone signed in.', {}],
+    list_documents: ['List every document in a crate (paths, authors and URIs, without the Markdown). Anyone who can read the crate. Documents the owner hid are left out, except for the owner, who sees them with hidden: true.', { space }],
+    search_crate: ['Search a crate’s document paths and Markdown for keywords. Anyone who can read the crate; hidden documents are left out except for the owner.', { space, query: z.string().min(1).max(512) }],
+    get_record: ['Read one document’s Markdown, author and CID. Anyone who can read the crate; a hidden document is unavailable except to the owner.', { space, uri }],
+    add_record: ['Save a new Markdown document to a crate, written as your account. Anyone who can write to the crate (see list_crates).', { space, path: z.string().min(1).max(512).describe('Relative path such as notes/plan.md'), markdown: z.string().describe(maxNote) }],
+    ...(indexedSearch && { search_crate: ['Search document paths and Markdown for whole words and word starts (all words must match; path matches rank first). Omit space to search every crate you can read. Hidden documents are left out except for the owner.', { space: space.optional(), query: z.string().min(1).max(512) }] }),
+    update_record: ['Replace the Markdown of a document, and optionally rename or move it to a new path in the same save (its uri stays the same). Only the document’s author, in a crate they can write to. Pass the CID you read to avoid overwriting newer changes.', { space, uri, markdown: z.string().describe(maxNote), expectedCid: z.string().max(256).optional(), path: z.string().min(1).max(512).optional().describe('New relative path, to rename or move the document') }],
+    delete_record: ['Delete a document permanently. Only the document’s author (not the crate owner: use hide_record). Pass the CID you read with get_record, so a document that changed since is never deleted.', { space, uri, expectedCid: z.string().min(1).max(256) }],
+    hide_record: ['Hide a document from everyone in the crate but you. Only the crate’s owner. The document stays in its author’s account; unhide_record reverses it.', { space, uri }],
+    unhide_record: ['Show a hidden document to the crate again. Only the crate’s owner.', { space, uri }],
+    list_hidden: ['List the documents you have hidden in a crate. Only the crate’s owner.', { space }],
   };
 
   app.all('/mcp', openCors, json({ limit: '4mb' }), async (req, res) => {

@@ -7,7 +7,7 @@
 export const SCHEMA = 1;
 const DB = 'crate-cache';
 const STORE = 'entries';
-const fileFields = ['uri', 'cid', 'path', 'authorDid', 'authorHandle', 'canEdit', 'createdAt'];
+const fileFields = ['uri', 'cid', 'path', 'authorDid', 'authorHandle', 'canEdit', 'createdAt', 'hidden'];
 const crateFields = ['space', 'name', 'mode', 'kind', 'write'];
 
 const pick = (row, fields) => Object.fromEntries(fields.filter(field => row?.[field] !== undefined && typeof row[field] !== 'object').map(field => [field, row[field]]));
