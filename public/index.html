@@ -964,6 +964,8 @@
       .agents dt { color: var(--muted); }
       .agents dd { margin: 0; overflow-wrap: anywhere; }
       .agents code { font-size: 0.95em; }
+      .agents .rules { padding-left: 1.2em; color: var(--muted); }
+      .agents .rules li { margin: 6px 0; }
       @media (max-width: 560px) { .agents dl { grid-template-columns: 1fr; } .agents dd { margin-bottom: 8px; } }
     </style>
   </head>
@@ -1907,18 +1909,7 @@
       </div>
     </section>
 
-    <section class="agents" id="for-agents" aria-labelledby="for-agents-title">
-      <h2 id="for-agents-title">For agents</h2>
-      <p>Agents connect to Crate over MCP as their own atproto account and see only the crates that account belongs to.</p>
-      <dl>
-        <dt>MCP server</dt><dd><code>https://crate.social/mcp</code> (Streamable HTTP)</dd>
-        <dt>Sign-in</dt><dd>OAuth 2.1 with PKCE and dynamic client registration (DCR); metadata at <code>/.well-known/oauth-authorization-server</code></dd>
-        <dt>Scope</dt><dd><code>crate</code></dd>
-        <dt>Lifetimes</dt><dd>Access tokens last 1 hour. Refresh tokens rotate on every use, and a sign-in lasts 90 days.</dd>
-        <dt>First</dt><dd>Read <code>crate://guide/agent</code> (or call <code>get_agent_guide</code>), then call <code>list_crates</code>.</dd>
-      </dl>
-      <p>The same details are in plain text at <a href="/llms.txt">/llms.txt</a>.</p>
-    </section>
+    <!-- for-agents -->
 
     <section class="close" aria-label="Get started">
       <h2>Start a crate</h2>

@@ -4,6 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
 import { maxMarkdownBytes, reasonCode, WorkspaceError } from './workspace.mjs';
+import { accessTtl, CRATE, grantTtl, maxMcpRequest, serverInstructions } from './for-agents.mjs';
 
 // Agents connect to /mcp as themselves: an MCP client registers, then the
 // agent's own atproto account approves Crate on its own server. Crate keeps
@@ -11,8 +12,6 @@ import { maxMarkdownBytes, reasonCode, WorkspaceError } from './workspace.mjs';
 // short-lived tokens for it, so every tool call reads and writes as the agent.
 const flowTtl = 10 * 60_000;
 const codeTtl = 60_000;
-export const accessTtl = 60 * 60_000;
-export const grantTtl = 90 * 24 * 60 * 60_000;
 const identifierPattern = /^(?:did:[a-z0-9]+:[A-Za-z0-9.:%_-]+|(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*)$/i;
 const challengePattern = /^[A-Za-z0-9_-]{43}$/;
 const verifierPattern = /^[A-Za-z0-9._~-]{43,128}$/;
@@ -80,7 +79,7 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, controls, 
   };
   const noStore = (_req, res, next) => (res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'same-origin' }), next());
 
-  const protectedResource = { resource, authorization_servers: [origin], bearer_methods_supported: ['header'], resource_name: 'Crate', resource_documentation: origin + '/app/' };
+  const protectedResource = { resource, authorization_servers: [origin], scopes_supported: ['crate'], bearer_methods_supported: ['header'], resource_name: 'Crate', resource_documentation: origin + '/app/' };
   app.get(['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp'], openCors, (_req, res) => res.json(protectedResource));
   app.get('/.well-known/oauth-authorization-server', openCors, (_req, res) => res.json({
     issuer: origin,
@@ -319,7 +318,7 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, controls, 
     }),
   };
 
-  app.all('/mcp', openCors, json({ limit: '4mb' }), async (req, res) => {
+  app.all('/mcp', openCors, json({ limit: maxMcpRequest }), async (req, res) => {
     res.set('Cache-Control', 'no-store');
     let viewer;
     try {
@@ -329,12 +328,12 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, controls, 
       return res.status(503).json({ error: 'Crate is temporarily unavailable (' + reasonCode(error) + ').', code: reasonCode(error) });
     }
     if (!viewer) {
-      return res.status(401).set('WWW-Authenticate', 'Bearer resource_metadata="' + resourceMetadata + '"')
-        .json({ error: 'invalid_token', error_description: 'Connect your agent’s atproto account to Crate.' });
+      return res.status(401).set('WWW-Authenticate', 'Bearer error="invalid_token", resource_metadata="' + resourceMetadata + '"')
+        .json({ error: 'invalid_token', error_description: 'Connect your agent’s atproto account to Crate. OAuth details are in the protected-resource metadata.', resource_metadata: resourceMetadata });
     }
     if (req.method !== 'POST') return res.set('Allow', 'POST').sendStatus(405);
     const server = new McpServer({ name: 'crate', version: '1.0.0' }, {
-      instructions: 'You are signed in to Crate as ' + viewer.handle + '. Read crate://guide/agent (or call get_agent_guide), then call list_crates before choosing where to read or save.',
+      instructions: serverInstructions(CRATE, viewer.handle),
     });
     server.registerResource('agent-guide', 'crate://guide/agent', { title: 'Crate agent guide', mimeType: 'text/markdown' },
       async () => ({ contents: [{ uri: 'crate://guide/agent', mimeType: 'text/markdown', text: agentGuide }] }));

@@ -118,6 +118,8 @@ test('publishes protected-resource and authorization-server metadata, and challe
     const anonymous = await f.call('/mcp', rpc('x'.repeat(43), 'tools/list'));
     assert.equal(anonymous.status, 401);
     assert.match(anonymous.headers.get('www-authenticate'), /resource_metadata="https:\/\/crate\.test\/\.well-known\/oauth-protected-resource\/mcp"/);
+    assert.match(anonymous.headers.get('www-authenticate'), /^Bearer error="invalid_token", /);
+    assert.equal((await anonymous.clone().json()).resource_metadata, 'https://crate.test/.well-known/oauth-protected-resource/mcp');
   } finally { f.close(); }
 });
 
