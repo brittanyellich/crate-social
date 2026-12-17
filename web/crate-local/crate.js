@@ -893,6 +893,29 @@ function ownerForm(action, fields, label, size) {
   return form;
 }
 
+// Agents prepare crate changes over MCP and hand the owner a link; the change
+// runs only after the owner approves here and on their own PDS.
+const approvable = { invite: ['space', 'handle'], revoke: ['space', 'did'], approve: ['space', 'request'], approve_agents: ['space'], create: ['name', 'kind'] };
+function offerApproval() {
+  const params = new URLSearchParams(location.search);
+  const action = params.get('approve');
+  if (!hosted || !Object.hasOwn(approvable, action)) return;
+  const fields = Object.fromEntries(approvable[action].map(name => [name, params.get(name) ?? '']));
+  history.replaceState(null, '', location.pathname + (fields.space ? '?crate=' + encodeURIComponent(fields.space) : ''));
+  const crate = availableCrates.find(entry => entry.space === fields.space)?.name ?? 'this crate';
+  element('approve-summary').textContent = {
+    invite: `Invite ${fields.handle} to “${crate}”`,
+    revoke: `Remove ${fields.did} from “${crate}”`,
+    approve: `Approve an invite request for “${crate}”`,
+    approve_agents: `Add the agents waiting to join “${crate}”`,
+    create: `Create the ${fields.kind === 'invite' ? 'shared' : 'private'} crate “${fields.name}”`,
+  }[action];
+  const form = ownerForm(action, fields, 'Approve');
+  form.querySelector('button').className = 'primary';
+  element('approve-actions').replaceChildren(element('approve-actions').querySelector('[data-close]'), form);
+  element('approve-dialog').showModal();
+}
+
 function copyRow(link, label) {
   const row = document.createElement('div');
   row.className = 'copy-row';
@@ -1288,6 +1311,7 @@ window.addEventListener('keydown', event => {
 const splashStart = performance.now();
 try {
   await signedIn(await api('session'));
+  offerApproval();
 } catch (error) {
   if (error.status === 401) {
     signedOut();
