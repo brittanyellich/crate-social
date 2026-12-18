@@ -112,7 +112,7 @@ export function createOAuthStorage(backend, key) {
     clear: partition => backend.clear(partition),
     prune: () => backend.prune(),
     // Lowers expiries above the cap and never raises any, so repeating it is harmless.
-    capExpiry: async (partition, kind, maxExpiresAt) => { await backend.cap?.(partition, kind, maxExpiresAt); },
+    capExpiry: async (partition, kind, maxExpiresAt) => { await backend.cap(partition, kind, maxExpiresAt); },
     close: () => backend.close(),
   };
 }

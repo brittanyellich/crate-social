@@ -12,7 +12,7 @@ function memoryBackend() {
     async del(p, k, i) { rows.delete(id(p, k, i)); },
     async list(p, k) { return [...rows.values()].filter(r => r.p === p && r.k === k).map(r => ({ key: r.i, value: r.value })); },
     async clear(p) { for (const [key, row] of rows) if (row.p === p) rows.delete(key); },
-    async prune() {}, close() {},
+    async prune() {}, async cap() {}, close() {},
   };
 }
 

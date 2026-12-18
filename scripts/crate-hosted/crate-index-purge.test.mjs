@@ -38,7 +38,7 @@ test('revoke, agent removal and invite expiry purge through the access-cache hoo
     async get(p, k, i) { return rows.get(JSON.stringify([p, k, i]))?.v; },
     async del(p, k, i) { rows.delete(JSON.stringify([p, k, i])); },
     async list(p, k) { return [...rows.values()].filter(r => r.p === p && r.k === k).map(r => ({ key: r.i, value: r.v })); },
-    async clear() {}, async prune() {}, close() {},
+    async clear() {}, async prune() {}, async cap() {}, close() {},
   };
   const store = ownedStore(createOAuthStorage(backend, Buffer.alloc(32, 7)), t.now);
   const session = { async fetchHandler(path, init) { return Response.json(path.endsWith('createSpace') ? { space } : { uri: 'at://x', cid: 'bafy' }); } };

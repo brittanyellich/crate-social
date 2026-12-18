@@ -25,6 +25,7 @@ function memoryBackend() {
     async list(p, k) { return [...rows.values()].filter(r => r.p === p && r.k === k).map(r => ({ key: r.i, value: r.value })); },
     async clear(p) { for (const [key, row] of rows) if (row.p === p) rows.delete(key); },
     async prune() {}, close() {},
+    async cap(p, k, max) { for (const row of rows.values()) if (row.p === p && row.k === k && row.expiresAt > max) row.expiresAt = max; },
     rows,
   };
 }
@@ -216,6 +217,8 @@ test('the hosted router applies the cap before it serves, and a failed cap stops
   assert.ok(source.indexOf('await capClientRegistrations(storage);') > 0 && source.indexOf('await capClientRegistrations(storage);') < source.indexOf('router.use(mcpRoutes('));
   const failing = { capExpiry: async () => { throw new Error('vault down'); } };
   await assert.rejects(capClientRegistrations(failing), /vault down/);
+  const noCap = createOAuthStorage({ async put() {}, async get() {} }, Buffer.alloc(32, 9));
+  await assert.rejects(capClientRegistrations(noCap), TypeError, 'a backend without cap stops the start instead of skipping it');
 });
 
 test('the vault Durable Object caps expiries the same way', async () => {
