@@ -12,6 +12,9 @@ import { accessTtl, CRATE, grantTtl, maxMcpRequest, serverInstructions } from '.
 // short-lived tokens for it, so every tool call reads and writes as the agent.
 const flowTtl = 10 * 60_000;
 const codeTtl = 60_000;
+// Registration is open, so unused clients expire. Each token issue slides the
+// expiry, so a client in use (refreshing at least hourly) never lapses.
+export const clientTtl = 90 * 24 * 60 * 60_000;
 const identifierPattern = /^(?:did:[a-z0-9]+:[A-Za-z0-9.:%_-]+|(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*)$/i;
 const challengePattern = /^[A-Za-z0-9_-]{43}$/;
 const verifierPattern = /^[A-Za-z0-9._~-]{43,128}$/;
@@ -81,7 +84,7 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, controls, 
   const secure = new URL(origin).protocol === 'https:';
   const flowCookie = secure ? '__Host-crate_mcp' : 'crate_mcp_fixture';
   const cookieOptions = { httpOnly: true, secure, sameSite: 'lax', path: '/' };
-  const clients = storage.scoped('mcp', 'client', Date.now() + 10 * 365 * 24 * 60 * 60_000);
+  const clients = () => storage.scoped('mcp', 'client', Date.now() + clientTtl);
   const codes = expiresAt => storage.scoped('mcp-code', 'state', expiresAt);
   const refreshes = expiresAt => storage.scoped('mcp-refresh', 'state', expiresAt);
   const accesses = expiresAt => storage.scoped('mcp-access', 'token', expiresAt);
@@ -121,7 +124,7 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, controls, 
     const name = typeof req.body.client_name === 'string' ? req.body.client_name.trim().slice(0, 100) : '';
     const clientId = 'crate-mcp-' + token();
     const client = { client_id: clientId, client_name: name || 'An MCP client', redirect_uris: uris, grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none', client_id_issued_at: Math.floor(Date.now() / 1000) };
-    await clients.set(clientId, client);
+    await clients().set(clientId, client);
     return res.status(201).json(client);
   });
 
@@ -132,7 +135,7 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, controls, 
   }
 
   async function validRequest(query) {
-    const client = typeof query.client_id === 'string' ? await clients.get(query.client_id) : undefined;
+    const client = typeof query.client_id === 'string' ? await clients().get(query.client_id) : undefined;
     if (!client) return { problem: 'This app isn’t registered with Crate. Reconnect it and try again.' };
     if (!client.redirect_uris.includes(query.redirect_uri)) return { problem: 'This app sent an unexpected return address.' };
     const back = new URL(query.redirect_uri);
@@ -240,6 +243,8 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, controls, 
   });
 
   async function issue(grant, clientId, expiresAt) {
+    const client = await clients().get(clientId);
+    if (client) await clients().set(clientId, client);
     const access = token();
     const refresh = token();
     await accesses(Date.now() + accessTtl).set(digest(access), { grant, clientId });

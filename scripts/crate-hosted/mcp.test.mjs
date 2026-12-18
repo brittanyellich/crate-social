@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import express from 'express';
-import { agentGuide, allowedRedirect, mcpRoutes } from './mcp.mjs';
+import { agentGuide, allowedRedirect, clientTtl, mcpRoutes } from './mcp.mjs';
 import { createOAuthStorage } from './oauth-storage.mjs';
 import { WorkspaceError } from './workspace.mjs';
 
@@ -20,6 +20,7 @@ function memoryBackend() {
     async list(p, k) { return [...rows.values()].filter(r => r.p === p && r.k === k).map(r => ({ key: r.i, value: r.value })); },
     async clear(p) { for (const [key, row] of rows) if (row.p === p) rows.delete(key); },
     async prune() {}, close() {},
+    rows,
   };
 }
 
@@ -31,7 +32,8 @@ const agentOf = async did => did === 'did:plc:otto'
   ? { agent: { principals: [{ did: 'did:plc:person', handle: 'person.example.com', avatar: 'https://cdn.bsky.app/a.jpg' }] } } : {};
 
 async function fixture({ crates = [{ space: 'at:space/x', name: 'Book club' }], indexedSearch } = {}) {
-  const storage = createOAuthStorage(memoryBackend(), Buffer.alloc(32, 9));
+  const backend = memoryBackend();
+  const storage = createOAuthStorage(backend, Buffer.alloc(32, 9));
   const revoked = new Set();
   const calls = [];
   const oauth = {
@@ -68,7 +70,7 @@ async function fixture({ crates = [{ space: 'at:space/x', name: 'Book club' }], 
   await new Promise(resolve => server.once('listening', resolve));
   const base = 'http://127.0.0.1:' + server.address().port;
   const call = (path, init = {}) => fetch(base + path, { redirect: 'manual', ...init });
-  return { base, call, calls, revoked, close: () => server.close() };
+  return { base, call, calls, revoked, backend, close: () => server.close() };
 }
 
 const form = body => ({ method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) });
@@ -153,6 +155,25 @@ test('an agent signs in as its own account, calls tools as itself, refreshes and
     await f.call('/oauth/mcp/revoke', form({ token: rotated.refresh_token }));
     assert.ok(f.revoked.has(agentDid), 'disconnecting also signs Crate out of the agent’s account');
     assert.equal((await f.call('/mcp', rpc(rotated.access_token, 'tools/list'))).status, 401);
+  } finally { f.close(); }
+});
+
+test('client registrations expire after 90 days unless a token is issued, which slides the expiry', async () => {
+  const f = await fixture();
+  try {
+    const { clientId, code, verifier } = await connect(f);
+    const row = () => f.backend.rows.get(JSON.stringify(['mcp', 'client', clientId]));
+    assert.equal(clientTtl, 90 * 24 * 60 * 60_000);
+    assert.ok(Math.abs(row().expiresAt - (Date.now() + clientTtl)) < 60_000, 'registered for 90 days');
+    row().expiresAt = Date.now() + 60_000;
+    const tokens = await (await f.call('/oauth/mcp/token', form({ grant_type: 'authorization_code', code, code_verifier: verifier, client_id: clientId, redirect_uri: 'http://127.0.0.1:7777/cb' }))).json();
+    assert.ok(row().expiresAt > Date.now() + clientTtl - 60_000, 'a code exchange slides the expiry');
+    row().expiresAt = Date.now() + 60_000;
+    await f.call('/oauth/mcp/token', form({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: clientId }));
+    assert.ok(row().expiresAt > Date.now() + clientTtl - 60_000, 'a refresh slides the expiry');
+    row().expiresAt = Date.now() - 1;
+    const lapsed = await f.call('/oauth/mcp/authorize?' + new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: 'http://127.0.0.1:7777/cb', code_challenge: 'a'.repeat(43), code_challenge_method: 'S256' }));
+    assert.equal(lapsed.status, 400, 'an expired registration must register again');
   } finally { f.close(); }
 });
 
