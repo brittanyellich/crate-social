@@ -57,6 +57,11 @@ export class OAuthVault extends DurableObject {
         if (!text(body.partition)) break;
         this.sql.exec('DELETE FROM oauth WHERE partition = ?', body.partition);
         return Response.json({});
+      case 'cap':
+        if (![body.partition, body.kind].every(text) || !Number.isSafeInteger(body.maxExpiresAt)) break;
+        this.sql.exec('UPDATE oauth SET expires_at = ? WHERE partition = ? AND kind = ? AND expires_at > ?',
+          body.maxExpiresAt, body.partition, body.kind, body.maxExpiresAt);
+        return Response.json({});
       case 'prune':
         this.sql.exec('DELETE FROM oauth WHERE expires_at <= ?', Date.now());
         return Response.json({});

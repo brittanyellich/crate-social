@@ -77,6 +77,13 @@ written to that account's repository, signed as you.
    your account from the People panel at https://crate.social/app/.
 `;
 
+// One-time cleanup from the 10-year lifetime: every stored registration expires
+// within 90 days of the first start after this change. It only ever lowers
+// expiries, so later starts leave the earlier cap and slid expiries alone.
+export function capClientRegistrations(storage, now = Date.now()) {
+  return storage.capExpiry('mcp', 'client', now + clientTtl);
+}
+
 export function mcpRoutes({ origin, oauth, storage, scope, workspace, controls, handleOf, agentOf = async () => ({}), indexedSearch = false }) {
   const resource = origin + '/mcp';
   const resourceMetadata = origin + '/.well-known/oauth-protected-resource/mcp';
@@ -85,6 +92,7 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, controls, 
   const flowCookie = secure ? '__Host-crate_mcp' : 'crate_mcp_fixture';
   const cookieOptions = { httpOnly: true, secure, sameSite: 'lax', path: '/' };
   const clients = () => storage.scoped('mcp', 'client', Date.now() + clientTtl);
+  capClientRegistrations(storage).catch(error => console.error('Capping MCP client registrations failed:', error?.name, error?.message));
   const codes = expiresAt => storage.scoped('mcp-code', 'state', expiresAt);
   const refreshes = expiresAt => storage.scoped('mcp-refresh', 'state', expiresAt);
   const accesses = expiresAt => storage.scoped('mcp-access', 'token', expiresAt);

@@ -2,8 +2,13 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import express from 'express';
-import { agentGuide, allowedRedirect, clientTtl, mcpRoutes } from './mcp.mjs';
-import { createOAuthStorage } from './oauth-storage.mjs';
+import { agentGuide, allowedRedirect, capClientRegistrations, clientTtl, mcpRoutes } from './mcp.mjs';
+import { mkdtempSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createOAuthStorage, sqliteBackend } from './oauth-storage.mjs';
 import { WorkspaceError } from './workspace.mjs';
 
 function memoryBackend() {
@@ -178,6 +183,38 @@ test('client registrations expire after 90 days unless a token is issued, which 
     const refreshed = await (await f.call('/oauth/mcp/token', form({ grant_type: 'refresh_token', refresh_token: rotated.refresh_token, client_id: clientId }))).json();
     assert.equal(refreshed.error, 'invalid_grant', 'an expired registration cannot refresh');
   } finally { f.close(); }
+});
+
+test('the startup cap brings 10-year registrations down to 90 days, and repeating it changes nothing', async () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'crate-cap-')), 'oauth.db');
+  const backend = sqliteBackend(path);
+  const storage = createOAuthStorage(backend, Buffer.alloc(32, 9));
+  const raw = new DatabaseSync(path);
+  const expiry = (kind, key) => raw.prepare('SELECT expires_at FROM oauth WHERE partition = ? AND kind = ? AND key = ?').get(kind === 'client' ? 'mcp' : 'other', kind, key).expires_at;
+  const day = 24 * 60 * 60_000;
+  const start = Date.now();
+  try {
+    await storage.scoped('mcp', 'client', start + 3650 * day).set('old', { client_id: 'old' });
+    await storage.scoped('mcp', 'client', start + 10 * day).set('soon', { client_id: 'soon' });
+    await storage.scoped('other', 'session', start + 3650 * day).set('kept', { kept: true });
+
+    await capClientRegistrations(storage, start);
+    assert.equal(expiry('client', 'old'), start + clientTtl, 'a 10-year registration now ends 90 days after the first start');
+    assert.equal(expiry('client', 'soon'), start + 10 * day, 'a shorter expiry is never raised');
+    assert.equal(expiry('session', 'kept'), start + 3650 * day, 'other records are untouched');
+    assert.deepEqual(await storage.scoped('mcp', 'client', 0).get('old'), { client_id: 'old' }, 'the registration itself still reads');
+
+    await capClientRegistrations(storage, start + 30 * day);
+    await capClientRegistrations(storage, start + 60 * day);
+    assert.equal(expiry('client', 'old'), start + clientTtl, 'later starts do not push the cap out');
+    assert.equal(expiry('client', 'soon'), start + 10 * day);
+  } finally { raw.close(); backend.close(); }
+});
+
+test('the vault Durable Object caps expiries the same way', async () => {
+  const source = await readFile(new URL('../../deploy/workspace/worker.mjs', import.meta.url), 'utf8');
+  assert.match(source, /case 'cap':[\s\S]*?UPDATE oauth SET expires_at = \? WHERE partition = \? AND kind = \? AND expires_at > \?/);
+  assert.match(await readFile(new URL('./oauth-storage.mjs', import.meta.url), 'utf8'), /call\('cap', \{ partition, kind, maxExpiresAt \}\)/);
 });
 
 test('a code issued just before the registration expires cannot be exchanged after it', async () => {
