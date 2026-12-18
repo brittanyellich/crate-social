@@ -1,6 +1,13 @@
 export const ROOT_FILES = ['/favicon.ico', '/favicon.svg', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png',
   '/icon-maskable-512.png', '/og-image.png', '/site.webmanifest', '/sitemap.xml', '/llms.txt'];
 export const ATPROTO_DID = 'did:plc:z3gqvrsh4rlww5h4yht7sxhf';
+export const SECURITY_TXT = [
+  'Contact: https://github.com/brittanyellich/crate-social/security/advisories/new',
+  'Expires: 2027-12-18T00:00:00.000Z',
+  'Preferred-Languages: en',
+  'Canonical: https://crate.social/.well-known/security.txt',
+  '',
+].join('\n');
 const SECURITY_HEADERS = {
   'Strict-Transport-Security': 'max-age=31536000',
   'X-Content-Type-Options': 'nosniff',
@@ -43,6 +50,9 @@ async function route(request, env) {
   // now that the old static host no longer serves it.
   if (url.pathname === '/.well-known/atproto-did') {
     return new Response(ATPROTO_DID, { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' } });
+  }
+  if (url.pathname === '/.well-known/security.txt' || url.pathname === '/security.txt') {
+    return new Response(SECURITY_TXT, { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=86400' } });
   }
   if (url.pathname === '/robots.txt') {
     return new Response('User-agent: *\nAllow: /\n\nSitemap: https://crate.social/sitemap.xml\n', { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=86400' } });

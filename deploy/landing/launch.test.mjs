@@ -85,3 +85,12 @@ test('unknown paths 404 here instead of reaching the legacy static host', async 
   const routes = await readFile(new URL('./wrangler.jsonc', import.meta.url), 'utf8');
   assert.match(routes, /"pattern": "crate\.social\/\*"/);
 });
+
+test('serves security.txt at both paths as plain text', async () => {
+  for (const path of ['/.well-known/security.txt', '/security.txt']) {
+    const response = await get(path);
+    assert.equal(response.status, 200, path);
+    assert.equal(response.headers.get('Content-Type'), 'text/plain; charset=utf-8', path);
+    assert.equal(await response.text(), 'Contact: https://github.com/brittanyellich/crate-social/security/advisories/new\nExpires: 2027-12-18T00:00:00.000Z\nPreferred-Languages: en\nCanonical: https://crate.social/.well-known/security.txt\n', path);
+  }
+});
