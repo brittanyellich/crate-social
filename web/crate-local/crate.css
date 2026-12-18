@@ -414,6 +414,9 @@ span.invited:not(.crate-icon) { border: 0; padding: 1px 7px; font-size: 11px; fo
 .agent-steps a { color: var(--link); }
 .invite-label { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .mcp-connect { display: grid; gap: 8px; margin: 16px 0; }
+.unverified { color: var(--muted); font-size: 0.9em; }
+.mcp-redirect { padding: 10px 12px; border: 1px solid var(--rule); border-radius: 10px; }
+.mcp-redirect.is-remote { border-color: var(--accent); background: var(--selected); }
 .mcp-identity:empty { display: none; }
 .mcp-identity { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 10px; font-size: 13px; }
 .mcp-identity p { margin: 0; }

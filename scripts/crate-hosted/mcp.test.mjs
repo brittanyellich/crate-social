@@ -93,7 +93,8 @@ async function connect(f, { verifier = randomBytes(32).toString('base64url') } =
   const page = await prompt.text();
   assert.match(page, /<h1>Sign your agent in<\/h1>/);
   assert.match(page, /Enter your agent’s handle \(e\.g\. otto\.yourhandle\), not your own\./);
-  assert.match(page, /Connecting <strong>Test agent<\/strong>/);
+  assert.match(page, /Connecting <strong>Test agent<\/strong> <span class="unverified">\(unverified name, chosen by the app\)<\/span>/);
+  assert.match(page, /Crate will send access to <strong>an app on this device \(127\.0\.0\.1:7777\)<\/strong>/);
   assert.match(page, /<script src="\/app\/mcp-connect\.js"><\/script>/);
   const cookie = prompt.headers.get('set-cookie').split(';')[0];
   const started = await f.call('/oauth/mcp/authorize', { ...form({ identifier: '@agent.example.com' }), headers: { ...form({}).headers, cookie } });
@@ -161,6 +162,15 @@ test('rejects a wrong PKCE verifier, a foreign redirect and an unregistered clie
     const { clientId, code } = await connect(f);
     const wrong = await f.call('/oauth/mcp/token', form({ grant_type: 'authorization_code', code, code_verifier: randomBytes(32).toString('base64url'), client_id: clientId, redirect_uri: 'http://127.0.0.1:7777/cb' }));
     assert.equal(wrong.status, 400);
+    const remote = await (await f.call('/oauth/mcp/register', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ client_name: 'Claude Desktop', redirect_uris: ['https://attacker.example/cb'] }),
+    })).json();
+    const phish = await (await f.call('/oauth/mcp/authorize?' + new URLSearchParams({ response_type: 'code', client_id: remote.client_id, redirect_uri: 'https://attacker.example/cb', code_challenge: 'a'.repeat(43), code_challenge_method: 'S256', login_hint: 'victim.example.com' }))).text();
+    assert.match(phish, /class="mcp-redirect is-remote">After you approve, Crate will send access to <strong>attacker\.example<\/strong>\. This is a website/);
+    assert.match(phish, /Claude Desktop<\/strong> <span class="unverified">/);
+    assert.doesNotMatch(phish, /victim\.example\.com/);
+    assert.doesNotMatch(phish, /value="/);
     const foreign = await f.call('/oauth/mcp/authorize?' + new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: 'https://evil.example/cb', code_challenge: 'a'.repeat(43), code_challenge_method: 'S256' }));
     assert.equal(foreign.status, 400, 'never redirects to an unregistered address');
     const unknown = await f.call('/oauth/mcp/authorize?' + new URLSearchParams({ response_type: 'code', client_id: 'nope', redirect_uri: 'http://127.0.0.1:7777/cb' }));

@@ -1,5 +1,6 @@
 export const ROOT_FILES = ['/favicon.ico', '/favicon.svg', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png',
   '/icon-maskable-512.png', '/og-image.png', '/site.webmanifest', '/sitemap.xml', '/llms.txt'];
+export const ATPROTO_DID = 'did:plc:z3gqvrsh4rlww5h4yht7sxhf';
 const SECURITY_HEADERS = {
   'Strict-Transport-Security': 'max-age=31536000',
   'X-Content-Type-Options': 'nosniff',
@@ -37,6 +38,14 @@ async function route(request, env) {
     if (url.pathname === '/site.webmanifest') response.headers.set('Content-Type', 'application/manifest+json');
     if (url.pathname === '/llms.txt') response.headers.set('Content-Type', 'text/plain; charset=utf-8');
     return response;
+  }
+  // The handle also resolves by DNS TXT; this keeps the HTTPS method working
+  // now that the old static host no longer serves it.
+  if (url.pathname === '/.well-known/atproto-did') {
+    return new Response(ATPROTO_DID, { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' } });
+  }
+  if (url.pathname === '/robots.txt') {
+    return new Response('User-agent: *\nAllow: /\n\nSitemap: https://crate.social/sitemap.xml\n', { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=86400' } });
   }
   // The catalog, directory, docs and account pages are retired; Crate is the app.
   if (/^\/(library|directory|docs|account|catalog)(\/|\.html$|$)|^\/catalog-snapshot\.json$/.test(url.pathname)) {

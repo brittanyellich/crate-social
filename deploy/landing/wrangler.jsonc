@@ -6,6 +6,9 @@
   "preview_urls": false,
   "routes": [
     { "pattern": "crate.social/", "zone_name": "crate.social" },
+    // Catch-all so unknown paths 404 here instead of reaching the legacy
+    // GitHub Pages origin. The workspace Worker's more specific routes win.
+    { "pattern": "crate.social/*", "zone_name": "crate.social" },
     { "pattern": "crate.social/community-landing/*", "zone_name": "crate.social" },
     { "pattern": "crate.social/library*", "zone_name": "crate.social" },
     { "pattern": "crate.social/directory*", "zone_name": "crate.social" },

@@ -71,3 +71,17 @@ test('the homepage, /llms.txt and the MCP instructions tell agents the same veri
   }
   assert.equal(RULES.length, 3);
 });
+
+test('unknown paths 404 here instead of reaching the legacy static host', async () => {
+  for (const path of ['/admin/', '/_astro/oauth-session.js', '/CNAME', '/client-metadata.json', '/nope']) {
+    const response = await get(path);
+    assert.equal(response.status, 404, path);
+    assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff', path);
+  }
+  const did = await get('/.well-known/atproto-did');
+  assert.equal(did.status, 200);
+  assert.equal(await did.text(), 'did:plc:z3gqvrsh4rlww5h4yht7sxhf');
+  assert.match(await (await get('/robots.txt')).text(), /^User-agent: \*/);
+  const routes = await readFile(new URL('./wrangler.jsonc', import.meta.url), 'utf8');
+  assert.match(routes, /"pattern": "crate\.social\/\*"/);
+});
