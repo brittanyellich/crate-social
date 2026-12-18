@@ -211,6 +211,13 @@ test('the startup cap brings 10-year registrations down to 90 days, and repeatin
   } finally { raw.close(); backend.close(); }
 });
 
+test('the hosted router applies the cap before it serves, and a failed cap stops the start', async () => {
+  const source = await readFile(new URL('./hosted-router.mjs', import.meta.url), 'utf8');
+  assert.ok(source.indexOf('await capClientRegistrations(storage);') > 0 && source.indexOf('await capClientRegistrations(storage);') < source.indexOf('router.use(mcpRoutes('));
+  const failing = { capExpiry: async () => { throw new Error('vault down'); } };
+  await assert.rejects(capClientRegistrations(failing), /vault down/);
+});
+
 test('the vault Durable Object caps expiries the same way', async () => {
   const source = await readFile(new URL('../../deploy/workspace/worker.mjs', import.meta.url), 'utf8');
   assert.match(source, /case 'cap':[\s\S]*?UPDATE oauth SET expires_at = \? WHERE partition = \? AND kind = \? AND expires_at > \?/);
