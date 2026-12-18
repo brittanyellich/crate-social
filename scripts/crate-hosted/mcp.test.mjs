@@ -169,11 +169,25 @@ test('client registrations expire after 90 days unless a token is issued, which 
     const tokens = await (await f.call('/oauth/mcp/token', form({ grant_type: 'authorization_code', code, code_verifier: verifier, client_id: clientId, redirect_uri: 'http://127.0.0.1:7777/cb' }))).json();
     assert.ok(row().expiresAt > Date.now() + clientTtl - 60_000, 'a code exchange slides the expiry');
     row().expiresAt = Date.now() + 60_000;
-    await f.call('/oauth/mcp/token', form({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: clientId }));
+    const rotated = await (await f.call('/oauth/mcp/token', form({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: clientId }))).json();
+    assert.ok(rotated.access_token);
     assert.ok(row().expiresAt > Date.now() + clientTtl - 60_000, 'a refresh slides the expiry');
     row().expiresAt = Date.now() - 1;
     const lapsed = await f.call('/oauth/mcp/authorize?' + new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: 'http://127.0.0.1:7777/cb', code_challenge: 'a'.repeat(43), code_challenge_method: 'S256' }));
     assert.equal(lapsed.status, 400, 'an expired registration must register again');
+    const refreshed = await (await f.call('/oauth/mcp/token', form({ grant_type: 'refresh_token', refresh_token: rotated.refresh_token, client_id: clientId }))).json();
+    assert.equal(refreshed.error, 'invalid_grant', 'an expired registration cannot refresh');
+  } finally { f.close(); }
+});
+
+test('a code issued just before the registration expires cannot be exchanged after it', async () => {
+  const f = await fixture();
+  try {
+    const { clientId, code, verifier } = await connect(f);
+    f.backend.rows.get(JSON.stringify(['mcp', 'client', clientId])).expiresAt = Date.now() - 1;
+    const response = await f.call('/oauth/mcp/token', form({ grant_type: 'authorization_code', code, code_verifier: verifier, client_id: clientId, redirect_uri: 'http://127.0.0.1:7777/cb' }));
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error, 'invalid_client');
   } finally { f.close(); }
 });
 

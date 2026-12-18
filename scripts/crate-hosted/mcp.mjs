@@ -244,7 +244,8 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, controls, 
 
   async function issue(grant, clientId, expiresAt) {
     const client = await clients().get(clientId);
-    if (client) await clients().set(clientId, client);
+    if (!client) return undefined;
+    await clients().set(clientId, client);
     const access = token();
     const refresh = token();
     await accesses(Date.now() + accessTtl).set(digest(access), { grant, clientId });
@@ -264,14 +265,21 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, controls, 
       }
       const identity = await storage.scoped(issued.grant, 'viewer', 0).get('current');
       if (!identity) return oauthError(res, 400, 'invalid_grant', 'The sign-in expired.');
-      return res.json(await issue(issued.grant, clientId, identity.expiresAt));
+      const tokens = await issue(issued.grant, clientId, identity.expiresAt);
+      if (!tokens) {
+        await storage.clear(issued.grant);
+        return oauthError(res, 400, 'invalid_client', 'This app’s registration expired. Reconnect it.');
+      }
+      return res.json(tokens);
     }
     if (body.grant_type === 'refresh_token') {
       const held = typeof body.refresh_token === 'string' && await refreshes(0).get(digest(body.refresh_token));
       if (!held || held.clientId !== clientId) return oauthError(res, 400, 'invalid_grant', 'Sign in again.');
       const identity = await storage.scoped(held.grant, 'viewer', 0).get('current');
       if (!identity) return oauthError(res, 400, 'invalid_grant', 'Sign in again.');
-      return res.json(await issue(held.grant, clientId, identity.expiresAt));
+      const tokens = await issue(held.grant, clientId, identity.expiresAt);
+      if (!tokens) return oauthError(res, 400, 'invalid_grant', 'Sign in again.');
+      return res.json(tokens);
     }
     return oauthError(res, 400, 'unsupported_grant_type', 'Use authorization_code or refresh_token.');
   });
