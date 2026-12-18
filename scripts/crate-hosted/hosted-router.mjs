@@ -10,7 +10,7 @@ import { hideStore, inviteAcceptance, inviteRequests, ownedStore, ownerActions, 
 import { discoveryRoutes } from './discovery-routes.mjs';
 import { createHostedWorkspace, readSpace, reasonCode, WorkspaceError } from './workspace.mjs';
 import { accessChangedHook, createCrateIndexer } from './crate-indexer.mjs';
-import { mcpRoutes } from './mcp.mjs';
+import { capClientRegistrations, mcpRoutes } from './mcp.mjs';
 
 // How long a successful access check is reused for the same viewer and Space.
 // A removal made outside this server (on the PDS or Group Host) takes effect
@@ -100,6 +100,7 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
       ? { scope: groupCreationScope, create: communityCreation({ discovery, registry }) }
       : undefined,
   });
+  await capClientRegistrations(storage);
   const router = Router();
   const workspace = createHostedWorkspace({ discovery, handleOf: handles, indexer, hides: hideStore(storage) });
   router.use(mcpRoutes({ origin, oauth, storage, scope: discoveryScope(groupHosts), workspace, controls: crateControls({ origin, store, invites, requests, handles, person: did => person(did), isAgentOf }), handleOf: handles, agentOf, indexedSearch: Boolean(indexer) }).router);

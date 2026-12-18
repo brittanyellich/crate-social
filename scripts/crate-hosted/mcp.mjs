@@ -12,6 +12,9 @@ import { accessTtl, CRATE, grantTtl, maxMcpRequest, serverInstructions } from '.
 // short-lived tokens for it, so every tool call reads and writes as the agent.
 const flowTtl = 10 * 60_000;
 const codeTtl = 60_000;
+// Registration is open, so unused clients expire. Each token issue slides the
+// expiry, so a client in use (refreshing at least hourly) never lapses.
+export const clientTtl = 90 * 24 * 60 * 60_000;
 const identifierPattern = /^(?:did:[a-z0-9]+:[A-Za-z0-9.:%_-]+|(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*)$/i;
 const challengePattern = /^[A-Za-z0-9_-]{43}$/;
 const verifierPattern = /^[A-Za-z0-9._~-]{43,128}$/;
@@ -74,6 +77,14 @@ written to that account's repository, signed as you.
    your account from the People panel at https://crate.social/app/.
 `;
 
+// One-time cleanup from the 10-year lifetime: every stored registration expires
+// within 90 days of the first start after this change. It only ever lowers
+// expiries, so later starts leave the earlier cap and slid expiries alone.
+// The server awaits it before serving, and a failure stops the start.
+export function capClientRegistrations(storage, now = Date.now()) {
+  return storage.capExpiry('mcp', 'client', now + clientTtl);
+}
+
 export function mcpRoutes({ origin, oauth, storage, scope, workspace, controls, handleOf, agentOf = async () => ({}), indexedSearch = false }) {
   const resource = origin + '/mcp';
   const resourceMetadata = origin + '/.well-known/oauth-protected-resource/mcp';
@@ -81,7 +92,7 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, controls, 
   const secure = new URL(origin).protocol === 'https:';
   const flowCookie = secure ? '__Host-crate_mcp' : 'crate_mcp_fixture';
   const cookieOptions = { httpOnly: true, secure, sameSite: 'lax', path: '/' };
-  const clients = storage.scoped('mcp', 'client', Date.now() + 10 * 365 * 24 * 60 * 60_000);
+  const clients = () => storage.scoped('mcp', 'client', Date.now() + clientTtl);
   const codes = expiresAt => storage.scoped('mcp-code', 'state', expiresAt);
   const refreshes = expiresAt => storage.scoped('mcp-refresh', 'state', expiresAt);
   const accesses = expiresAt => storage.scoped('mcp-access', 'token', expiresAt);
@@ -121,7 +132,7 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, controls, 
     const name = typeof req.body.client_name === 'string' ? req.body.client_name.trim().slice(0, 100) : '';
     const clientId = 'crate-mcp-' + token();
     const client = { client_id: clientId, client_name: name || 'An MCP client', redirect_uris: uris, grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none', client_id_issued_at: Math.floor(Date.now() / 1000) };
-    await clients.set(clientId, client);
+    await clients().set(clientId, client);
     return res.status(201).json(client);
   });
 
@@ -132,7 +143,7 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, controls, 
   }
 
   async function validRequest(query) {
-    const client = typeof query.client_id === 'string' ? await clients.get(query.client_id) : undefined;
+    const client = typeof query.client_id === 'string' ? await clients().get(query.client_id) : undefined;
     if (!client) return { problem: 'This app isn’t registered with Crate. Reconnect it and try again.' };
     if (!client.redirect_uris.includes(query.redirect_uri)) return { problem: 'This app sent an unexpected return address.' };
     const back = new URL(query.redirect_uri);
@@ -240,6 +251,9 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, controls, 
   });
 
   async function issue(grant, clientId, expiresAt) {
+    const client = await clients().get(clientId);
+    if (!client) return undefined;
+    await clients().set(clientId, client);
     const access = token();
     const refresh = token();
     await accesses(Date.now() + accessTtl).set(digest(access), { grant, clientId });
@@ -259,14 +273,21 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, controls, 
       }
       const identity = await storage.scoped(issued.grant, 'viewer', 0).get('current');
       if (!identity) return oauthError(res, 400, 'invalid_grant', 'The sign-in expired.');
-      return res.json(await issue(issued.grant, clientId, identity.expiresAt));
+      const tokens = await issue(issued.grant, clientId, identity.expiresAt);
+      if (!tokens) {
+        await storage.clear(issued.grant);
+        return oauthError(res, 400, 'invalid_client', 'This app’s registration expired. Reconnect it.');
+      }
+      return res.json(tokens);
     }
     if (body.grant_type === 'refresh_token') {
       const held = typeof body.refresh_token === 'string' && await refreshes(0).get(digest(body.refresh_token));
       if (!held || held.clientId !== clientId) return oauthError(res, 400, 'invalid_grant', 'Sign in again.');
       const identity = await storage.scoped(held.grant, 'viewer', 0).get('current');
       if (!identity) return oauthError(res, 400, 'invalid_grant', 'Sign in again.');
-      return res.json(await issue(held.grant, clientId, identity.expiresAt));
+      const tokens = await issue(held.grant, clientId, identity.expiresAt);
+      if (!tokens) return oauthError(res, 400, 'invalid_grant', 'Sign in again.');
+      return res.json(tokens);
     }
     return oauthError(res, 400, 'unsupported_grant_type', 'Use authorization_code or refresh_token.');
   });

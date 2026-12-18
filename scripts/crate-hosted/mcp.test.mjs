@@ -2,8 +2,13 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import express from 'express';
-import { agentGuide, allowedRedirect, mcpRoutes } from './mcp.mjs';
-import { createOAuthStorage } from './oauth-storage.mjs';
+import { agentGuide, allowedRedirect, capClientRegistrations, clientTtl, mcpRoutes } from './mcp.mjs';
+import { mkdtempSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createOAuthStorage, sqliteBackend } from './oauth-storage.mjs';
 import { WorkspaceError } from './workspace.mjs';
 
 function memoryBackend() {
@@ -20,6 +25,8 @@ function memoryBackend() {
     async list(p, k) { return [...rows.values()].filter(r => r.p === p && r.k === k).map(r => ({ key: r.i, value: r.value })); },
     async clear(p) { for (const [key, row] of rows) if (row.p === p) rows.delete(key); },
     async prune() {}, close() {},
+    async cap(p, k, max) { for (const row of rows.values()) if (row.p === p && row.k === k && row.expiresAt > max) row.expiresAt = max; },
+    rows,
   };
 }
 
@@ -31,7 +38,8 @@ const agentOf = async did => did === 'did:plc:otto'
   ? { agent: { principals: [{ did: 'did:plc:person', handle: 'person.example.com', avatar: 'https://cdn.bsky.app/a.jpg' }] } } : {};
 
 async function fixture({ crates = [{ space: 'at:space/x', name: 'Book club' }], indexedSearch } = {}) {
-  const storage = createOAuthStorage(memoryBackend(), Buffer.alloc(32, 9));
+  const backend = memoryBackend();
+  const storage = createOAuthStorage(backend, Buffer.alloc(32, 9));
   const revoked = new Set();
   const calls = [];
   const oauth = {
@@ -68,7 +76,7 @@ async function fixture({ crates = [{ space: 'at:space/x', name: 'Book club' }], 
   await new Promise(resolve => server.once('listening', resolve));
   const base = 'http://127.0.0.1:' + server.address().port;
   const call = (path, init = {}) => fetch(base + path, { redirect: 'manual', ...init });
-  return { base, call, calls, revoked, close: () => server.close() };
+  return { base, call, calls, revoked, backend, close: () => server.close() };
 }
 
 const form = body => ({ method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) });
@@ -153,6 +161,80 @@ test('an agent signs in as its own account, calls tools as itself, refreshes and
     await f.call('/oauth/mcp/revoke', form({ token: rotated.refresh_token }));
     assert.ok(f.revoked.has(agentDid), 'disconnecting also signs Crate out of the agent’s account');
     assert.equal((await f.call('/mcp', rpc(rotated.access_token, 'tools/list'))).status, 401);
+  } finally { f.close(); }
+});
+
+test('client registrations expire after 90 days unless a token is issued, which slides the expiry', async () => {
+  const f = await fixture();
+  try {
+    const { clientId, code, verifier } = await connect(f);
+    const row = () => f.backend.rows.get(JSON.stringify(['mcp', 'client', clientId]));
+    assert.equal(clientTtl, 90 * 24 * 60 * 60_000);
+    assert.ok(Math.abs(row().expiresAt - (Date.now() + clientTtl)) < 60_000, 'registered for 90 days');
+    row().expiresAt = Date.now() + 60_000;
+    const tokens = await (await f.call('/oauth/mcp/token', form({ grant_type: 'authorization_code', code, code_verifier: verifier, client_id: clientId, redirect_uri: 'http://127.0.0.1:7777/cb' }))).json();
+    assert.ok(row().expiresAt > Date.now() + clientTtl - 60_000, 'a code exchange slides the expiry');
+    row().expiresAt = Date.now() + 60_000;
+    const rotated = await (await f.call('/oauth/mcp/token', form({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: clientId }))).json();
+    assert.ok(rotated.access_token);
+    assert.ok(row().expiresAt > Date.now() + clientTtl - 60_000, 'a refresh slides the expiry');
+    row().expiresAt = Date.now() - 1;
+    const lapsed = await f.call('/oauth/mcp/authorize?' + new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: 'http://127.0.0.1:7777/cb', code_challenge: 'a'.repeat(43), code_challenge_method: 'S256' }));
+    assert.equal(lapsed.status, 400, 'an expired registration must register again');
+    const refreshed = await (await f.call('/oauth/mcp/token', form({ grant_type: 'refresh_token', refresh_token: rotated.refresh_token, client_id: clientId }))).json();
+    assert.equal(refreshed.error, 'invalid_grant', 'an expired registration cannot refresh');
+  } finally { f.close(); }
+});
+
+test('the startup cap brings 10-year registrations down to 90 days, and repeating it changes nothing', async () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'crate-cap-')), 'oauth.db');
+  const backend = sqliteBackend(path);
+  const storage = createOAuthStorage(backend, Buffer.alloc(32, 9));
+  const raw = new DatabaseSync(path);
+  const expiry = (kind, key) => raw.prepare('SELECT expires_at FROM oauth WHERE partition = ? AND kind = ? AND key = ?').get(kind === 'client' ? 'mcp' : 'other', kind, key).expires_at;
+  const day = 24 * 60 * 60_000;
+  const start = Date.now();
+  try {
+    await storage.scoped('mcp', 'client', start + 3650 * day).set('old', { client_id: 'old' });
+    await storage.scoped('mcp', 'client', start + 10 * day).set('soon', { client_id: 'soon' });
+    await storage.scoped('other', 'session', start + 3650 * day).set('kept', { kept: true });
+
+    await capClientRegistrations(storage, start);
+    assert.equal(expiry('client', 'old'), start + clientTtl, 'a 10-year registration now ends 90 days after the first start');
+    assert.equal(expiry('client', 'soon'), start + 10 * day, 'a shorter expiry is never raised');
+    assert.equal(expiry('session', 'kept'), start + 3650 * day, 'other records are untouched');
+    assert.deepEqual(await storage.scoped('mcp', 'client', 0).get('old'), { client_id: 'old' }, 'the registration itself still reads');
+
+    await capClientRegistrations(storage, start + 30 * day);
+    await capClientRegistrations(storage, start + 60 * day);
+    assert.equal(expiry('client', 'old'), start + clientTtl, 'later starts do not push the cap out');
+    assert.equal(expiry('client', 'soon'), start + 10 * day);
+  } finally { raw.close(); backend.close(); }
+});
+
+test('the hosted router applies the cap before it serves, and a failed cap stops the start', async () => {
+  const source = await readFile(new URL('./hosted-router.mjs', import.meta.url), 'utf8');
+  assert.ok(source.indexOf('await capClientRegistrations(storage);') > 0 && source.indexOf('await capClientRegistrations(storage);') < source.indexOf('router.use(mcpRoutes('));
+  const failing = { capExpiry: async () => { throw new Error('vault down'); } };
+  await assert.rejects(capClientRegistrations(failing), /vault down/);
+  const noCap = createOAuthStorage({ async put() {}, async get() {} }, Buffer.alloc(32, 9));
+  await assert.rejects(capClientRegistrations(noCap), TypeError, 'a backend without cap stops the start instead of skipping it');
+});
+
+test('the vault Durable Object caps expiries the same way', async () => {
+  const source = await readFile(new URL('../../deploy/workspace/worker.mjs', import.meta.url), 'utf8');
+  assert.match(source, /case 'cap':[\s\S]*?UPDATE oauth SET expires_at = \? WHERE partition = \? AND kind = \? AND expires_at > \?/);
+  assert.match(await readFile(new URL('./oauth-storage.mjs', import.meta.url), 'utf8'), /call\('cap', \{ partition, kind, maxExpiresAt \}\)/);
+});
+
+test('a code issued just before the registration expires cannot be exchanged after it', async () => {
+  const f = await fixture();
+  try {
+    const { clientId, code, verifier } = await connect(f);
+    f.backend.rows.get(JSON.stringify(['mcp', 'client', clientId])).expiresAt = Date.now() - 1;
+    const response = await f.call('/oauth/mcp/token', form({ grant_type: 'authorization_code', code, code_verifier: verifier, client_id: clientId, redirect_uri: 'http://127.0.0.1:7777/cb' }));
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error, 'invalid_client');
   } finally { f.close(); }
 });
 

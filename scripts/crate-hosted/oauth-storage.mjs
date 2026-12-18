@@ -40,6 +40,9 @@ export function sqliteBackend(path) {
     async prune() {
       db.prepare('DELETE FROM oauth WHERE expires_at <= ?').run(Date.now());
     },
+    async cap(partition, kind, maxExpiresAt) {
+      db.prepare('UPDATE oauth SET expires_at = ? WHERE partition = ? AND kind = ? AND expires_at > ?').run(maxExpiresAt, partition, kind, maxExpiresAt);
+    },
     close() { db.close(); },
   };
 }
@@ -69,6 +72,7 @@ export function remoteBackend(base, fetchImpl = fetch) {
     },
     async clear(partition) { await call('clear', { partition }); },
     async prune() { await call('prune', {}); },
+    async cap(partition, kind, maxExpiresAt) { await call('cap', { partition, kind, maxExpiresAt }); },
     close() {},
   };
 }
@@ -107,6 +111,8 @@ export function createOAuthStorage(backend, key) {
     scoped,
     clear: partition => backend.clear(partition),
     prune: () => backend.prune(),
+    // Lowers expiries above the cap and never raises any, so repeating it is harmless.
+    capExpiry: async (partition, kind, maxExpiresAt) => { await backend.cap(partition, kind, maxExpiresAt); },
     close: () => backend.close(),
   };
 }
