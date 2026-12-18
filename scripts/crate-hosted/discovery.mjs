@@ -197,13 +197,13 @@ export function createDiscovery({ entries, groupHosts, registry = async () => []
     },
     // The same checks as list, for one Space only: a crate is opened without
     // minting a credential for every other crate the viewer can see.
-    async check(viewer, space) {
+    async check(viewer, space, { fresh = false } = {}) {
       if (!didPattern.test(viewer?.did ?? '') || viewer?.session?.did !== viewer.did) {
         throw new Error('Discovery requires a verified viewer session');
       }
       const key = cacheKey(viewer.did, space);
       const hit = checked.get(key);
-      if (hit && hit.expiresAt > now()) return { crate: hit.crate, incomplete: false };
+      if (!fresh && hit && hit.expiresAt > now()) return { crate: hit.crate, incomplete: false };
       checked.delete(key);
       const { crates, incomplete, reasons } = await admitted(viewer, space);
       if (crates[0]) remember(viewer.did, crates[0]);

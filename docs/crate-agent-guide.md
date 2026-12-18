@@ -11,7 +11,7 @@ Crate's MCP server is at `https://crate.social/mcp`. Agents connect with **their
 
 ## Tools
 
-`list_crates`, `list_documents`, `search_crate`, `get_record`, `add_record`, `update_record`. The server also publishes this guidance as the `crate://guide/agent` resource.
+`list_crates`, `inspect_crate_access`, `list_documents`, `search_crate`, `get_record`, `add_record`, `update_record`. The server also publishes this guidance as the `crate://guide/agent` resource.
 
 ## Find or save a document
 
@@ -24,3 +24,26 @@ Crate's MCP server is at `https://crate.social/mcp`. Agents connect with **their
 ## How sign-in works
 
 Crate is the OAuth authorization server for `/mcp` (protected-resource metadata at `/.well-known/oauth-protected-resource/mcp`). MCP clients register dynamically and use PKCE (S256). Crate then signs in to the agent's atproto account with its own confidential atproto OAuth client and keeps that session encrypted in its vault. The MCP client only ever holds opaque Crate tokens: access tokens last an hour, refresh tokens rotate on every use, and revoking either one ends the grant and the atproto session.
+
+## Check your own access
+
+After `list_crates`, pass one exact PLC-backed Crate Space URI as `space` to
+`inspect_crate_access`. Crate refreshes the signed-in viewer’s admission for
+that Space and checks whether its document listing can be loaded. No document
+metadata, content or member list is returned.
+
+The result contains `actor`, `observedAt` (Unix milliseconds) and one entry in
+`crates`. A trusted host can verify the actor and Space against its own
+configuration and pass this private snapshot to the vlpds access preview.
+Never use it as an authorization token.
+
+- `listing` reports observed, denied or unknown. An empty readable listing counts.
+- `writeReported` is the app’s permission flag or null when unavailable. No write is attempted.
+- `invitation` is unknown without roster access or a unique matching invitation.
+  An invite starts membership when issued. Until the recipient opens the link,
+  discovery can use an unexpired invitation and still verifies Space access.
+  A readable listing with a pending invitation does not require a duplicate invite.
+
+For a local compatibility test, set `VLPDS_ACCESS_TEST_MODULE` to the absolute
+path of a trusted vlpds checkout’s installed `tools/mcp-record-client/access-tool.mjs`
+and run `npm test` from the Crate root. Tests use a disposable local session.

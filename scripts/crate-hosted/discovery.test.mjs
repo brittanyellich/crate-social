@@ -231,5 +231,9 @@ test('access-check cache: hit, expiry, purge on removal, per-user, denials never
   await discovery.check(as(owner), other);
   assert.equal(minted.length, listed);
 
+  live.get(owner).delete(other);
+  assert.equal((await discovery.check(as(owner), other, { fresh: true })).crate, undefined);
+  assert.equal((await discovery.check(as(owner), other)).crate, undefined, 'fresh denial invalidates cached admission');
+
   await assert.rejects(discovery.check({ did: owner, session: { did: friend } }, space), /verified viewer/);
 });
