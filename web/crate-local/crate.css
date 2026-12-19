@@ -180,7 +180,7 @@ span.invited:not(.crate-icon) { border: 0; padding: 1px 7px; font-size: 11px; fo
 .document-meta .avatar { width: 24px; height: 24px; font-size: 11px; }
 .document-meta strong { color: var(--ink); font-weight: 600; }
 .format { margin-left: auto; font: 12px ui-monospace, monospace; }
-.approve-summary { font-size: 16px; font-weight: 600; margin: 4px 0 12px; }
+.approve-summary { overflow-wrap: anywhere; font-size: 16px; font-weight: 600; margin: 4px 0 12px; }
 .approve-actions { display: flex; gap: 8px; justify-content: flex-end; }
 .hidden-badge, .hidden-tag { padding: 1px 8px; border-radius: 999px; background: var(--chip); color: var(--muted); font-size: 12px; white-space: nowrap; }
 .hidden-tag { margin-left: auto; font-size: 11px; }

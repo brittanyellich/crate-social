@@ -95,9 +95,10 @@ export function handleResolver({ fetch = publicFetch, txt = resolveTxt } = {}) {
   const handleOf = did => cached('handle:' + did, () => resolve(did));
   handleOf.profile = did => cached('profile:' + did, () => loadProfile(did));
   // A handle counts only if the DID it names claims it back.
-  handleOf.didOf = handle => {
+  handleOf.didOf = (handle, { fresh = false } = {}) => {
     const name = String(handle).trim().replace(/^@/, '').toLowerCase();
     if (!handlePattern.test(name)) return Promise.resolve(undefined);
+    if (fresh) cache.delete('did:' + name);
     return cached('did:' + name, async () => {
       const did = await didFor(name).catch(() => undefined);
       return did && (await claimed(did).catch(() => undefined)) === name ? did : undefined;

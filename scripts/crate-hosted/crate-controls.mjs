@@ -48,9 +48,9 @@ export function crateControls({ origin, store, invites, requests, handles, perso
     async invite_member(viewer, { space, handle }) {
       const { crate } = await ownerSide(viewer, space);
       if (crate.kind !== 'invite') throw new WorkspaceError(400, 'This crate is just for its owner; it can’t have members.', 'private_crate');
-      const did = await handles.didOf(handle ?? '');
+      const did = await handles.didOf(handle ?? '', { fresh: true });
       if (!did) throw new WorkspaceError(404, 'We couldn’t find that handle.', 'unknown_handle');
-      return approval('invite', { space, handle }, 'Invite ' + handle + ' to “' + crate.name + '”.');
+      return approval('invite', { space, handle, did }, 'Give ' + handle + ' (' + did + ') read and write access to “' + crate.name + '”.');
     },
     async remove_member(viewer, { space, did }) {
       const { crate } = await ownerSide(viewer, space);
@@ -62,8 +62,8 @@ export function crateControls({ origin, store, invites, requests, handles, perso
       const { crate } = await ownerSide(viewer, space);
       const row = (await store.requestsFor(space)).find(entry => entry.id === request);
       if (row?.status !== 'pending' || row.expiresAt <= Date.now()) throw new WorkspaceError(404, 'That request has expired or was already handled.', 'request');
-      if (row.kind === 'agent') return approval('approve_agents', { space }, 'Add the agents waiting to join “' + crate.name + '”.');
-      return approval('approve', { space, request }, 'Approve the invite for ' + row.recipientDid + ' to “' + crate.name + '”.');
+      return approval('approve', { space, request, did: row.recipientDid },
+        'Give ' + row.recipientDid + ' read and write access to “' + crate.name + '”.');
     },
     async create_crate(_viewer, { name, kind }) {
       const trimmed = typeof name === 'string' ? name.trim() : '';

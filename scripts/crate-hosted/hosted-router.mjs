@@ -23,6 +23,15 @@ const smallBody = json({ limit: '8kb' }), documentBody = json({ limit: '4mb' });
 export const operationBody = (req, res, next) =>
   (['add_record', 'update_record'].includes(req.params.name) ? documentBody : smallBody)(req, res, next);
 
+// The owner reviews one identity. Re-resolve the handle before consent
+// and again after OAuth, without relying on the display cache.
+export async function checkInviteRecipient(handles, handle, expected) {
+  if (typeof handle !== 'string' || typeof expected !== 'string' || !expected ||
+      await handles.didOf(handle, { fresh: true }) !== expected) {
+    throw new OwnerError('recipient', 'The handle could not be verified against the reviewed account. Request a new link.');
+  }
+}
+
 export async function createHostedCrateRouter({ origin, keys, storage, entries, groupHosts, index }) {
   const registry = communityRegistry(storage);
   const handles = handleResolver();
@@ -55,6 +64,10 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
         }
         const crate = await store.registry.get(space);
         if (crate?.mode !== 'owned' || crate.ownerDid !== viewer.did) throw new OwnerError('owner', 'Only the crate’s owner can manage it.');
+        if (action === 'review_invite') {
+          await checkInviteRecipient(handles, body.handle, body.did);
+          return { action: 'invite', space, handle: body.handle, recipientDid: body.did };
+        }
         if (action === 'invite') {
           const recipientDid = await handles.didOf(body.handle ?? '');
           if (!recipientDid) throw new OwnerError('handle', 'We couldn’t find that handle. Check the spelling and try again.');
@@ -72,10 +85,12 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
           if (!ids.length) throw new OwnerError('request', 'There are no agents waiting to be added.');
           return { action, space, requestIds: ids };
         }
-        if (action === 'approve') {
+        if (action === 'approve' || action === 'review_approve') {
           const request = (await store.requestsFor(space)).find(row => row.id === body.request);
           if (request?.status !== 'pending' || request.expiresAt <= Date.now()) throw new OwnerError('request', 'That request has expired or was already handled.');
-          return { action, space, requestId: request.id, recipientDid: request.recipientDid };
+          if (action === 'review_approve' && request.recipientDid !== body.did)
+            throw new OwnerError('recipient', 'The request does not match the reviewed account.');
+          return { action: 'approve', space, requestId: request.id, recipientDid: request.recipientDid };
         }
         throw new OwnerError('action', 'That request was not valid.');
       },
@@ -85,6 +100,8 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
         if (request.action === 'add_agent') return crateLink((await actions.addAgent({ viewer, session, ...request })).space, '&manage=1#agent=' + encodeURIComponent(request.agentDid));
         if (request.action === 'approve_agents') return crateLink((await actions.approveAgents({ viewer, session, ...request })).space, '&manage=1');
         if (request.action === 'invite' || request.action === 'approve') {
+          if (request.action === 'invite' && request.handle !== undefined)
+            await checkInviteRecipient(handles, request.handle, request.recipientDid);
           const { space, token } = await actions[request.action]({ viewer, session, ...request });
           if (!token) return crateLink(space, '&manage=1');
           return crateLink(space, '&manage=1#invite=' + token + '&for=' + encodeURIComponent(request.recipientDid));
