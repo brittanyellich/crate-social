@@ -10,7 +10,7 @@ const collection = lexicon.id;
 const limits = lexicon.defs.main.record.properties;
 const recordKey = /^[234567abcdefghij][234567abcdefghijklmnopqrstuvwxyz]{12}$/;
 const didPattern = /^did:[a-z0-9]+:[A-Za-z0-9.:%_-]+$/;
-const canWriteTo = crate => crate.mode === 'group' || crate.mode === 'owned' || (crate.mode === 'invited' && crate.write === true);
+export const canWriteTo = crate => crate.mode === 'group' || crate.mode === 'owned' || (crate.mode === 'invited' && crate.write === true);
 
 // Write receipts name the record in the writer's repo; Crate addresses it
 // within the Space, as reads do.

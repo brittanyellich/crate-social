@@ -37,7 +37,7 @@ const handleOf = Object.assign(async () => 'agent.example.com', { didOf: async h
 const agentOf = async did => did === 'did:plc:otto'
   ? { agent: { principals: [{ did: 'did:plc:person', handle: 'person.example.com', avatar: 'https://cdn.bsky.app/a.jpg' }] } } : {};
 
-async function fixture({ crates = [{ space: 'at:space/x', name: 'Book club' }], indexedSearch } = {}) {
+async function fixture({ incomplete = false, crates = [{ space: 'at:space/x', name: 'Book club' }], indexedSearch } = {}) {
   const backend = memoryBackend();
   const storage = createOAuthStorage(backend, Buffer.alloc(32, 9));
   const revoked = new Set();
@@ -71,7 +71,7 @@ async function fixture({ crates = [{ space: 'at:space/x', name: 'Book club' }], 
     async run(viewer, operation, args) {
       calls.push([operation, viewer.did, args]);
       if (operation === 'add_record' && args.space.endsWith('read-only')) throw new WorkspaceError(403, 'This Crate is read-only for you.');
-      return { crates, incomplete: false };
+      return { crates, incomplete };
     },
   };
   const app = express();
@@ -147,7 +147,7 @@ test('an agent signs in as its own account, calls tools as itself, refreshes and
     assert.equal(replay.status, 400, 'codes are single-use');
 
     const listed = await (await f.call('/mcp', rpc(tokens.access_token, 'tools/list'))).json();
-    assert.deepEqual(listed.result.tools.map(tool => tool.name).sort(), ['add_record', 'delete_record', 'get_agent_guide', 'get_record', 'hide_record', 'inspect_crate_access', 'list_crates', 'list_documents', 'list_hidden', 'search_crate', 'unhide_record', 'update_record']);
+    assert.deepEqual(listed.result.tools.map(tool => tool.name).sort(), ['add_record', 'compare_crate_access', 'delete_record', 'get_agent_guide', 'get_record', 'hide_record', 'inspect_crate_access', 'list_crates', 'list_documents', 'list_hidden', 'search_crate', 'unhide_record', 'update_record']);
     const guide = await (await f.call('/mcp', rpc(tokens.access_token, 'tools/call', { name: 'get_agent_guide', arguments: {} }))).json();
     assert.equal(guide.result.content[0].text, agentGuide, 'the guide tool returns the resource text');
     const crates = await (await f.call('/mcp', rpc(tokens.access_token, 'tools/call', { name: 'list_crates', arguments: {} }))).json();
@@ -386,4 +386,52 @@ test('search_crate: unchanged schema with the index off; with it on, space is op
   assert.equal(schemas[false], schemas[undefined], 'flag off: identical');
   assert.notEqual(schemas[true], schemas[false]);
   assert.ok(!JSON.parse(schemas[true]).inputSchema.required.includes('space'));
+});
+
+test('onboarding compares only the connected agent’s discovery with the approved list', async t => {
+  const prefix = 'at:space/did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/social.crate.experimental.documents/';
+  const space = prefix + 'team';
+  const other = prefix + 'private';
+  const absent = prefix + 'absent';
+  async function setup(incomplete, crates) {
+    const f = await fixture({ incomplete, crates });
+    t.after(() => f.close());
+    const { clientId, code, verifier } = await connect(f);
+    const tokens = await (await f.call('/oauth/mcp/token', form({ grant_type: 'authorization_code', code, code_verifier: verifier, client_id: clientId, redirect_uri: 'http://127.0.0.1:7777/cb' }))).json();
+    f.calls.length = 0;
+    async function compare(expected, expectedActor = agentDid) {
+      const args = { name: 'compare_crate_access', arguments: { expectedActor, expected } };
+      const response = await (await f.call('/mcp', rpc(tokens.access_token, 'tools/call', args))).json();
+      return response.result ?? response.error;
+    }
+    return { compare, calls: f.calls };
+  }
+  const { compare, calls } = await setup(false, [
+    { space, mode: 'invited', write: false, name: 'secret' },
+    { space: other, mode: 'owned' },
+  ]);
+  const team = { space, write: false };
+  const own = { space: other, write: true };
+  assert.match((await compare([], 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa')).content[0].text, /wrong_agent/);
+  assert.match((await compare([team, team])).content[0].text, /duplicate_space/);
+  for (const invalid of [[{ space: 'bad', write: true }], Array(65).fill(team), [{ space, write: 'false' }]]) {
+    const result = await compare(invalid);
+    assert.ok(result.isError || result.code);
+  }
+  assert.deepEqual(calls, []);
+  const result = await compare([team, own]);
+  assert.equal(result.structuredContent.matchesDiscovery, true);
+  assert.equal(result.structuredContent.actor, agentDid);
+  assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+  assert.deepEqual(calls.map(row => row.slice(0, 2)), [['list_crates', agentDid]]);
+  const partial = await compare([team]);
+  assert.equal(partial.structuredContent.unexpectedCount, 1);
+  assert.equal(partial.structuredContent.matchesDiscovery, false);
+  assert.doesNotMatch(JSON.stringify(partial), /private|secret/);
+  const mismatch = await compare([{ space, write: true }, { space: other, write: false }, { space: absent, write: false }]);
+  assert.deepEqual(mismatch.structuredContent.results.map(row => row.status), ['missing_write', 'extra_write', 'not_listed']);
+  const outage = await setup(true, []);
+  assert.equal((await outage.compare([team])).structuredContent.results[0].status, 'unknown');
+  assert.equal((await outage.compare([])).structuredContent.matchesDiscovery, false);
+  assert.equal((await (await setup(false, [])).compare([])).structuredContent.matchesDiscovery, true);
 });
