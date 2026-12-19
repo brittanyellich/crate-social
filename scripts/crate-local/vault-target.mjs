@@ -14,7 +14,7 @@ export function vaultTarget(owner, source, name) {
   const space = 'at:space/' + owner + '/' + type + '/' + skey;
   return {
     space, name, owner,
-    scope: 'space:' + type + '?authority=self&skey=' + skey + '&collection=' + info + '&action=create&manage=create',
+    scope: 'space:' + type + '?authority=' + owner + '&skey=' + skey + '&collection=' + info + '&action=create&manage=create',
     create: { spaceType: type, skey, policy: { $type: 'com.atproto.memberspace.policy',
       publicRead: false, publicWrite: false, publishPolicy: false, publishMembers: false } },
   };

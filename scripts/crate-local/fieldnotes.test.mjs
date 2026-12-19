@@ -16,6 +16,9 @@ const snapshot = { space, documents: [first, second] };
 
 test('one private member vault per owner and source, with no copied permissions', async () => {
   const target = vaultTarget(owner, space, 'Demo');
+  // vlpds resolves self to the granting DID in issued scopes.
+  assert.equal(target.scope, 'space:ink.fieldnotes.vault?authority=' + owner +
+    '&skey=' + target.create.skey + '&collection=ink.fieldnotes.info&action=create&manage=create');
   assert.notEqual(target.space, vaultTarget(owner, space + '2', 'Demo').space);
   assert.equal(target.space, vaultTarget(owner, space, 'Renamed').space);
   assert.throws(() => vaultTarget(other, space, 'Demo'));
