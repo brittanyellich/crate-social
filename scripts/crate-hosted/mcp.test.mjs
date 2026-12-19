@@ -437,7 +437,7 @@ test('onboarding compares only the connected agent’s discovery with the approv
   assert.equal((await (await setup(false, [])).compare([])).structuredContent.matchesDiscovery, true);
 });
 
-test('guided onboarding across separate coordinator and agent sessions requires one owner action per Space', async t => {
+test('guided onboarding tracks separately simulated owner approvals across two MCP sessions', async t => {
   const owner = 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa';
   const coordinator = 'did:plc:cccccccccccccccccccccccc';
   const prefix = 'at:space/' + owner + '/social.crate.experimental.documents/';
@@ -480,7 +480,10 @@ test('guided onboarding across separate coordinator and agent sessions requires 
     assert.equal(review.status, 'needs_owner_approval');
     assert.deepEqual(Object.fromEntries(new URL(review.approvalUrl).searchParams),
       { approve: 'add_agent', space, did: agentDid });
-    assert.equal((await check()).matchesDiscovery, false);
+    const before = await check();
+    assert.equal(before.matchesDiscovery, false);
+    assert.deepEqual(before.results.map(row => row.status),
+      space === dedicated ? ['not_listed', 'not_listed'] : ['match', 'not_listed']);
     registry.set(space + '|' + agentDid, { recipientDid: agentDid });
     visible.push({ space, mode: 'invited', write: true });
     assert.match((await prepare(space)).content[0].text, /review_existing/);
