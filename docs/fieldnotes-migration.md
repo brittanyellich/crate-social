@@ -21,8 +21,14 @@ its name through an explicitly supplied owner transport. It never copies
 members. If creation is interrupted, reconcile the existing Space first.
 
 The converter proposes page and block records, with a separate source map
-by URI and CID. Review formatting and unresolved links. Tables, lists and
-unsupported constructs may remain literal Markdown. Review changed sources
+by URI and CID. The first top-level heading, when it opens the document,
+becomes the page title (otherwise the path). Other headings, lists, task
+checkboxes, quotes and rules become native blocks. Tables, and lists or
+quotes holding anything else, stay as Markdown code blocks with the exact
+source and a warning. Links that cannot become page or web links keep their
+words with the target in brackets, as do page links with an anchor. Review
+formatting, anchors and
+unresolved links. Other unsupported constructs may remain literal Markdown. Review changed sources
 again before any copy. Do not replay drafts over live edits or infer access
 from the set of past authors. Each writer must authenticate independently.
 

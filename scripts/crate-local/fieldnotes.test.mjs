@@ -69,3 +69,55 @@ test('clock, time, writer and deletion converge regardless of delivery order', (
   assert.equal(readPages(all)[0].blocks.length, 0);
   assert.equal(readPages(records)[0].blocks[0].repo, owner);
 });
+
+const formatted = doc('notes/formatted.md', owner, [
+  '# Weekly *plan*', '', '## Goals', '',
+  '- one **bold**', '  - nested', '- [ ] open task', '- [x] done task', '',
+  '1. first', '2. second', '',
+  '> quoted [site](https://example.com)', '',
+  '| a | b |', '| - | - |', '| 1 | 2 |', '',
+  'See [the part](#goals), [other](../other.md#top) and [gone](missing.md).', '',
+  '---', '', '# Later', '',
+].join('\n'));
+
+test('first top-level heading names the page; lists, todos, quotes become blocks', () => {
+  const { records, sources } = plan({ space, documents: [formatted, second] });
+  const [a, b] = readPages(records);
+  assert.equal(a.value.title, 'Weekly plan');
+  assert.equal(b.value.title, 'other.md');
+  const blocks = a.blocks.map(x => x.value);
+  assert.deepEqual(blocks.map(x => [x.kind, x.text, x.indent, x.checked]), [
+    ['heading1', 'Goals', undefined, undefined],
+    ['bullet', 'one bold', undefined, undefined],
+    ['bullet', 'nested', 1, undefined],
+    ['todo', 'open task', undefined, false],
+    ['todo', 'done task', undefined, true],
+    ['numbered', 'first', undefined, undefined],
+    ['numbered', 'second', undefined, undefined],
+    ['quote', 'quoted site', undefined, undefined],
+    ['code', '| a | b |\n| - | - |\n| 1 | 2 |', undefined, undefined],
+    ['paragraph', 'See the part (#goals), other (../other.md#top) and gone (missing.md).', undefined, undefined],
+    ['divider', '', undefined, undefined],
+    ['heading1', 'Later', undefined, undefined],
+  ]);
+  assert.equal(blocks[8].lang, 'markdown');
+  assert.deepEqual(blocks[1].facets[0].index, { byteStart: 4, byteEnd: 8 });
+  assert.equal(blocks[7].facets[0].features[0].uri, 'https://example.com');
+  const link = blocks[9].facets.find(f => f.features[0].page);
+  assert.equal(link.features[0].page, b.rkey);
+  assert.equal(blocks[9].text.slice(link.index.byteStart, link.index.byteEnd), 'other');
+  assert.equal(sources[0].markdown, formatted.markdown);
+  assert.equal(a.repo, owner);
+  assert.ok(sources[0].warnings.includes('table kept as Markdown'));
+  assert.ok(sources[0].warnings.includes('unresolved link kept as text'));
+  assert.ok(sources[0].warnings.includes('link anchor kept as text'));
+});
+
+test('lists with unsupported item content keep their exact source', () => {
+  const markdown = '- item\n\n  ```\n  code\n  ```\n- [ ] **x** task';
+  const { records } = plan({ space, documents: [doc('l.md', owner, markdown + '\n\ntext\n\n- [ **x**] y')] });
+  const blocks = readPages(records)[0].blocks.map(x => x.value);
+  assert.deepEqual(blocks.map(x => [x.kind, x.text]), [
+    ['code', markdown], ['paragraph', 'text'], ['bullet', '[ x] y']]);
+  assert.equal(blocks[0].lang, 'markdown');
+});
