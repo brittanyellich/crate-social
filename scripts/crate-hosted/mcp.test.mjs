@@ -9,6 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createOAuthStorage, sqliteBackend } from './oauth-storage.mjs';
+import { crateControls } from './crate-controls.mjs';
 import { WorkspaceError } from './workspace.mjs';
 
 function memoryBackend() {
@@ -37,7 +38,7 @@ const handleOf = Object.assign(async () => 'agent.example.com', { didOf: async h
 const agentOf = async did => did === 'did:plc:otto'
   ? { agent: { principals: [{ did: 'did:plc:person', handle: 'person.example.com', avatar: 'https://cdn.bsky.app/a.jpg' }] } } : {};
 
-async function fixture({ incomplete = false, crates = [{ space: 'at:space/x', name: 'Book club' }], indexedSearch } = {}) {
+async function fixture({ actor = agentDid, controls, incomplete = false, crates = [{ space: 'at:space/x', name: 'Book club' }], indexedSearch } = {}) {
   const backend = memoryBackend();
   const storage = createOAuthStorage(backend, Buffer.alloc(32, 9));
   const revoked = new Set();
@@ -52,8 +53,8 @@ async function fixture({ incomplete = false, crates = [{ space: 'at:space/x', na
         async callback(params, options) {
           assert.equal(options.redirect_uri, 'https://crate.test/oauth/mcp-callback');
           assert.equal(params.get('code'), 'pds-code');
-          await storage.scoped(id, 'session', expiresAt).set(agentDid, { fake: true });
-          return { session: { did: agentDid } };
+          await storage.scoped(id, 'session', expiresAt).set(actor, { fake: true });
+          return { session: { did: actor } };
         },
         async restore(did) {
           if (revoked.has(did) || !await storage.scoped(id, 'session', 0).get(did)) throw new Error('revoked');
@@ -75,7 +76,7 @@ async function fixture({ incomplete = false, crates = [{ space: 'at:space/x', na
     },
   };
   const app = express();
-  app.use(mcpRoutes({ origin: 'https://crate.test', oauth, storage, scope: 'atproto', workspace, handleOf, agentOf, ...(indexedSearch !== undefined && { indexedSearch }) }).router);
+  app.use(mcpRoutes({ origin: 'https://crate.test', oauth, storage, scope: 'atproto', workspace, controls, handleOf, agentOf, ...(indexedSearch !== undefined && { indexedSearch }) }).router);
   const server = app.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
   const base = 'http://127.0.0.1:' + server.address().port;
@@ -434,4 +435,63 @@ test('onboarding compares only the connected agent’s discovery with the approv
   assert.equal((await outage.compare([team])).structuredContent.results[0].status, 'unknown');
   assert.equal((await outage.compare([])).structuredContent.matchesDiscovery, false);
   assert.equal((await (await setup(false, [])).compare([])).structuredContent.matchesDiscovery, true);
+});
+
+test('guided onboarding tracks separately simulated owner approvals across two MCP sessions', async t => {
+  const owner = 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa';
+  const coordinator = 'did:plc:cccccccccccccccccccccccc';
+  const prefix = 'at:space/' + owner + '/social.crate.experimental.documents/';
+  const dedicated = prefix + 'atlas';
+  const team = prefix + 'team';
+  const registry = new Map([[team, { ownerDid: owner, mode: 'owned', kind: 'invite', name: 'Team' }]]);
+  const visible = [];
+  let linked = false;
+  const controls = crateControls({
+    origin: 'https://crate.test', store: { registry, requestsFor: async () => [] },
+    invites: { pending: async () => [] },
+    isAgentOf: async (principal, did) => principal === owner && (did === coordinator || (did === agentDid && linked)),
+  });
+  async function session(actor, crates) {
+    const f = await fixture({ actor, controls, crates });
+    t.after(() => f.close());
+    const { clientId, code, verifier } = await connect(f);
+    const tokens = await (await f.call('/oauth/mcp/token', form({
+      grant_type: 'authorization_code', code, code_verifier: verifier, client_id: clientId,
+      redirect_uri: 'http://127.0.0.1:7777/cb',
+    }))).json();
+    return async (name, args) => (await (await f.call('/mcp', rpc(tokens.access_token, 'tools/call',
+      { name, arguments: args }))).json()).result;
+  }
+  const coordinate = await session(coordinator, []);
+  const agent = await session(agentDid, visible);
+  const prepare = space => coordinate('prepare_agent_access', { space, did: agentDid });
+  const plan = { expectedActor: agentDid, expected: [dedicated, team].map(space => ({ space, write: true })) };
+  const check = async () => (await agent('compare_crate_access', plan)).structuredContent;
+  assert.match((await prepare(team)).content[0].text, /unverified_agent/);
+  assert.match((await coordinate('compare_crate_access', plan)).content[0].text, /wrong_agent/);
+  linked = true;
+  const create = await coordinate('create_crate', { name: 'Atlas', kind: 'invite' });
+  assert.equal(new URL(create.structuredContent.approvalUrl).searchParams.get('approve'), 'create');
+  assert.match((await prepare(dedicated)).content[0].text, /not_found/);
+  // Simulate the owner's creation, then separate membership updates at the PDS boundary.
+  registry.set(dedicated, { ownerDid: owner, mode: 'owned', kind: 'invite', name: 'Atlas' });
+  for (const space of [dedicated, team]) {
+    const { structuredContent: review } = await prepare(space);
+    assert.equal(review.status, 'needs_owner_approval');
+    assert.deepEqual(Object.fromEntries(new URL(review.approvalUrl).searchParams),
+      { approve: 'add_agent', space, did: agentDid });
+    const before = await check();
+    assert.equal(before.matchesDiscovery, false);
+    assert.deepEqual(before.results.map(row => row.status),
+      space === dedicated ? ['not_listed', 'not_listed'] : ['match', 'not_listed']);
+    registry.set(space + '|' + agentDid, { recipientDid: agentDid });
+    visible.push({ space, mode: 'invited', write: true });
+    assert.match((await prepare(space)).content[0].text, /review_existing/);
+  }
+  assert.equal((await check()).matchesDiscovery, true);
+  visible.pop();
+  registry.delete(team + '|' + agentDid);
+  const afterRemoval = await check();
+  assert.equal(afterRemoval.matchesDiscovery, false);
+  assert.deepEqual(afterRemoval.results.map(row => row.status), ['match', 'not_listed']);
 });
