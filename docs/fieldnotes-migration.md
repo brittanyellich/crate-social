@@ -1,0 +1,31 @@
+# FieldNotes migration rehearsal
+
+Existing Crates keep their Space type, OAuth permissions and editor. This
+opt-in rehearsal uses one single-Space Crate JSON export at a time. From
+the checkout, after installing scripts/crate-local dependencies, run
+
+```sh
+node scripts/crate-local/fieldnotes.mjs < /private/path/crate-snapshot.json
+```
+
+The default prints counts. To compare original Markdown and proposed block
+text, add --private-plan and redirect to a new protected file (umask 077).
+Open /app/fieldnotes.html and choose that file locally. The plan contains
+unencrypted private documents. Keep it outside the checkout. The preview
+shows text and authors, not a rich editor or authenticated authorship.
+
+A vault uses ink.fieldnotes.vault with ink.fieldnotes.info at self. The
+owner must authorize provisioning. The vault-target helper prepares a
+distinct stable key per source and creates only a private member Space and
+its name through an explicitly supplied owner transport. It never copies
+members. If creation is interrupted, reconcile the existing Space first.
+
+The converter proposes page and block records, with a separate source map
+by URI and CID. Review formatting and unresolved links. Tables, lists and
+unsupported constructs may remain literal Markdown. Review changed sources
+again before any copy. Do not replay drafts over live edits or infer access
+from the set of past authors. Each writer must authenticate independently.
+
+Keep the original documents authoritative until matching permissions,
+revocation, revision checks and cross-client editing are verified. No live
+page publishing, membership updates or dual writes are implemented here.

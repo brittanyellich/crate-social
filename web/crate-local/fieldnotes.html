@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>FieldNotes migration review · Crate</title>
+  <link rel="stylesheet" href="./fieldnotes.css">
+  <script type="module" src="./fieldnotes-review.js"></script>
+</head>
+<body>
+  <header><a href="./">Crate</a> / Migration review</header>
+  <main>
+    <h1>Compare a FieldNotes draft</h1>
+    <p>Choose a private plan from the Crate converter. This reads local files only. No vault is changed.</p>
+    <input type="file" accept=".json" aria-label="Private plan">
+    <button type="button" hidden>Clear</button>
+    <p role="status"></p>
+    <section hidden>
+      <label>Document <select></select></label>
+      <p id="reference"></p>
+      <div>
+        <article><h2>Original Markdown</h2><pre></pre></article>
+        <article><h2>FieldNotes block text</h2><p id="flags"></p><section id="blocks"></section></article>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

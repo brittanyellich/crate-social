@@ -1,0 +1,12 @@
+:root { font: 16px/1.5 system-ui, sans-serif; color: #203533; background: #f8f8f4; }
+body { margin: 3vw auto; width: min(94%, 78rem); }
+header, a, label { color: #246858; font-weight: 600; }
+h1 { margin: 2rem 0 0; font: 600 clamp(1.8rem,4vw,2.6rem) Georgia, serif; }
+h2 { font-size: 1rem; margin-top: 0; }
+select, input, button { font: inherit; max-width: 100%; padding: .35rem; }
+article { padding: 1.25rem; background: #fff; border: 1px solid #dfdfd8; border-radius: .75rem; min-width: 0; }
+div { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,27rem),1fr)); gap: 1rem; }
+pre, p { white-space: pre-wrap; overflow-wrap: anywhere; }
+pre { font-size: .9rem; }
+small, #reference { display: block; color: #526b66; font: .8rem/1.5 monospace; }
+#flags { color: #814808; }
