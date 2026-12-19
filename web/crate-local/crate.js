@@ -539,6 +539,7 @@ function showFiles(space, { documents, canWrite }) {
   const count = [...element('crates').querySelectorAll('[data-space]')]
     .find(entry => entry.dataset.space === space)?.querySelector('.crate-count');
   if (count) count.textContent = documents.length;
+  element('export-crate').hidden = !documents.length;
   element('new-file').hidden = !canWrite;
   filterFiles();
 }
@@ -561,6 +562,7 @@ async function openCrate(crate, consent = true) {
   element('prompt').textContent = 'Choose a file to open it.';
   element('tree').textContent = 'Loading files…';
   element('file-count').hidden = true;
+  element('export-crate').hidden = true;
   element('new-file').hidden = true;
   element('file-controls').hidden = false;
   crateFiles = [];
@@ -1381,3 +1383,52 @@ for (const tab of tabs) {
   });
 }
 window.addEventListener('storage', event => { if (event.key === 'crate.theme') applyTheme(); });
+
+// Take a snapshot of saved, visible revisions only. Never use cached bodies.
+element('export-crate').addEventListener('click', action(async event => {
+  const button = event.currentTarget;
+  const space = selectedSpace;
+  const viewer = viewerDid;
+  const current = view;
+  if (!space || !confirm('Download all visible saved files in “' + element('space-title').textContent +
+    '” as unencrypted JSON? The copy stays on this device even if access changes.')) return;
+  button.disabled = true;
+  const changed = () => { throw new Error('The Crate changed. Refresh and export again.'); };
+  const check = () => {
+    if (selectedSpace !== space || viewer !== viewerDid || view !== current) changed();
+  };
+  try {
+    const list = async () => (await operation('list_documents', { space })).documents;
+    const initial = await list();
+    const revisions = new Map(initial.map(item => [item.uri, item.cid]));
+    if (!initial.length || revisions.size !== initial.length) changed();
+    const documents = [];
+    let bytes = 0;
+    for (const item of initial) {
+      check();
+      const { uri, cid, authorDid, path, createdAt, markdown } = await operation('get_record', { space, uri: item.uri });
+      if (!cid || cid !== item.cid || uri !== item.uri || !uri.startsWith(space + '/' + authorDid + '/') ||
+          typeof markdown !== 'string' || !createdAt || !path) changed();
+      const row = { uri, cid, authorDid, path, createdAt, markdown };
+      bytes += utf8.encode(JSON.stringify(row)).length;
+      if (bytes > 16 * 1024 * 1024) throw new Error('This export exceeds the 16 MiB preview limit.');
+      documents.push(row);
+    }
+    check();
+    const final = await list();
+    check();
+    for (const item of final) {
+      if (revisions.get(item.uri) !== item.cid || !revisions.delete(item.uri)) changed();
+    }
+    if (revisions.size) changed();
+    const blob = new Blob([JSON.stringify({ space, documents })], { type: 'application/json' });
+    if (blob.size > 16 * 1024 * 1024) throw new Error('This export exceeds the 16 MiB preview limit.');
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'crate-snapshot.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  } finally {
+    button.disabled = false;
+  }
+}));
