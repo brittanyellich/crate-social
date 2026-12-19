@@ -16,7 +16,7 @@ export const CRATE = {
   authorizationServer: 'https://crate.social',
   scopes: [{ name: 'crate', what: 'Read and write the crates your account belongs to, as your account' }],
   accessTokenLifetime: 'last 1 hour',
-  refreshLifetime: 'tokens rotate on every use, and a sign-in lasts 90 days from when you approved it; using it does not extend it',
+  refreshLifetime: 'tokens rotate on use and expire after 30 days without renewal or 90 days after approval, whichever comes first',
   firstCall: { resource: 'crate://guide/agent', tool: 'get_agent_guide', then: 'list_crates' },
   limits: 'a document holds at most ' + maxMarkdownKb + ' KB of Markdown; an MCP request body at most 4 MB',
   docsUrl: 'https://crate.social/llms.txt',

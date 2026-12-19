@@ -27,6 +27,20 @@ export class OAuthVault extends DurableObject {
     const body = await request.json();
     const text = value => typeof value === 'string' && value.length <= 512;
     switch (op) {
+      case 'rotate': {
+        const { grant, expected, rows } = body;
+        if (!text(grant) || typeof expected !== 'string' || !Array.isArray(rows) || rows.length !== 3 ||
+            !rows.every(row => Array.isArray(row) && row.length === 5 && row.slice(0, 3).every(text) &&
+              Number.isSafeInteger(row[3]) && typeof row[4] === 'string' && row[4].length <= 64000)) break;
+        const committed = this.ctx.storage.transactionSync(() => {
+          const old = this.sql.exec("SELECT value FROM oauth WHERE partition=? AND kind='viewer' AND key='current' AND expires_at>?",
+            grant, Date.now()).toArray()[0];
+          if (!old || old.value !== expected) return false;
+          for (const row of rows) this.sql.exec('INSERT OR REPLACE INTO oauth VALUES (?, ?, ?, ?, ?)', ...row);
+          return true;
+        });
+        return Response.json({ committed });
+      }
       case 'put':
         if (![body.partition, body.kind, body.key].every(text) || typeof body.value !== 'string') break;
         if (!Number.isSafeInteger(body.expiresAt) || body.value.length > 64_000) break;
