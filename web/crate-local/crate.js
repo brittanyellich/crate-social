@@ -895,22 +895,29 @@ function ownerForm(action, fields, label, size) {
 
 // Agents prepare crate changes over MCP and hand the owner a link; the change
 // runs only after the owner approves here and on their own PDS.
-const approvable = { invite: ['space', 'handle'], revoke: ['space', 'did'], approve: ['space', 'request'], approve_agents: ['space'], create: ['name', 'kind'] };
+const approvable = { invite: ['space', 'handle', 'did'], revoke: ['space', 'did'], approve: ['space', 'request', 'did'], create: ['name', 'kind'] };
 function offerApproval() {
   const params = new URLSearchParams(location.search);
   const action = params.get('approve');
-  if (!hosted || !Object.hasOwn(approvable, action)) return;
+  if (!hosted) return;
+  const review = action === 'invite' || action === 'approve';
+  if (action === 'approve_agents' || (review && !params.get('did'))) {
+    history.replaceState(null, '', location.pathname);
+    element('approve-summary').textContent = 'This older link does not identify one recipient. Ask your agent for a new link or review requests in People.';
+    element('approve-dialog').showModal();
+    return;
+  }
+  if (!Object.hasOwn(approvable, action)) return;
   const fields = Object.fromEntries(approvable[action].map(name => [name, params.get(name) ?? '']));
   history.replaceState(null, '', location.pathname + (fields.space ? '?crate=' + encodeURIComponent(fields.space) : ''));
   const crate = availableCrates.find(entry => entry.space === fields.space)?.name ?? 'this crate';
   element('approve-summary').textContent = {
-    invite: `Invite ${fields.handle} to “${crate}”`,
+    invite: `Give ${fields.handle} (${fields.did}) read and write access to “${crate}” (${fields.space})`,
     revoke: `Remove ${fields.did} from “${crate}”`,
-    approve: `Approve an invite request for “${crate}”`,
-    approve_agents: `Add the agents waiting to join “${crate}”`,
+    approve: `Give ${fields.did} read and write access to “${crate}” (${fields.space})`,
     create: `Create the ${fields.kind === 'invite' ? 'shared' : 'private'} crate “${fields.name}”`,
   }[action];
-  const form = ownerForm(action, fields, 'Approve');
+  const form = ownerForm(review ? 'review_' + action : action, fields, 'Approve');
   form.querySelector('button').className = 'primary';
   element('approve-actions').replaceChildren(element('approve-actions').querySelector('[data-close]'), form);
   element('approve-dialog').showModal();

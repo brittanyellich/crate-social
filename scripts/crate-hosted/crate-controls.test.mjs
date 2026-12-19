@@ -57,7 +57,12 @@ test('changes never apply directly: they return an owner approval link, so an ag
     assert.ok(link.searchParams.get('approve'));
   }
   const agentJoin = new URL((await controls.run(ownerAgent, 'approve_request', { space, request: 'r2' })).approvalUrl);
-  assert.equal(agentJoin.searchParams.get('approve'), 'approve_agents');
+  assert.equal(agentJoin.searchParams.get('approve'), 'approve');
+  assert.equal(agentJoin.searchParams.get('request'), 'r2');
+  assert.equal(agentJoin.searchParams.get('did'), memberAgent.did);
+  const invite = await controls.run(ownerAgent, 'invite_member', { space, handle: 'friend.test' });
+  assert.equal(new URL(invite.approvalUrl).searchParams.get('did'), 'did:plc:friend');
+  assert.match(invite.summary, /read and write/);
   await assert.rejects(controls.run(owner, 'remove_member', { space, did: owner.did }), { code: 'owner' });
   await assert.rejects(controls.run(owner, 'invite_member', { space, handle: 'nobody.test' }), { code: 'unknown_handle' });
   await assert.rejects(controls.run(owner, 'approve_request', { space, request: 'gone' }), { code: 'request' });
@@ -85,4 +90,19 @@ test('access snapshot retains roster authorization and only the viewer’s invit
   assert.equal(await controls.ownInvitation(ownerAgent, space), 'accepted');
   rows.push({ ...mine, accepted: false });
   assert.equal(await controls.ownInvitation(ownerAgent, space), 'unknown');
+});
+
+test('a reassigned handle invalidates the owner review even while display resolution is cached', async () => {
+  const { handleResolver } = await import('./handles.mjs');
+  const { checkInviteRecipient } = await import('./hosted-router.mjs');
+  let did = 'did:plc:original';
+  const handles = handleResolver({
+    txt: async () => [['did=' + did]],
+    fetch: async () => Response.json({ alsoKnownAs: ['at://friend.test'] }),
+  });
+  await checkInviteRecipient(handles, 'friend.test', did);
+  did = 'did:plc:replacement';
+  assert.equal(await handles.didOf('friend.test'), 'did:plc:original');
+  await assert.rejects(checkInviteRecipient(handles, 'friend.test', 'did:plc:original'), /reviewed account/);
+  await assert.rejects(checkInviteRecipient(handles, 'friend.test', ''), /reviewed account/);
 });

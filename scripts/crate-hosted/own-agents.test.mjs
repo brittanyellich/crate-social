@@ -124,3 +124,23 @@ test('the owner can undo an added agent', async () => {
   await f.requests.dismiss(owner, f.space, id);
   assert.equal((await f.requests.list(owner, f.space)).added.length, 0);
 });
+
+test('one reviewed request cannot grant a second pending agent access', async () => {
+  const f = await fixture();
+  const session = f.sessionFor(owner);
+  const second = { did: 'did:plc:second' };
+  await f.invites.accept(second, (await f.actions.invite({ viewer: owner, session, space: f.space, recipientDid: second.did })).token);
+  f.bindings.set('did:plc:secondbot', second.did);
+  const request = await f.requests.requestAgent(member, f.space, memberBot);
+  const later = await f.requests.requestAgent(second, f.space, 'did:plc:secondbot');
+  const before = f.putMembers().length;
+  const args = { viewer: owner, session, space: f.space, requestId: request.id, recipientDid: memberBot };
+  await assert.rejects(f.actions.approve({ ...args, recipientDid: later.recipientDid }), /reviewed account/);
+  assert.equal(f.putMembers().length, before);
+  await f.actions.approve(args);
+  assert.equal(f.putMembers().length, before + 1);
+  assert.deepEqual(f.putMembers().at(-1)[2].members, [{ did: memberBot, read: true, write: true }]);
+  assert.equal((await f.store.requestsFor(f.space)).find(row => row.id === later.id).status, 'pending');
+  await assert.rejects(f.actions.approve(args), /already handled/);
+  assert.equal(f.putMembers().length, before + 1);
+});

@@ -47,3 +47,9 @@ Never use it as an authorization token.
 For a local compatibility test, set `VLPDS_ACCESS_TEST_MODULE` to the absolute
 path of a trusted vlpds checkout’s installed `tools/mcp-record-client/access-tool.mjs`
 and run `npm test` from the Crate root. Tests use a disposable local session.
+
+## Reviewing membership from MCP
+
+Use `list_access_requests` to choose one pending request, then pass its ID to `approve_request`. For a direct invitation, use `invite_member` with a handle. Both tools return a link for the owner to review. Check the Crate and recipient DID before approving read and write access. Other pending requests stay pending.
+
+If an older link covers multiple agents, omits the DID, or the handle now resolves to a different account, ask for a fresh link and review the identity again.

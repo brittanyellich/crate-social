@@ -172,9 +172,11 @@ export function ownerActions({ store, now = Date.now, isAgentOf = async () => fa
     },
 
     // Approving a member's request is a normal owner invite, made with the owner's fresh session.
-    async approve({ viewer, session, space, requestId }) {
+    async approve({ viewer, session, space, requestId, recipientDid }) {
       const request = (await store.requestsFor(space)).find(row => row.id === requestId);
       if (request?.status !== 'pending' || request.expiresAt <= now()) throw new OwnerError('request', 'That request has expired or was already handled.');
+      if (recipientDid !== undefined && request.recipientDid !== recipientDid)
+        throw new OwnerError('recipient', 'The request does not match the reviewed account.');
       if (request.kind === 'agent') return this.approveAgents({ viewer, session, space, requestIds: [request.id] });
       const result = await this.invite({ viewer, session, space, recipientDid: request.recipientDid });
       await store.saveRequest({ ...request, status: 'approved', token: result.token, expiresAt: now() + inviteTtl });
