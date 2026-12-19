@@ -65,3 +65,24 @@ test('changes never apply directly: they return an owner approval link, so an ag
   assert.deepEqual([...created.searchParams], [['approve', 'create'], ['name', 'Plans'], ['kind', 'invite']]);
   await assert.rejects(controls.run(outsider, 'create_crate', { name: 'x', kind: 'public' }), { code: 'kind' });
 });
+
+test('access snapshot retains roster authorization and only the viewer’s invitation status', async () => {
+  const rows = [{ recipientDid: member.did, accepted: true, expired: false }];
+  const controls = crateControls({
+    store: { registry: { get: async () => ({ mode: 'owned', ownerDid: owner.did }) } },
+    invites: { pending: async () => rows },
+    isAgentOf: async (_, did) => did === ownerAgent.did,
+  });
+  await assert.rejects(controls.ownInvitation(member, space), e => e.status === 403);
+  assert.equal(await controls.ownInvitation(ownerAgent, space), 'unknown');
+  const mine = { recipientDid: ownerAgent.did, accepted: false, expired: false };
+  rows.push(mine);
+  assert.equal(await controls.ownInvitation(ownerAgent, space), 'pending');
+  mine.expired = true;
+  assert.equal(await controls.ownInvitation(ownerAgent, space), 'expired');
+  mine.expired = false;
+  mine.accepted = true;
+  assert.equal(await controls.ownInvitation(ownerAgent, space), 'accepted');
+  rows.push({ ...mine, accepted: false });
+  assert.equal(await controls.ownInvitation(ownerAgent, space), 'unknown');
+});

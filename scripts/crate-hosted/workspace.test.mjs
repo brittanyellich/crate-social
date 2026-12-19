@@ -180,3 +180,28 @@ test('documents up to the 512 KB limit save; larger ones are refused before writ
     { status: 413, code: 'too_large', message: /too large: 524,290 of 524,288 bytes/ });
   assert.deepEqual(writes, [150_000, maxMarkdownBytes]);
 });
+
+test('access observations recheck admission and distinguish denial, uncertainty and a readable empty listing', async () => {
+  const viewer = { did: 'did:plc:viewer' };
+  const space = 'at:space/did:plc:owner/social.crate.experimental.documents/test';
+  let admission = { incomplete: true };
+  let reads = 0;
+  const workspace = createHostedWorkspace({
+    discovery: { async check(actor, target, options) {
+      assert.equal(actor, viewer);
+      assert.equal(target, space);
+      assert.equal(options.fresh, true);
+      return admission;
+    } },
+    indexer: { async documents() { reads++; return reads === 1 ? [] : undefined; } },
+    reader() { throw new Error('private error'); },
+  });
+  const inspect = () => workspace.inspectAccess(viewer, space);
+  assert.deepEqual(await inspect(), { listing: 'unknown', writeReported: null });
+  admission = { incomplete: false };
+  assert.deepEqual(await inspect(), { listing: 'denied', writeReported: null });
+  assert.equal(reads, 0);
+  admission = { crate: { space, mode: 'invited', write: true } };
+  assert.deepEqual(await inspect(), { listing: 'observed', writeReported: true });
+  assert.deepEqual(await inspect(), { listing: 'unknown', writeReported: true });
+});

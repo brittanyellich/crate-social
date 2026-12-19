@@ -218,6 +218,19 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
   const editable = (viewer, crate) => record => ({ ...record, canEdit: canWriteTo(crate) && record.authorDid === viewer.did });
 
   return {
+    // Only the caller's selected Space. Never serialize the listing or
+    // resolve author profiles for an access check.
+    async inspectAccess(viewer, space) {
+      const { crate, incomplete } = await discovery.check(viewer, space, { fresh: true });
+      if (!crate) return { listing: incomplete ? 'unknown' : 'denied', writeReported: null };
+      if (crate.space !== space) throw new Error('Unexpected Space');
+      try {
+        await visible(crate, await indexed(viewer, space) ?? await records(viewer, space));
+        return { listing: 'observed', writeReported: canWriteTo(crate) };
+      } catch {
+        return { listing: 'unknown', writeReported: canWriteTo(crate) };
+      }
+    },
     async run(viewer, operation, { space, uri, query, path, markdown, expectedCid, limit } = {}) {
       if (operation === 'delete_record') {
         const crate = await find(viewer, space);

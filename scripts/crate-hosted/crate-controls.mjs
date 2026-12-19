@@ -73,6 +73,16 @@ export function crateControls({ origin, store, invites, requests, handles, perso
     },
   };
   return {
+    async ownInvitation(viewer, space) {
+      // Keep the existing roster permission check and never resolve profiles.
+      await ownerSide(viewer, space);
+      const own = (await invites.pending(space)).filter(row => row.recipientDid === viewer.did);
+      if (own.length !== 1) return 'unknown';
+      const { accepted, expired } = own[0];
+      if (accepted === true && expired === false) return 'accepted';
+      if (accepted !== false) return 'unknown';
+      return expired === true ? 'expired' : expired === false ? 'pending' : 'unknown';
+    },
     has: operation => Object.hasOwn(ops, operation),
     run: (viewer, operation, args = {}) => ops[operation](viewer, args),
   };

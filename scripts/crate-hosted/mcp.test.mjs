@@ -30,7 +30,7 @@ function memoryBackend() {
   };
 }
 
-const agentDid = 'did:plc:agent';
+const agentDid = 'did:plc:bbbbbbbbbbbbbbbbbbbbbbbb';
 
 const people = { 'otto.example.com': 'did:plc:otto', 'person.example.com': 'did:plc:person' };
 const handleOf = Object.assign(async () => 'agent.example.com', { didOf: async handle => people[handle] });
@@ -64,6 +64,10 @@ async function fixture({ crates = [{ space: 'at:space/x', name: 'Book club' }], 
     },
   };
   const workspace = {
+    async inspectAccess(viewer, space) {
+      calls.push(['inspect', viewer.did, space]);
+      return { listing: 'observed', writeReported: true, documents: ['private-path'] };
+    },
     async run(viewer, operation, args) {
       calls.push([operation, viewer.did, args]);
       if (operation === 'add_record' && args.space.endsWith('read-only')) throw new WorkspaceError(403, 'This Crate is read-only for you.');
@@ -143,12 +147,44 @@ test('an agent signs in as its own account, calls tools as itself, refreshes and
     assert.equal(replay.status, 400, 'codes are single-use');
 
     const listed = await (await f.call('/mcp', rpc(tokens.access_token, 'tools/list'))).json();
-    assert.deepEqual(listed.result.tools.map(tool => tool.name).sort(), ['add_record', 'delete_record', 'get_agent_guide', 'get_record', 'hide_record', 'list_crates', 'list_documents', 'list_hidden', 'search_crate', 'unhide_record', 'update_record']);
+    assert.deepEqual(listed.result.tools.map(tool => tool.name).sort(), ['add_record', 'delete_record', 'get_agent_guide', 'get_record', 'hide_record', 'inspect_crate_access', 'list_crates', 'list_documents', 'list_hidden', 'search_crate', 'unhide_record', 'update_record']);
     const guide = await (await f.call('/mcp', rpc(tokens.access_token, 'tools/call', { name: 'get_agent_guide', arguments: {} }))).json();
     assert.equal(guide.result.content[0].text, agentGuide, 'the guide tool returns the resource text');
     const crates = await (await f.call('/mcp', rpc(tokens.access_token, 'tools/call', { name: 'list_crates', arguments: {} }))).json();
     assert.equal(crates.result.structuredContent.crates[0].name, 'Book club');
     assert.deepEqual(f.calls.at(-1).slice(0, 2), ['list_crates', agentDid], 'tools run as the agent’s own account');
+    const space = 'at:space/did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/social.crate.experimental.documents/demo';
+    const inspect = async args => (await f.call('/mcp', rpc(tokens.access_token, 'tools/call', { name: 'inspect_crate_access', arguments: args }))).json();
+    const checked = await inspect({ space, actor: 'spoofed' });
+    const snapshot = checked.result.structuredContent;
+    assert.equal(snapshot.actor, agentDid);
+    assert.ok(Number.isSafeInteger(snapshot.observedAt));
+    assert.deepEqual(snapshot.crates, [{ space, listing: 'observed', invitation: 'unknown', writeReported: true }]);
+    assert.deepEqual(JSON.parse(checked.result.content[0].text), snapshot);
+    if (process.env.VLPDS_ACCESS_TEST_MODULE) {
+      const { accessTool } = await import(process.env.VLPDS_ACCESS_TEST_MODULE);
+      const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+      const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
+      const [local, remote] = InMemoryTransport.createLinkedPair();
+      const client = new Client({ name: 'access-fixture', version: '1' });
+      await accessTool(snapshot).connect(remote);
+      try {
+        await client.connect(local);
+        const preview = await client.callTool({ name: 'preview_crate_access', arguments: { space, action: 'read' } });
+        const report = JSON.parse(preview.content[0].text);
+        assert.equal(report.actor, agentDid);
+        assert.equal(report.crate.space, space);
+        assert.equal(report.crate.listing, 'observed');
+        assert.equal(report.stale, false);
+      } finally {
+        await client.close();
+      }
+    }
+    assert.deepEqual(f.calls.at(-1), ['inspect', agentDid, space]);
+    assert.doesNotMatch(JSON.stringify(checked), /private-path|spoofed/);
+    const bad = await inspect({ space: space + '/other' });
+    assert.ok(bad.error || bad.result.isError);
+    assert.equal(f.calls.filter(([op]) => op === 'inspect').length, 1);
     const refused = await (await f.call('/mcp', rpc(tokens.access_token, 'tools/call', { name: 'add_record', arguments: { space: 'at:space/read-only', path: 'a.md', markdown: '#' } }))).json();
     assert.equal(refused.result.isError, true);
     assert.equal(refused.result.content[0].text, 'This Crate is read-only for you.');
