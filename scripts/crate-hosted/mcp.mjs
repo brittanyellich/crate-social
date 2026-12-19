@@ -255,15 +255,40 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, controls, 
     }
   });
 
-  async function issue(grant, clientId, expiresAt) {
+  const idle = 30 * 86400_000;
+  async function issue(grant, clientId, presented) {
+    const snapshot = await storage.scoped(grant, 'viewer', 0).peek('current');
+    if (!snapshot || snapshot.value.clientId !== clientId) return;
+    const { value: identity, bytes } = snapshot;
+    const { expiresAt } = identity;
+    const now = Date.now();
+    if (identity.idleUntil <= now || expiresAt <= now) return;
+    // Old grants have no current digest until their first successful rotation.
+    if (identity.current && identity.current !== presented) {
+      // A near-simultaneous second exchange must never get new credentials.
+      if (presented && !(identity.previous === presented && now - identity.rotatedAt <= 60000))
+        await endGrant(grant);
+      return;
+    }
     const client = await clients().get(clientId);
     if (!client) return undefined;
     await clients().set(clientId, client);
     const access = token();
     const refresh = token();
-    await accesses(Date.now() + accessTtl).set(digest(access), { grant, clientId });
-    await refreshes(expiresAt).set(digest(refresh), { grant, clientId });
-    return { access_token: access, token_type: 'Bearer', expires_in: accessTtl / 1000, refresh_token: refresh, scope: 'crate' };
+    const deadline = Math.min(now + idle, expiresAt);
+    const accessUntil = Math.min(now + accessTtl, expiresAt);
+    if (accessUntil - now < 1000) return;
+    // Compare the encrypted viewer row, then commit all three rows together.
+    // Old refresh lookups remain as replay evidence until absolute expiry.
+    const committed = await storage.rotate(grant, bytes, [
+      storage.scoped(grant, 'viewer', deadline).sealed('current', {
+        ...identity, current: digest(refresh), previous: presented, rotatedAt: now, idleUntil: deadline,
+      }),
+      accesses(accessUntil).sealed(digest(access), { grant, clientId }),
+      refreshes(expiresAt).sealed(digest(refresh), { grant, clientId }),
+    ]);
+    if (!committed) return;
+    return { access_token: access, token_type: 'Bearer', expires_in: Math.floor((accessUntil - now) / 1000), refresh_token: refresh, scope: 'crate' };
   }
 
   app.post('/oauth/mcp/token', openCors, noStore, urlencoded({ extended: false, limit: '4kb' }), async (req, res) => {
@@ -278,7 +303,7 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, controls, 
       }
       const identity = await storage.scoped(issued.grant, 'viewer', 0).get('current');
       if (!identity) return oauthError(res, 400, 'invalid_grant', 'The sign-in expired.');
-      const tokens = await issue(issued.grant, clientId, identity.expiresAt);
+      const tokens = await issue(issued.grant, clientId);
       if (!tokens) {
         await storage.clear(issued.grant);
         return oauthError(res, 400, 'invalid_client', 'This app’s registration expired. Reconnect it.');
@@ -286,11 +311,12 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, controls, 
       return res.json(tokens);
     }
     if (body.grant_type === 'refresh_token') {
-      const held = typeof body.refresh_token === 'string' && await refreshes(0).get(digest(body.refresh_token));
+      const presented = typeof body.refresh_token === 'string' && digest(body.refresh_token);
+      const held = presented && (await refreshes(0).peek(presented))?.value;
       if (!held || held.clientId !== clientId) return oauthError(res, 400, 'invalid_grant', 'Sign in again.');
       const identity = await storage.scoped(held.grant, 'viewer', 0).get('current');
       if (!identity) return oauthError(res, 400, 'invalid_grant', 'Sign in again.');
-      const tokens = await issue(held.grant, clientId, identity.expiresAt);
+      const tokens = await issue(held.grant, clientId, presented);
       if (!tokens) return oauthError(res, 400, 'invalid_grant', 'Sign in again.');
       return res.json(tokens);
     }
@@ -299,6 +325,7 @@ export function mcpRoutes({ origin, oauth, storage, scope, workspace, controls, 
 
   async function endGrant(grant) {
     const identity = await storage.scoped(grant, 'viewer', 0).get('current');
+    await storage.scoped(grant, 'viewer', 0).del('current');
     if (identity) await oauth.partition(grant, identity.expiresAt).revoke(identity.did).catch(() => {});
     await storage.clear(grant);
   }

@@ -4,7 +4,7 @@ import { JoseKey, NodeOAuthClient, requestLocalLock } from '@atproto/oauth-clien
 import { publicFetch } from './public-network.mjs';
 
 const flowTtl = 10 * 60_000;
-const sessionTtl = 7 * 24 * 60 * 60_000;
+const sessionTtl = 30 * 24 * 60 * 60_000;
 const cookieOptions = { httpOnly: true, secure: true, sameSite: 'lax', path: '/' };
 const identifierPattern = /^(?:did:[a-z0-9]+:[A-Za-z0-9.:%_-]+|(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*)$/i;
 

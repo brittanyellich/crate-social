@@ -18,6 +18,20 @@ export function sqliteBackend(path) {
     CREATE INDEX IF NOT EXISTS oauth_expiry ON oauth(expires_at);
   `);
   return {
+    async rotate(grant, expected, rows) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const old = db.prepare("SELECT value FROM oauth WHERE partition=? AND kind='viewer' AND key='current' AND expires_at>?")
+          .get(grant, Date.now());
+        const matches = old && Buffer.from(old.value).equals(expected);
+        if (matches) for (const row of rows) db.prepare('INSERT OR REPLACE INTO oauth VALUES (?, ?, ?, ?, ?)').run(...row);
+        db.exec('COMMIT');
+        return Boolean(matches);
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
     async put(partition, kind, key, expiresAt, value) {
       db.prepare('INSERT OR REPLACE INTO oauth VALUES (?, ?, ?, ?, ?)').run(partition, kind, key, expiresAt, value);
     },
@@ -61,6 +75,13 @@ export function remoteBackend(base, fetchImpl = fetch) {
     async put(partition, kind, key, expiresAt, value) {
       await call('put', { partition, kind, key, expiresAt, value: value.toString('base64') });
     },
+    async rotate(grant, expected, rows) {
+      const result = await call('rotate', {
+        grant, expected: expected.toString('base64'),
+        rows: rows.map(([p, k, id, expiry, bytes]) => [p, k, id, expiry, bytes.toString('base64')]),
+      });
+      return result.committed;
+    },
     async get(partition, kind, key, consume) {
       const { value } = await call('get', { partition, kind, key, consume });
       return value ? Buffer.from(value, 'base64') : undefined;
@@ -89,12 +110,17 @@ export function createOAuthStorage(backend, key) {
       return JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]));
     };
     return {
-      async set(id, value) {
+      sealed(id, value) {
         const iv = randomBytes(12);
         const cipher = createCipheriv('aes-256-gcm', key, iv);
         cipher.setAAD(associatedData(id));
         const encrypted = Buffer.concat([cipher.update(JSON.stringify(value)), cipher.final()]);
-        await backend.put(partition, kind, id, expiresAt, Buffer.concat([iv, cipher.getAuthTag(), encrypted]));
+        return [partition, kind, id, expiresAt, Buffer.concat([iv, cipher.getAuthTag(), encrypted])];
+      },
+      async set(id, value) { await backend.put(...this.sealed(id, value)); },
+      async peek(id) {
+        const bytes = await backend.get(partition, kind, id, false);
+        return bytes && { value: open(id, bytes), bytes };
       },
       async get(id) {
         const bytes = await backend.get(partition, kind, id, consumedOnRead.has(kind));
@@ -109,6 +135,7 @@ export function createOAuthStorage(backend, key) {
 
   return {
     scoped,
+    rotate: (grant, expected, rows) => backend.rotate(grant, expected, rows),
     clear: partition => backend.clear(partition),
     prune: () => backend.prune(),
     // Lowers expiries above the cap and never raises any, so repeating it is harmless.

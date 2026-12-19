@@ -16,6 +16,12 @@ function memoryBackend() {
   const rows = new Map();
   const id = (p, k, i) => JSON.stringify([p, k, i]);
   return {
+    async rotate(grant, expected, updates) {
+      const row = rows.get(id(grant, 'viewer', 'current'));
+      if (!row || row.expiresAt <= Date.now() || !row.value.equals(expected)) return false;
+      for (const [p, k, i, expiresAt, value] of updates) rows.set(id(p, k, i), { p, k, i, expiresAt, value });
+      return true;
+    },
     async put(p, k, i, expiresAt, value) { rows.set(id(p, k, i), { p, k, i, expiresAt, value }); },
     async get(p, k, i, consume) {
       const row = rows.get(id(p, k, i));
@@ -38,8 +44,7 @@ const handleOf = Object.assign(async () => 'agent.example.com', { didOf: async h
 const agentOf = async did => did === 'did:plc:otto'
   ? { agent: { principals: [{ did: 'did:plc:person', handle: 'person.example.com', avatar: 'https://cdn.bsky.app/a.jpg' }] } } : {};
 
-async function fixture({ actor = agentDid, controls, incomplete = false, crates = [{ space: 'at:space/x', name: 'Book club' }], indexedSearch } = {}) {
-  const backend = memoryBackend();
+async function fixture({ backend = memoryBackend(), actor = agentDid, controls, incomplete = false, crates = [{ space: 'at:space/x', name: 'Book club' }], indexedSearch } = {}) {
   const storage = createOAuthStorage(backend, Buffer.alloc(32, 9));
   const revoked = new Set();
   const calls = [];
@@ -494,4 +499,57 @@ test('guided onboarding tracks separately simulated owner approvals across two M
   const afterRemoval = await check();
   assert.equal(afterRemoval.matchesDiscovery, false);
   assert.deepEqual(afterRemoval.results.map(row => row.status), ['match', 'not_listed']);
+});
+
+async function loginGrant(f) {
+  const { clientId, code, verifier } = await connect(f);
+  const response = await f.call('/oauth/mcp/token', form({ grant_type: 'authorization_code',
+    code, code_verifier: verifier, client_id: clientId, redirect_uri: 'http://127.0.0.1:7777/cb' }));
+  assert.equal(response.status, 200);
+  return { clientId, ...await response.json() };
+}
+function renew(f, clientId, refresh) {
+  return f.call('/oauth/mcp/token', form({ grant_type: 'refresh_token', refresh_token: refresh, client_id: clientId }));
+}
+
+test('encrypted SQLite restart, competing rotations, replay and disconnect', async t => {
+  const path = join(mkdtempSync(join(tmpdir(), 'crate-renew-')), 'vault.sqlite');
+  const start = () => fixture({ backend: sqliteBackend(path) });
+  const first = await start();
+  const { clientId, refresh_token } = await loginGrant(first);
+  first.close();
+  first.backend.close();
+  assert.equal((await readFile(path)).includes(refresh_token), false);
+  const f = await start(), g = await start();
+  t.after(() => { for (const host of [f, g]) { host.close(); host.backend.close(); } });
+  const responses = await Promise.all([f, g].map(host => renew(host, clientId, refresh_token)));
+  assert.deepEqual(responses.map(r => r.status).sort(), [200, 400]);
+  const tokens = await responses.find(r => r.ok).json();
+  assert.equal(tokens.expires_in, 3600);
+  const tools = () => g.call('/mcp', rpc(tokens.access_token, 'tools/list'));
+  assert.equal((await tools()).status, 200);
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now + 61000);
+  assert.equal((await renew(f, clientId, refresh_token)).status, 400);
+  assert.equal((await tools()).status, 401);
+  assert.equal((await renew(g, clientId, tokens.refresh_token)).status, 400);
+});
+
+test('renewal slides idle expiry but never the 90 day cap', async t => {
+  const f = await fixture();
+  t.after(f.close);
+  const start = Date.now();
+  let days = 0;
+  t.mock.method(Date, 'now', () => start + days * 86400000);
+  const idle = await loginGrant(f);
+  const active = await loginGrant(f);
+  let refresh = active.refresh_token;
+  for (days of [29, 58, 87]) {
+    const response = await renew(f, active.clientId, refresh);
+    assert.equal(response.status, 200);
+    refresh = (await response.json()).refresh_token;
+    if (days === 58) assert.equal((await renew(f, idle.clientId, idle.refresh_token)).status, 400);
+  }
+  days = 90;
+  assert.equal((await renew(f, active.clientId, refresh)).status, 400);
 });
