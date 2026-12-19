@@ -6,9 +6,9 @@ import { inviteRequests } from './owned.mjs';
 const space = 'at:space/did:plc:owner/social.crate.experimental.documents/team';
 const owner = { did: 'did:plc:owner' }, ownerAgent = { did: 'did:plc:otto' }, member = { did: 'did:plc:member' }, memberAgent = { did: 'did:plc:mbot' }, outsider = { did: 'did:plc:outsider' };
 
-function setup() {
+function setup({ kind = 'invite', linked = [], existing = [] } = {}) {
   const rows = new Map([
-    [space, { space, mode: 'owned', kind: 'invite', name: 'Team', ownerDid: owner.did }],
+    [space, { space, mode: 'owned', kind, name: 'Team', ownerDid: owner.did }],
     [space + '|' + member.did, { space, mode: 'invited', recipientDid: member.did, ownerDid: owner.did }],
   ]);
   const pending = [
@@ -19,14 +19,15 @@ function setup() {
     registry: { get: async key => rows.get(key) },
     requestsFor: async () => pending,
   };
-  const agents = { [owner.did]: [ownerAgent.did], [member.did]: [memberAgent.did] };
+  const agents = { [owner.did]: [ownerAgent.did, ...linked], [member.did]: [memberAgent.did] };
   const isAgentOf = async (human, agent) => (agents[human] ?? []).includes(agent);
-  const invites = { pending: async () => [{ recipientDid: member.did, accepted: true }] };
+  const invites = { pending: async () => [...existing, { recipientDid: member.did, accepted: true }] };
   const handles = { didOf: async handle => handle === 'friend.test' ? 'did:plc:friend' : undefined };
   return crateControls({ origin: 'https://crate.test', store, invites, requests: inviteRequests({ store, isAgentOf }), handles, isAgentOf });
 }
 
 const changes = [
+  ['prepare_agent_access', { space, did: ownerAgent.did }],
   ['invite_member', { space, handle: 'friend.test' }],
   ['remove_member', { space, did: member.did }],
   ['approve_request', { space, request: 'r1' }],
@@ -105,4 +106,19 @@ test('a reassigned handle invalidates the owner review even while display resolu
   assert.equal(await handles.didOf('friend.test'), 'did:plc:original');
   await assert.rejects(checkInviteRecipient(handles, 'friend.test', 'did:plc:original'), /reviewed account/);
   await assert.rejects(checkInviteRecipient(handles, 'friend.test', ''), /reviewed account/);
+});
+
+test('agent onboarding selects one linked DID and one shared crate', async () => {
+  const did = 'did:plc:eve';
+  const prepare = controls => controls.run(ownerAgent, 'prepare_agent_access', { space, did });
+  const linked = [did];
+  const result = await prepare(setup({ linked }));
+  assert.deepEqual(Object.fromEntries(new URL(result.approvalUrl).searchParams), { approve: 'add_agent', space, did });
+  await assert.rejects(prepare(setup()), { code: 'unverified_agent' });
+  await assert.rejects(prepare(setup({ linked, kind: 'private' })), { code: 'private_crate' });
+  await assert.rejects(prepare(setup({ linked, existing: [{ recipientDid: did, expired: false }] })), { code: 'review_existing' });
+  for (const recipient of [member, memberAgent]) {
+    await assert.rejects(setup({ linked: [recipient.did] }).run(owner, 'prepare_agent_access',
+      { space, did: recipient.did }), { code: 'review_existing' });
+  }
 });

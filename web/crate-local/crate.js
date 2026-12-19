@@ -895,13 +895,13 @@ function ownerForm(action, fields, label, size) {
 
 // Agents prepare crate changes over MCP and hand the owner a link; the change
 // runs only after the owner approves here and on their own PDS.
-const approvable = { invite: ['space', 'handle', 'did'], revoke: ['space', 'did'], approve: ['space', 'request', 'did'], create: ['name', 'kind'] };
+const approvable = { add_agent: ['space', 'did'], invite: ['space', 'handle', 'did'], revoke: ['space', 'did'], approve: ['space', 'request', 'did'], create: ['name', 'kind'] };
 function offerApproval() {
   const params = new URLSearchParams(location.search);
   const action = params.get('approve');
   if (!hosted) return;
   const review = action === 'invite' || action === 'approve';
-  if (action === 'approve_agents' || (review && !params.get('did'))) {
+  if (action === 'approve_agents' || ((review || action === 'add_agent') && !params.get('did'))) {
     history.replaceState(null, '', location.pathname);
     element('approve-summary').textContent = 'This older link does not identify one recipient. Ask your agent for a new link or review requests in People.';
     element('approve-dialog').showModal();
@@ -912,6 +912,7 @@ function offerApproval() {
   history.replaceState(null, '', location.pathname + (fields.space ? '?crate=' + encodeURIComponent(fields.space) : ''));
   const crate = availableCrates.find(entry => entry.space === fields.space)?.name ?? 'this crate';
   element('approve-summary').textContent = {
+    add_agent: `Give your linked agent ${fields.did} read and write access to “${crate}” (${fields.space}) immediately after approval, without an invitation`,
     invite: `Give ${fields.handle} (${fields.did}) read and write access to “${crate}” (${fields.space})`,
     revoke: `Remove ${fields.did} from “${crate}”`,
     approve: `Give ${fields.did} read and write access to “${crate}” (${fields.space})`,
