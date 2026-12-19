@@ -65,3 +65,29 @@ For a dedicated workspace, have the owner approve `create_crate` with kind
 `invite` first. A private Crate is owner-only. Review each additional Crate
 separately. After approval, run `inspect_crate_access` as the agent to check
 what it can list. Other apps and OAuth permissions are separate.
+
+## Verify onboarding as the new agent
+
+Call `compare_crate_access` in the new agent’s session. Use the DID and complete
+list supplied by the owner through a trusted channel. Do not copy the current
+listing into the expected list, since that would hide unexpected access.
+
+```json
+{
+  "expectedActor": "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+  "expected": [
+    { "space": "at:space/did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/social.crate.experimental.documents/team", "write": true }
+  ]
+}
+```
+
+Use up to 64 unique Spaces, or an empty list to check a new account before
+granting access. A wrong account stops before discovery. The check returns
+only the requested URIs, reported write flags, statuses and a count of other
+visible Spaces. It never opens documents, issues invitations or changes access.
+
+Stop if `matchesDiscovery` is false. Review extra access with the owner.
+For missing entries, check that the owner approved the exact DID and Space.
+Incomplete discovery means missing entries are unknown. Even a complete
+listing does not prove denial at the PDS. After a match, verify the intended
+operation separately. Never write a test document without permission.
