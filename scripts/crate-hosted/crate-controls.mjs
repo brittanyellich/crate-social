@@ -45,6 +45,18 @@ export function crateControls({ origin, store, invites, requests, handles, perso
       const view = await requests.list(owner, space).catch(wrap);
       return { ...view, requests: await Promise.all((view.requests ?? []).map(async row => ({ ...row, recipient: await person(row.recipientDid) }))) };
     },
+    async prepare_agent_access(viewer, { space, did }) {
+      const { crate } = await ownerSide(viewer, space);
+      if (crate.kind !== 'invite') throw new WorkspaceError(400, 'Only shared crates can add agents.', 'private_crate');
+      if (typeof did !== 'string' || !didPattern.test(did) || did === crate.ownerDid ||
+          !(await isAgentOf(crate.ownerDid, did, { fresh: true })))
+        throw new WorkspaceError(403, 'Verify the agent link with the crate owner first.', 'unverified_agent');
+      if (await store.registry.get(space + '|' + did) ||
+          (await invites.pending(space)).some(row => row.recipientDid === did && !row.expired) ||
+          (await store.requestsFor(space)).some(row => row.recipientDid === did && row.status === 'pending' && row.expiresAt > Date.now()))
+        throw new WorkspaceError(409, 'Review existing membership, invitations or requests in People first.', 'review_existing');
+      return approval('add_agent', { space, did }, 'Give your linked agent ' + did + ' read and write access to “' + crate.name + '”.');
+    },
     async invite_member(viewer, { space, handle }) {
       const { crate } = await ownerSide(viewer, space);
       if (crate.kind !== 'invite') throw new WorkspaceError(400, 'This crate is just for its owner; it can’t have members.', 'private_crate');

@@ -53,3 +53,15 @@ and run `npm test` from the Crate root. Tests use a disposable local session.
 Use `list_access_requests` to choose one pending request, then pass its ID to `approve_request`. For a direct invitation, use `invite_member` with a handle. Both tools return a link for the owner to review. Check the Crate and recipient DID before approving read and write access. Other pending requests stay pending.
 
 If an older link covers multiple agents, omits the DID, or the handle now resolves to a different account, ask for a fresh link and review the identity again.
+
+## Adding the owner’s linked agent
+
+After signup and identity linking, use `prepare_agent_access` with one shared
+Crate’s `space` and the agent’s `did`. Check the DID and Space with the owner.
+Approval adds the agent directly with read and write access. If a request,
+invitation or membership already exists, review it in People first.
+
+For a dedicated workspace, have the owner approve `create_crate` with kind
+`invite` first. A private Crate is owner-only. Review each additional Crate
+separately. After approval, run `inspect_crate_access` as the agent to check
+what it can list. Other apps and OAuth permissions are separate.
