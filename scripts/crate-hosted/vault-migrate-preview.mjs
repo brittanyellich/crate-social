@@ -254,6 +254,8 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
   el('migrate-run').addEventListener('click', run);
   // A different crate needs its own preview before the steps below.
   el('migrate-crate').addEventListener('change', () => {
+    // A preview still reading for the old crate is dropped.
+    generation++;
     done = '';
     el('migrate-results').replaceChildren();
     selects.length = 0;
@@ -322,6 +324,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
     }
     grants.clear();
     grantedSkey = undefined;
+    done = '';
     showGrantTarget();
     showCopyReview();
     grantStatus('Revoking copy access…');
