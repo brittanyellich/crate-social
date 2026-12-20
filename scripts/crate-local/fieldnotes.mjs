@@ -3,6 +3,7 @@ import MarkdownIt from 'markdown-it';
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { headingId } from '../../web/crate-local/doc-links.js';
 
 const md = new MarkdownIt({ html: false });
 const page = 'ink.fieldnotes.page', block = 'ink.fieldnotes.block';
@@ -27,14 +28,17 @@ function pos(i) {
 const headingKind = { h1: 'heading1', h2: 'heading1', h3: 'heading2', h4: 'heading3', h5: 'heading3', h6: 'heading3' };
 const feature = kind => ({ $type: 'ink.fieldnotes.facet#' + kind });
 
+function decode(value) {
+  try { return decodeURIComponent(value); } catch { return undefined; }
+}
+
 // Same rule as the app's link resolution (web/crate-local/doc-links.js):
 // percent-decode the file part, and treat schemes, malformed escapes, "?",
 // backslashes and absolute paths as unresolvable.
 export function localPath(current, file) {
   if (/^[a-z][a-z0-9+.-]*:/i.test(file) || file.startsWith('//')) return undefined;
-  let name;
-  try { name = decodeURIComponent(file); } catch { return undefined; }
-  if (/[?\\]/.test(name) || name.startsWith('/')) return undefined;
+  const name = decode(file);
+  if (name === undefined || /[?\\]/.test(name) || name.startsWith('/')) return undefined;
   return posix.join(posix.dirname(current), name);
 }
 
@@ -64,13 +68,16 @@ function richText(inline, doc, ids, warnings) {
       const href = t.attrGet('href') ?? '';
       if (/^https?:\/\//i.test(href) && bytes(href) <= 2000) { open({ ...feature('link'), uri: href }); continue; }
       const [file, anchor] = href.split(/#(.*)/s);
-      const target = !file ? anchor !== undefined && ids.get(doc.path)
-        : ids.get(localPath(doc.path, file));
+      const path = file ? localPath(doc.path, file) : anchor !== undefined && doc.path;
+      const target = path && ids.get(path);
+      // An anchor naming a heading on the target page links to that heading's
+      // block (the page itself for its title), matched the way the app does.
+      const heading = anchor ? doc.anchors?.get(path)?.get(headingId(decode(anchor) ?? anchor, new Set())) : undefined;
       if (target) {
-        stack.push({ feature: { ...feature('pageLink'), page: target }, byteStart: offset,
-          ...(anchor !== undefined ? { suffix: href } : {}) });
+        stack.push({ feature: { ...feature('pageLink'), page: target, ...(heading ? { block: heading } : {}) },
+          byteStart: offset, ...(anchor !== undefined && heading === undefined ? { suffix: href } : {}) });
         warnings.add('link label may follow page title');
-        if (anchor !== undefined) warnings.add('link anchor kept as text');
+        if (anchor !== undefined && heading === undefined) warnings.add('link anchor kept as text');
       } else {
         stack.push({ byteStart: offset, href });
         warnings.add('unresolved link kept as text');
@@ -228,6 +235,17 @@ function drafts(doc, ids, warnings) {
   const tokens = md.parse(doc.markdown, {});
   const out = [];
   let title;
+  // Heading ids for every heading in document order, as the app assigns them
+  // from each heading's text; heads maps an id to its block index, or null
+  // for the title.
+  const used = new Set(), headingIds = new Map(), heads = new Map();
+  tokens.forEach((t, i) => {
+    if (t.type !== 'heading_open') return;
+    const text = (tokens[i + 1].children ?? []).map(c => c.type === 'softbreak' || c.type === 'hardbreak' ? '\n'
+      : ['text', 'code_inline', 'image'].includes(c.type) ? c.content : '').join('');
+    headingIds.set(t, headingId(text, used));
+  });
+  const head = (token, index) => { if (!heads.has(headingIds.get(token))) heads.set(headingIds.get(token), index); };
   const source = token => lines.slice(...token.map).join('').replace(/(?:\r\n?|\n)+$/, '');
   const literal = (token, label) => {
     warnings.add(label ?? 'literal Markdown');
@@ -289,12 +307,19 @@ function drafts(doc, ids, warnings) {
       out.push({ kind: 'divider', text: '' });
     } else if (token.type === 'heading_open' && inline?.type === 'inline') {
       const titleWarnings = new Set();
-      const r = token.tag === 'h1' && title === undefined && !out.length && richText(inline, doc, ids, titleWarnings);
+      // The title is plain text, so its links never resolve anchors; that keeps
+      // the page layout the same whatever the other pages contain.
+      const r = token.tag === 'h1' && title === undefined && !out.length &&
+        richText(inline, { ...doc, anchors: undefined }, ids, titleWarnings);
       if (r && r.text.trim() && !/[\x00-\x1f]/.test(r.text) && bytes(r.text) <= 3000 &&
           [...new Intl.Segmenter().segment(r.text)].length <= 300) {
         title = r.text.trim();
+        head(token, null);
         for (const w of titleWarnings) warnings.add(w);
-      } else rich(headingKind[token.tag], inline, token);
+      } else {
+        rich(headingKind[token.tag], inline, token);
+        if (out.at(-1).kind === headingKind[token.tag]) head(token, out.length - 1);
+      }
     } else if (token.type === 'paragraph_open' && inline?.type === 'inline') {
       rich('paragraph', inline, token);
     } else if (token.type === 'bullet_list_open' || token.type === 'ordered_list_open') {
@@ -317,7 +342,7 @@ function drafts(doc, ids, warnings) {
     } else literal(token);
     i = end;
   }
-  return { title, blocks: out };
+  return { title, blocks: out, heads };
 }
 
 export function plan({ space, documents }) {
@@ -344,15 +369,29 @@ export function plan({ space, documents }) {
     paths.add(label);
     ids.set(path, allocate(uri));
   }
+  // Two passes: the first finds each page's headings and their block keys,
+  // the second converts with links to those headings. Link targets never
+  // change the layout, so block positions agree between the passes.
+  const blockKey = (uri, cid, j) => key(uri + '/' + cid + '/' + j);
+  const layout = ({ markdown, path }, anchors, warnings) => {
+    const front = frontmatter(markdown, warnings);
+    const result = drafts({ markdown: front.body, path, anchors }, ids, warnings);
+    if (front.literal) result.blocks.unshift(...front.literal);
+    return { ...result, front, shift: front.literal?.length ?? 0 };
+  };
+  const anchors = new Map();
+  for (const d of documents) {
+    const { heads, shift } = layout(d, undefined, new Set());
+    anchors.set(d.path, new Map([...heads].map(([h, j]) => [h, j === null ? null : blockKey(d.uri, d.cid, j + shift)])));
+  }
   const records = [];
   const sources = documents.map(({ uri, cid, authorDid, markdown, path, createdAt }, i) => {
     const id = ids.get(path);
     const warnings = new Set();
     const add = (collection, rkey, fields) => records.push({ repo: authorDid, collection, rkey,
       value: { $type: collection, ...fields, clock: 1, updatedAt: createdAt } });
-    const front = frontmatter(markdown, warnings);
-    const { title, blocks } = drafts({ markdown: front.body, path }, ids, warnings);
-    if (front.literal) blocks.unshift(...front.literal);
+    const { title, blocks, front, heads, shift } = layout({ markdown, path }, anchors, warnings);
+    for (const [h, j] of heads) if (anchors.get(path).get(h) !== (j === null ? null : blockKey(uri, cid, j + shift))) fail();
     add(page, id, { title: title ?? path, pos: pos(i), createdAt, ...(front.aliases ? { aliases: front.aliases } : {}) });
     if (markdown && !blocks.length) warnings.add('source only');
     blocks.forEach((draft, j) => {

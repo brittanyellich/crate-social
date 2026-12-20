@@ -96,7 +96,7 @@ test('first top-level heading names the page; lists, todos, quotes become blocks
     ['numbered', 'second', undefined, undefined],
     ['quote', 'quoted site', undefined, undefined],
     ['code', '| a | b |\n| - | - |\n| 1 | 2 |', undefined, undefined],
-    ['paragraph', 'See the part (#goals), other (../other.md#top) and gone (missing.md).', undefined, undefined],
+    ['paragraph', 'See the part, other (../other.md#top) and gone (missing.md).', undefined, undefined],
     ['divider', '', undefined, undefined],
     ['heading1', 'Later', undefined, undefined],
   ]);
@@ -105,6 +105,8 @@ test('first top-level heading names the page; lists, todos, quotes become blocks
   assert.equal(blocks[7].facets[0].features[0].uri, 'https://example.com');
   const [self, link] = blocks[9].facets.filter(f => f.features[0].page);
   assert.equal(self.features[0].page, a.rkey);
+  assert.equal(self.features[0].block, a.blocks[0].rkey);
+  assert.equal(link.features[0].block, undefined);
   assert.equal(blocks[9].text.slice(self.index.byteStart, self.index.byteEnd), 'the part');
   assert.equal(link.features[0].page, b.rkey);
   assert.equal(blocks[9].text.slice(link.index.byteStart, link.index.byteEnd), 'other');
@@ -286,4 +288,52 @@ test('frontmatter: oversize blocks are kept unparsed, and only a leading key blo
   plain(' ---\naliases: [A]\n---\n', [['divider', ''], ['heading1', 'aliases: [A]']]);
   const later = convert('---\naliases: [A]\n---\n# T\n\nx\n\n---\n\ny\n');
   assert.deepEqual(later.blocks.map(b => b.kind), ['paragraph', 'divider', 'paragraph']);
+});
+
+// Ids follow the app's slug (web/crate-local/doc-links.js): GitHub-style, with
+// whitespace runs collapsed and -1, -2 for repeats.
+test('heading anchors link to the heading block, matched like the app', () => {
+  const target = doc('notes/b.md', other, '# Bee\n\n## Café & Crème!\n\n## Dup\n\n### Dup\n\n> ## Dup\n\n## `x` *y* [z](https://example.com)\n\n## ![alt](p.png)\n\n## Two  Spaces\n\nend');
+  const source = doc('notes/a.md', owner, '# A\n\n## Here\n\n' + [
+    '[t](b.md#bee)', '[c](b.md#café-crème)', '[ce](b.md#caf%C3%A9-cr%C3%A8me)', '[d0](b.md#dup)', '[d1](b.md#dup-1)',
+    '[d2](b.md#dup-2)', '[d3](b.md#dup-3)', '[m](b.md#x-y-z)', '[img](b.md#alt)', '[s](b.md#two-spaces)', '[self](#here)',
+    '[case](b.md#DUP)', '[bad](b.md#%zz)', '[empty](b.md#)', '[none](b.md#nowhere)'].join(' '));
+  const { records, sources } = plan({ space, documents: [source, target] });
+  const [a, b] = readPages(records);
+  const heading = text => {
+    const found = b.blocks.find(x => x.value.text === text && x.value.kind.startsWith('heading'));
+    assert.ok(found, text);
+    return found.rkey;
+  };
+  const [dup2, dup3] = b.blocks.filter(x => x.value.text === 'Dup').map(x => x.rkey).slice(1);
+  const links = a.blocks.at(-1).value;
+  const got = Object.fromEntries(links.facets.map(f => [links.text.slice(f.index.byteStart, f.index.byteEnd), f.features[0]]));
+  assert.ok(Object.values(got).every(f => f.page === (f.block && a.blocks.some(x => x.rkey === f.block) ? a.rkey : b.rkey)));
+  assert.equal(got.t.block, undefined); // the title is the page itself
+  assert.equal(got.c.block, heading('Café & Crème!'));
+  assert.equal(got.ce.block, got.c.block);
+  assert.equal(got.d0.block, heading('Dup'));
+  assert.equal(got.d1.block, dup2);
+  assert.equal(got.d2.block, undefined); // the third Dup is in a quote: an id, but no heading block
+  assert.equal(got.d3.block, undefined);
+  assert.equal(got.m.block, heading('x y z'));
+  assert.equal(got.s.block, heading('Two  Spaces'));
+  assert.equal(got.self.block, a.blocks.find(x => x.value.text === 'Here').rkey);
+  assert.equal(got.case.block, got.d0.block);
+  // An image heading stays literal Markdown, so it has an id but no heading block.
+  for (const k of ['img', 'bad', 'empty', 'none', 'd2', 'd3']) assert.equal(got[k].block, undefined, k);
+  assert.match(links.text, /^t c ce d0 d1 d2 \(b\.md#dup-2\) d3 \(b\.md#dup-3\) m img \(b\.md#alt\) s self case bad \(b\.md#%25zz\) empty \(b\.md#\) none \(b\.md#nowhere\)$/);
+  assert.equal(dup3, undefined);
+  assert.ok(sources[0].warnings.includes('link anchor kept as text'));
+  const plain = plan({ space, documents: [doc('notes/a.md', owner, '# A\n\n## Here\n\n[self](#here)'), target] });
+  assert.ok(!plain.sources[0].warnings.includes('link anchor kept as text'));
+});
+
+test('heading anchors skip kept frontmatter blocks and anchored links in titles stay text', () => {
+  const target = doc('b.md', other, '---\ntitle: kept\n---\n# [Bee](#sec)\n\n## Sec\n');
+  const { records } = plan({ space, documents: [doc('a.md', owner, '[s](b.md#sec)'), target] });
+  const [a, b] = readPages(records);
+  assert.deepEqual(b.blocks.map(x => x.value.kind), ['code', 'heading1']);
+  assert.equal(b.value.title, 'Bee (#sec)');
+  assert.equal(a.blocks[0].value.facets[0].features[0].block, b.blocks[1].rkey);
 });

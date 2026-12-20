@@ -219,3 +219,24 @@ test('unconverted frontmatter renders only inside a code block in the app render
     assert.equal(html.replace(/<pre>[\s\S]*<\/pre>\n/, ''), '<h1>Title</h1>\n<p>Body</p>\n');
   }
 });
+
+test('heading links round-trip to block anchors and render as plain links in the app renderer', () => {
+  const space = 'at:space/' + A + '/social.crate.experimental.documents/demo';
+  const d = (path, markdown, k) => ({ uri: space + '/' + A + '/social.crate.experimental.document/3n4tmyebor7v' + k,
+    authorDid: A, cid: 'bafy' + 'a'.repeat(55), path, markdown, createdAt: T });
+  const conv = plan({ space, documents: [d('a.md', '# A\n\nSee [there](b.md#a-b-b) and [here](#own).\n\n## Own\n', '2'),
+    d('b.md', '# B\n\n## A <b>&amp; "b"\n', '3')] });
+  const records = conv.records.map(r => ({ repo: r.repo, rkey: r.rkey, value: r.value }));
+  const [pa, pb] = conv.sources.map(x => x.page);
+  const blocks = records.filter(r => r.value.$type === K);
+  const target = blocks.find(r => r.value.page === pb && r.value.kind === 'heading1').rkey;
+  const own = blocks.find(r => r.value.page === pa && r.value.kind === 'heading1').rkey;
+  const out = reassemble({ pages: records.filter(r => r.value.$type === P), blocks, page: pa });
+  assert.deepEqual(out.warnings, []);
+  const html = new MarkdownIt({ html: false }).render(out.markdown);
+  const tags = [...html.matchAll(/<\/?([a-z0-9]+)/g)].map(m => m[1]);
+  assert.deepEqual(tags, ['h1', 'h1', 'p', 'a', 'a', 'a', 'a', 'p', 'h2', 'h2']);
+  const hrefs = [...html.matchAll(/href="([^"]*)"/g)].map(m => m[1]);
+  assert.deepEqual(hrefs, ['./' + pb + '.md#block-' + target, './' + pa + '.md#block-' + own]);
+  assert.match(html, /<p>See <a [^>]*>there<\/a> and <a [^>]*>here<\/a>\.<\/p>/);
+});

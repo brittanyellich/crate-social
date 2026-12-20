@@ -26,7 +26,11 @@ becomes the page title (otherwise the path). Other headings, lists, task
 checkboxes, quotes and rules become native blocks. Tables, and lists or
 quotes holding anything else, stay as Markdown code blocks with the exact
 source and a warning. Links that cannot become page or web links keep their
-words with the target in brackets, as do page links with an anchor. Leading
+words with the target in brackets. A page link with an anchor (`doc.md#heading`
+or `#heading`) points at that heading's block when the anchor matches one of
+the target page's heading ids, worked out as the app does (GitHub-style slugs,
+`-1`, `-2` for repeats, percent-decoded); an anchor naming the title links to
+the page itself. Other anchors keep the target in brackets. Leading
 YAML frontmatter (a `---` block whose lines are all blank, comments, `key:`
 lines or indented or `- ` lines under a key; otherwise the page is plain
 Markdown) is never run through a YAML engine. Finding the block uses only
