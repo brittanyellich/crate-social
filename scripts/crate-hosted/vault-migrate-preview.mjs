@@ -239,7 +239,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
   // configuration, fetched again at the click, is ready.
   let grantLoaded;
   const grants = new Map();
-  const grantStatus = text => { el('migrate-grant-status').textContent = text; };
+  const grantStatus = text => { el('migrate-grant-status').textContent = [text, earlier].filter(Boolean).join(' '); };
   // Whether the PDS confirmed the revocation decides the wording.
   const grantText = outcome => grantLoaded?.grant?.copyAccessText?.[outcome] ?? 'Copy access was removed from this browser.';
   const grantFor = async skey => {
@@ -327,9 +327,17 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
     return dropping ??= (async () => { try {
       grantLoaded ??= await (typeof grantModules === 'function' ? grantModules() : grantModules);
       const { grant, lib } = grantLoaded;
-      await grant.revokeMigrateGrants({ win, lib, ownerDid: viewer.did, keep: callback ? callback[1] : undefined });
-    } catch {} })();
+      const { ended, failed } = await grant.revokeMigrateGrants({ win, lib, ownerDid: viewer.did, keep: callback ? callback[1] : undefined });
+      if (ended) earlier = 'Copy access from an earlier visit was ended. ' + grantText(failed ? 'failed' : 'revoked');
+    } catch {
+      earlier = 'Copy access from an earlier visit was ended. ' + grantText('failed');
+    }
+    if (earlier) grantStatus('');
+  })();
   }
+  // Whether stale grants were confirmed revoked at the PDS, shown with
+  // whatever this load's consent says.
+  let earlier = '';
   // Once per page load: the code captured at load is redeemed at most once.
   let finishing;
   let grantedSkey;

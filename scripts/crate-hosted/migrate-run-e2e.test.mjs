@@ -356,6 +356,7 @@ test('a stored write grant from an earlier page load is revoked and wiped at loa
     }));
     assert.equal(network.events.filter(e => e === 'POST /oauth/revoke').length, 1);
     assert.equal(network.stored.size, 0);
+    await page.waitForFunction(() => /earlier visit was ended\. Copy access was revoked\./.test(document.getElementById('migrate-grant-status').textContent));
   } finally {
     await browser.close();
     await server.close();
