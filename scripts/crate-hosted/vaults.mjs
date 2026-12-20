@@ -26,26 +26,51 @@ export function ownVault(viewer, space) {
   return ref.toString();
 }
 
-// Opt-in list of FieldNotes vaults, one row per space, kept in Crate's own
-// storage. Empty unless an owner turns a vault on, so nothing changes for
-// anyone else.
+// Opt-in list of FieldNotes vaults, kept in Crate's own storage: one row per
+// owner DID, holding that owner's switched-on vaults, so a listing reads only
+// the viewer's row. Empty unless an owner turns a vault on, so nothing
+// changes for anyone else.
+//
+// Rows written before this layout (one per space, keyed by space URI) are
+// still read, but only those whose key names the viewer as the space's DID.
+// Turning a vault on or off moves it to the new layout. No migration runs.
 export function vaultStore(storage) {
-  const rows = storage.scoped('registry', 'vault', forever);
+  const byOwner = storage.scoped('registry', 'vaultOwner', forever);
+  const legacy = storage.scoped('registry', 'vault', forever);
+  const ownerOfKey = key => {
+    try {
+      return SpaceRef.parse(key).spaceDid;
+    } catch {
+      return undefined;
+    }
+  };
+  const own = async did => (await byOwner.get(did))?.vaults ?? {};
+  const save = async (did, vaults) => Object.keys(vaults).length
+    ? byOwner.set(did, { ownerDid: did, vaults })
+    : byOwner.del(did);
   return {
     async enable(viewer, { space, name }) {
       const key = ownVault(viewer, space);
       const label = typeof name === 'string' ? name.trim() : '';
       if (!label || label.length > 120) throw new VaultError(400, 'Name the vault (up to 120 characters).', 'name');
-      await rows.set(key, { space: key, name: label, mode: 'vault', ownerDid: viewer.did });
+      await save(viewer.did, { ...await own(viewer.did), [key]: { space: key, name: label, mode: 'vault', ownerDid: viewer.did } });
+      await legacy.del(key);
       return { space: key, enabled: true };
     },
     async disable(viewer, { space }) {
       const key = ownVault(viewer, space);
-      await rows.del(key);
+      const { [key]: _dropped, ...rest } = await own(viewer.did);
+      await save(viewer.did, rest);
+      await legacy.del(key);
       return { space: key, enabled: false };
     },
-    async entries() {
-      return (await rows.list()).map(row => row.value);
+    // Only the given owner's vaults, including malformed rows filed under them.
+    async entries(did) {
+      const current = await own(did);
+      const older = (await legacy.list())
+        .filter(row => ownerOfKey(row.key) === did && !Object.hasOwn(current, row.key))
+        .map(row => row.value);
+      return [...Object.values(current), ...older];
     },
   };
 }

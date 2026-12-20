@@ -23,7 +23,7 @@ function memoryStorage() {
         async get(id) { return structuredClone(rows.get(key(id))); },
         async set(id, row) { rows.set(key(id), structuredClone(row)); },
         async del(id) { rows.delete(key(id)); },
-        async list() { return [...rows].filter(([k]) => k.startsWith(key(''))).map(([, row]) => ({ value: structuredClone(row) })); },
+        async list() { return [...rows].filter(([k]) => k.startsWith(key(''))).map(([k, row]) => ({ key: k.slice(key('').length), value: structuredClone(row) })); },
       };
     },
   };
@@ -123,4 +123,41 @@ test('a malformed vault row hides only itself and flags the listing incomplete',
     { space: 'at:space/' + outsider + '/ink.fieldnotes.vault/x', name: 'Stolen', mode: 'vault', ownerDid: owner },
   ] });
   assert.deepEqual(await discovery.list(viewer(owner)), { crates: [{ space: crateSpace, name: 'Notes', mode: 'owned' }], incomplete: true });
+});
+
+test('a bad vault row marks only its owner’s listing incomplete', async () => {
+  const storage = memoryStorage();
+  const vaults = vaultStore(storage);
+  const discovery = createDiscovery({ entries, groupHosts: [], credentials, vaults: vaults.entries });
+  const outsiderVault = 'at:space/' + outsider + '/ink.fieldnotes.vault/theirs';
+  await storage.scoped('registry', 'vaultOwner').set(outsider, { ownerDid: outsider, vaults: { [outsiderVault]: { space: outsiderVault, name: '', mode: 'vault', ownerDid: outsider } } });
+  await storage.scoped('registry', 'vault').set('at:space/' + outsider + '/ink.fieldnotes.vault/old', { space: 'nonsense' });
+  await storage.scoped('registry', 'vault').set('not a space', { space: 'nonsense' });
+  assert.deepEqual(await discovery.list(viewer(owner)), { crates: [{ space: crateSpace, name: 'Notes', mode: 'owned' }], incomplete: false });
+  assert.deepEqual(await discovery.list(viewer(outsider)), { crates: [], incomplete: true });
+});
+
+test('vault rows are read per owner, with the older per-space layout still honoured', async () => {
+  const storage = memoryStorage();
+  const vaults = vaultStore(storage);
+  const discovery = createDiscovery({ entries, groupHosts: [], credentials, vaults: vaults.entries });
+  const older = storage.scoped('registry', 'vault');
+  const otherVault = 'at:space/' + outsider + '/ink.fieldnotes.vault/theirs';
+  await older.set(vault, { space: vault, name: 'Old vault', mode: 'vault', ownerDid: owner });
+  await older.set(otherVault, { space: otherVault, name: 'Theirs', mode: 'vault', ownerDid: outsider });
+  const listed = { space: vault, name: 'Old vault', mode: 'vault', format: 'fieldnotes', readOnly: true };
+  assert.deepEqual((await discovery.list(viewer(owner))).crates, [{ space: crateSpace, name: 'Notes', mode: 'owned' }, listed]);
+  assert.deepEqual(await vaults.entries(owner), [{ space: vault, name: 'Old vault', mode: 'vault', ownerDid: owner }]);
+  assert.deepEqual((await discovery.list(viewer(outsider))).crates.map(crate => crate.name), ['Theirs']);
+
+  await vaults.enable(viewer(owner), { space: vault, name: 'Renamed' });
+  assert.equal(await older.get(vault), undefined);
+  assert.deepEqual((await storage.scoped('registry', 'vaultOwner').get(owner)).vaults[vault].name, 'Renamed');
+  assert.deepEqual(await vaults.entries(owner), [{ space: vault, name: 'Renamed', mode: 'vault', ownerDid: owner }]);
+
+  await older.set(vault, { space: vault, name: 'Old vault', mode: 'vault', ownerDid: owner });
+  await vaults.disable(viewer(owner), { space: vault });
+  assert.deepEqual(await vaults.entries(owner), []);
+  assert.equal(await storage.scoped('registry', 'vaultOwner').get(owner), undefined);
+  assert.deepEqual(await vaults.entries(outsider), [{ space: otherVault, name: 'Theirs', mode: 'vault', ownerDid: outsider }]);
 });
