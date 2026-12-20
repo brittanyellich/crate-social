@@ -32,6 +32,8 @@ test('empty, non-string, block, repeated or over-cap values are skipped', () => 
   }
   assert.equal(title('---\ntitle: ""\nname: 7\n---\nx'), 'My file');
   assert.equal(title('---\nother: Not read\n---\nx'), 'My file');
+  // Control characters, C1 included, are refused as in aliases.
+  for (const c of ['\u0001', '\u007f', '\u0085', '\u009f']) assert.equal(title('---\ntitle: "a' + c + 'b"\n---\nx'), 'My file');
 });
 
 test('the file name is the last path segment without .md', () => {

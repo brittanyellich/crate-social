@@ -301,7 +301,7 @@ export function fieldnotesConverter({ MarkdownIt, headingId, sha256 }) {
   // characters or is over the caps a leading H1 title has.
   const plainTitle = text => {
     const t = typeof text === 'string' ? text.trim() : '';
-    return t && !/[\x00-\x1f\x7f]/.test(t) && bytes(t) <= 3000 && [...new Intl.Segmenter().segment(t)].length <= 300 ? t : undefined;
+    return t && t.isWellFormed() && !/[\x00-\x1f\x7f-\x9f]/.test(t) && bytes(t) <= 3000 && [...new Intl.Segmenter().segment(t)].length <= 300 ? t : undefined;
   };
   // Frontmatter `title`, else `name`: one plain or quoted scalar on its own
   // line, read with the alias grammar and used as text. A repeated key, a
