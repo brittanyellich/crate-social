@@ -155,7 +155,7 @@ test('record text cannot inject Markdown structure or escape link targets', () =
   const space = 'at:space/' + A + '/social.crate.experimental.documents/demo';
   const conv = md => plan({ space, documents: [{ uri: space + '/' + A + '/social.crate.experimental.document/3n4tmyebor7v2',
     authorDid: A, cid: 'bafy' + 'a'.repeat(55), path: 'x.md', markdown: md, createdAt: T }] });
-  const texts = ['safe\n# injected\n- list\n> quote\n---\n2. num\n    code', '1) start', '    indented', '&amp; <b>x</b>', '+ plus'];
+  const texts = ['safe\n# injected\n- list\n> quote\n---\n2. num\n    code', '1) start', '    indented', '&amp; <b>x</b>', '+ plus', 'a | b\n| - |\n| 1 |', ': term', '  : def', 'x: y'];
   const r = reassemble({ pages: [pageRec(A, { title: 'Title\n\n## Forged' })],
     blocks: texts.map((text, i) => blk({ pos: 'p' + i, text })), page: 'pg' });
   assert.equal(r.markdown.split('\n')[0], '# Title \\#\\# Forged');
