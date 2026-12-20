@@ -1,6 +1,7 @@
 import MarkdownIt from '/assets/markdown-it.js';
 import { handleTypeahead } from '/app/handle-typeahead.js';
 import { crateCache } from '/app/crate-cache.js';
+import { resolveLink, headingId } from '/app/doc-links.js';
 
 const renderer = new MarkdownIt({ html: false });
 renderer.renderer.rules.image = (tokens, index) => renderer.utils.escapeHtml(tokens[index].content);
@@ -151,8 +152,52 @@ function fileTree(files) {
 }
 
 function renderMarkdown(id, markdown) {
-  element(id).innerHTML = renderer.render(markdown);
+  const root = element(id);
+  root.innerHTML = renderer.render(markdown);
+  const used = new Set();
+  for (const heading of root.querySelectorAll('h1, h2, h3, h4, h5, h6')) heading.id = (id === 'markdown' ? '' : id + '-') + headingId(heading.textContent, used);
+  const paths = new Set(crateFiles.map(file => file.path));
+  const current = id === 'markdown' ? openRecord?.path : element('new-path').value.trim() || openRecord?.path;
+  for (const link of root.querySelectorAll('a[href]')) {
+    const target = resolveLink(link.getAttribute('href'), current, paths);
+    if (target.kind === 'missing') {
+      link.classList.add('broken-link');
+      link.title = target.path ? 'Not in this crate: ' + target.path : 'Link has no target';
+    }
+  }
 }
+
+function scrollToAnchor(root, anchor) {
+  const want = headingId(anchor, new Set());
+  const prefix = root.id === 'markdown' ? '' : root.id + '-';
+  const heading = root.querySelector('#' + CSS.escape(prefix + want));
+  if (heading) heading.scrollIntoView({ block: 'start' });
+  else element('status').textContent = 'Section not found: #' + anchor;
+}
+
+for (const id of ['markdown', 'edit-preview']) element(id).addEventListener('click', event => {
+  const link = event.target.closest?.('a[href]');
+  if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const root = element(id);
+  const current = id === 'markdown' ? openRecord?.path : element('new-path').value.trim() || openRecord?.path;
+  const target = resolveLink(link.getAttribute('href'), current, new Set(crateFiles.map(file => file.path)));
+  if (target.kind === 'external') return;
+  event.preventDefault();
+  if (target.kind === 'anchor') return scrollToAnchor(root, target.anchor);
+  if (target.kind === 'missing') {
+    element('status').textContent = target.path ? 'Not in this crate: ' + target.path : 'This link has no target.';
+    return;
+  }
+  const file = crateFiles.find(f => f.path === target.path);
+  if (id === 'edit-preview') {
+    element('status').textContent = 'Links open after you save or cancel: ' + target.path;
+    return;
+  }
+  action(async () => {
+    await openDocument(file.uri);
+    if (target.anchor && openRecord?.uri === file.uri) scrollToAnchor(root, target.anchor);
+  })(event);
+});
 
 function discardChanges() {
   return element('editor').hidden || (newFile ? !element('draft').value && !element('new-path').value
