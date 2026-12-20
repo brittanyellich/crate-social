@@ -211,6 +211,10 @@ export function parseRecord(repo) {
   };
 }
 
+// No DID reaches the DOM, even one an author typed as plain text: every
+// string from the vault passes through this before it is shown.
+export const omitDids = text => String(text).replace(/did:[a-z0-9]+:[a-z0-9._:%-]*[a-z0-9._-]/gi, 'a collaborator');
+
 const handlePattern = /^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
 
 // D5: the people the viewer already knows by handle. For now that is the
@@ -283,10 +287,10 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
       warnings.replaceChildren();
       return status('That page was deleted.');
     }
-    m.renderVaultPage({ root: view, markdown: result.markdown, md: m.vaultRenderer(m.MarkdownIt), mentionPrefix, isPageLink: href => href.startsWith(pageAnchor) });
+    m.renderVaultPage({ root: view, markdown: omitDids(result.markdown), md: m.vaultRenderer(m.MarkdownIt), mentionPrefix, isPageLink: href => href.startsWith(pageAnchor) });
     warnings.replaceChildren(...result.warnings.map(text => {
       const item = doc.createElement('li');
-      item.textContent = text;
+      item.textContent = omitDids(text);
       return item;
     }));
     status('');
@@ -303,7 +307,7 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
     if (at !== generation) return;
     pages = listed;
     const shown = [...m.resolve(listed).values()].filter(page => page.value.deleted !== true)
-      .map(page => ({ rkey: page.rkey, title: typeof page.value.title === 'string' && page.value.title.trim() ? page.value.title.trim() : 'Untitled page' }))
+      .map(page => ({ rkey: page.rkey, title: typeof page.value.title === 'string' && page.value.title.trim() ? omitDids(page.value.title.trim()) : 'Untitled page' }))
       .sort((a, b) => a.title.localeCompare(b.title));
     doc.getElementById('vault-pages').replaceChildren(...shown.map(page => {
       const button = doc.createElement('button');
@@ -329,7 +333,7 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
       readers.set(ref, reader);
       const info = await reader.getRecord(ref, 'ink.fieldnotes.info', 'self').catch(() => null);
       if (at !== generation) return;
-      const name = typeof info?.value?.name === 'string' && info.value.name.trim() ? info.value.name.trim() : 'Untitled vault';
+      const name = typeof info?.value?.name === 'string' && info.value.name.trim() ? omitDids(info.value.name.trim()) : 'Untitled vault';
       named.push({ ref, name });
     }
     const choice = doc.getElementById('vault-choice');

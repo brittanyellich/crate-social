@@ -43,6 +43,7 @@ const records = {
   'ink.fieldnotes.info': [{ collection: 'ink.fieldnotes.info', rkey: 'self', cid: 'bafyinfo', value: { $type: 'ink.fieldnotes.info', name: 'Field journal', createdAt: '2026-12-01T00:00:00Z' } }],
   'ink.fieldnotes.page': [
     { collection: 'ink.fieldnotes.page', rkey: 'garden', cid: 'bafyp1', value: { $type: 'ink.fieldnotes.page', title: 'Garden plan' } },
+    { collection: 'ink.fieldnotes.page', rkey: 'didtitle', cid: 'bafyp3', value: { $type: 'ink.fieldnotes.page', title: 'About ' + friend } },
     { collection: 'ink.fieldnotes.page', rkey: 'corpus', cid: 'bafyp2', value: { $type: 'ink.fieldnotes.page', title: '<img src=x onerror="window.__xss=10">Corpus' } },
     { collection: 'ink.fieldnotes.page', rkey: 'chat', cid: 'bafym', value: { $type: 'ink.fieldnotes.message', text: 'a chat message ' + marker } },
   ],
@@ -52,6 +53,8 @@ const records = {
       facet(mentions, '@me', { type: 'mention', did: viewer }), facet(mentions, '@friend', { type: 'mention', did: friend }),
       facet(mentions, stranger, { type: 'mention', did: stranger }),
     ] }),
+    block('typeddid', 'garden', 'bb', { text: 'typed ' + friend + ' plainly' }),
+    block('codedid', 'garden', 'bc', { kind: 'code', text: 'x = "' + stranger + '"' }),
     block(blockKeys[2], 'garden', 'c', { text: 'see corpus', facets: [facet('see corpus', 'corpus', { type: 'pageLink', page: 'corpus' })] }),
     block(blockKeys[3], 'corpus', 'a', { kind: 'code', lang: '"><svg onload=window.__xss=11>', text: '</code><script>window.__xss=12</script>' }),
     ...xssTexts.map((text, i) => block('xss' + i, 'corpus', 'b' + i, { text, facets: [
@@ -237,7 +240,7 @@ test('the reader lists the vault, renders a page safely, and keeps content off C
     assert.equal(new URL(page.url()).pathname, '/app/vault', 'callback URL replaced');
     assert.equal(await page.inputValue('#vault-choice'), '0');
     assert.equal(await page.textContent('#vault-choice option:checked'), 'Field journal');
-    assert.deepEqual(await page.locator('#vault-pages button').allTextContents(), ['<img src=x onerror="window.__xss=10">Corpus', 'Garden plan']);
+    assert.deepEqual(await page.locator('#vault-pages button').allTextContents(), ['<img src=x onerror="window.__xss=10">Corpus', 'About a collaborator', 'Garden plan']);
     await page.click('text=Garden plan');
     await page.waitForSelector('#vault-view h1');
     assert.match(await page.textContent('#vault-view h2'), new RegExp(marker));

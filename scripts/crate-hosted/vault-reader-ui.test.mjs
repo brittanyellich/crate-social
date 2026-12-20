@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import MarkdownIt from '../crate-local/node_modules/markdown-it/dist/browser/markdown-it.esm.min.mjs';
 import { IDBFactory } from 'fake-indexeddb';
 import {
-  chooseVault, chosenVault, clearLibrary, expiresSoon, grantKey, knownHandles, parseRecord, recordGrant, startVaultApp, vaultLibrary,
+  chooseVault, chosenVault, omitDids, clearLibrary, expiresSoon, grantKey, knownHandles, parseRecord, recordGrant, startVaultApp, vaultLibrary,
 } from './vault-app.mjs';
 import { listVaults } from './vault-fetch.mjs';
 import { reassemble, resolve } from './vault-reassemble.mjs';
@@ -278,4 +278,10 @@ test('signOut while the OAuth library is still loading: init never runs', async 
   loading.resolve(client);
   await running;
   assert.deepEqual(events, ['dispose']);
+});
+
+test('typed DIDs anywhere in vault text are omitted before display', () => {
+  const web = 'did:' + 'web:x.example';
+  assert.equal(omitDids('see ' + viewer + ', (' + web + ') and `' + viewer + '`'), 'see a collaborator, (a collaborator) and `a collaborator`');
+  assert.equal(omitDids('did not, did: x'), 'did not, did: x');
 });
