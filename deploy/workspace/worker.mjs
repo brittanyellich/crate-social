@@ -2,6 +2,7 @@ import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import { holdContainer, keepWarm } from './keep-warm.mjs';
 import { createIndexStore, IndexRequestError } from './crate-index-store.mjs';
 import { containerEnv } from './container-env.mjs';
+import { ContainerLifecycle, workspaceRevision } from './container-lifecycle.mjs';
 
 const VAULT_HOST = 'oauth-vault.internal';
 const INDEX_HOST = 'crate-index.internal';
@@ -141,8 +142,15 @@ export class IndexBridge extends WorkerEntrypoint {
 export class CrateWorkspace extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
+    this.lifecycle = new ContainerLifecycle({
+      container: ctx.container, storage: ctx.storage, revision: workspaceRevision(env),
+      startContainer: () => this.start(), port: PORT,
+    });
     // A restarted Durable Object (e.g. after a deploy) starts without a timeout.
     if (ctx.container?.running) ctx.waitUntil(holdContainer(ctx.container));
+    // Replace a container still running a previous revision (container-lifecycle.mjs).
+    ctx.waitUntil(this.lifecycle.ensure().catch(error =>
+      console.warn('CRATE_CONTAINER_ENSURE_FAILED', String(error?.message ?? error))));
   }
 
   async start() {
@@ -156,19 +164,8 @@ export class CrateWorkspace extends DurableObject {
     await holdContainer(container);
   }
 
-  async fetch(request) {
-    await this.start();
-    const port = this.ctx.container.getTcpPort(PORT);
-    // Buffer the body so a retry during container start can resend it.
-    const body = ['GET', 'HEAD'].includes(request.method) ? undefined : await request.arrayBuffer();
-    for (let attempt = 0; ; attempt++) {
-      try {
-        return await port.fetch(new Request(request.url.replace(/^https:/, 'http:'), { method: request.method, headers: request.headers, body, redirect: 'manual' }));
-      } catch (error) {
-        if (attempt >= 40 || !/not listening|connect|refused/i.test(String(error?.message))) throw error;
-        await new Promise(resolve => setTimeout(resolve, 250));
-      }
-    }
+  fetch(request) {
+    return this.lifecycle.fetch(request);
   }
 
   // Used only by the local acceptance harness (never routed in production).
