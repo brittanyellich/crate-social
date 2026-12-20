@@ -1,0 +1,8 @@
+{
+  "name": "crate-browser-tests",
+  "private": true,
+  "description": "Pinned Playwright for the vault reader browser tests in CI (.github/workflows/vault-e2e.yml).",
+  "dependencies": {
+    "playwright": "1.66.1"
+  }
+}
