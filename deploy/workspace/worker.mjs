@@ -151,7 +151,7 @@ export class CrateWorkspace extends DurableObject {
     if (ctx.container?.running) ctx.waitUntil(holdContainer(ctx.container));
     // Replace a container still running a previous revision (container-lifecycle.mjs).
     ctx.waitUntil(this.lifecycle.ensure().catch(error =>
-      console.warn('CRATE_CONTAINER_ENSURE_FAILED', String(error?.message ?? error))));
+      console.warn('CRATE_CONTAINER_ENSURE_FAILED', { name: typeof error?.name === 'string' ? error.name.slice(0, 64) : 'unknown' })));
   }
 
   async start() {

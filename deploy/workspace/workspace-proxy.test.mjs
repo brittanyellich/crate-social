@@ -93,4 +93,5 @@ test('the Worker routes workspace paths through proxyWorkspace', async () => {
   const worker = await readFile(new URL('./worker.mjs', import.meta.url), 'utf8');
   assert.match(worker, /return proxyWorkspace\(request, env\);/);
   assert.doesNotMatch(worker, /getByName\('crate'\)\.fetch\(request\)/);
+  assert.doesNotMatch(worker, /CRATE_CONTAINER_ENSURE_FAILED', String\(error/, 'ensure failures log the name only');
 });
