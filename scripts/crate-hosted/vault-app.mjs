@@ -225,10 +225,11 @@ export function knownHandles(viewer) {
 }
 
 const loadModules = async () => {
-  const [fetching, reassembling, rendering, markdownIt] = await Promise.all([
+  const [fetching, reassembling, rendering, markdownIt, rules] = await Promise.all([
     import('/app/vault-fetch.js'), import('/app/vault-reassemble.js'), import('/app/vault-render.js'), import('/assets/markdown-it.js'),
+    import('/app/markdown-rules.js'),
   ]);
-  return { ...fetching, ...reassembling, ...rendering, MarkdownIt: markdownIt.default };
+  return { ...fetching, ...reassembling, ...rendering, MarkdownIt: markdownIt.default, taskLists: rules.taskLists };
 };
 
 const maxVaults = 20;
@@ -297,7 +298,7 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
       warnings.replaceChildren();
       return status('That page was deleted.');
     }
-    m.renderVaultPage({ root: view, markdown: omitDids(result.markdown), md: m.vaultRenderer(m.MarkdownIt), mentionPrefix, isPageLink: href => href.startsWith(pageAnchor) });
+    m.renderVaultPage({ root: view, markdown: omitDids(result.markdown), md: m.vaultRenderer(m.MarkdownIt, [m.taskLists]), mentionPrefix, isPageLink: href => href.startsWith(pageAnchor) });
     warnings.replaceChildren(...result.warnings.map(text => {
       const item = doc.createElement('li');
       item.textContent = omitDids(text);

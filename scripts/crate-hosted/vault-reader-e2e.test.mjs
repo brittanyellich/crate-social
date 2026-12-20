@@ -67,6 +67,8 @@ const records = {
     block('linkdid', 'garden', 'bd', { text: 'about them', facets: [facet('about them', 'them', { type: 'pageLink', page: friend, block: friend })] }),
     block(friend, friend, 'a', { text: 'a page whose key looks like an identity' }),
     block('codedid', 'garden', 'bc', { kind: 'code', text: 'x = "' + stranger + '"' }),
+    block('todo1', 'garden', 'be', { kind: 'todo', text: 'sow seeds' }),
+    block('todo2', 'garden', 'bf', { kind: 'todo', text: 'buy compost', checked: true }),
     block(blockKeys[2], 'garden', 'c', { text: 'see corpus', facets: [facet('see corpus', 'corpus', { type: 'pageLink', page: 'corpus' })] }),
     block(blockKeys[3], 'corpus', 'a', { kind: 'code', lang: '"><svg onload=window.__xss=11>', text: '</code><script>window.__xss=12</script>' }),
     ...xssTexts.map((text, i) => block('xss' + i, 'corpus', 'b' + i, { text, facets: [
@@ -261,7 +263,13 @@ test('the reader lists the vault, renders a page safely, and keeps content off C
     assert.match(paragraph, /@me\.example and @friend and a collaborator/, 'others show their typed text, never a DID');
     assert.doesNotMatch(await page.content(), /did:[a-z]+:/i, 'no DID anywhere in the DOM');
     assert.doesNotMatch(await page.content(), /chat message|chat FIXTURE/, 'messages never reach the page');
-    if (process.env.CRATE_VAULT_SCREENSHOTS) await page.screenshot({ path: resolve(process.env.CRATE_VAULT_SCREENSHOTS, 'vault-reader.png'), fullPage: true });
+    // FieldNotes todo blocks: read-only checkboxes, as in the main app.
+    assert.deepEqual(await page.$$eval('#vault-view .task-list-item', items => items.map(item => {
+      const box = item.querySelector('input.task-checkbox');
+      box.click();
+      return [item.textContent.trim(), box.type, box.disabled, box.checked];
+    })), [['sow seeds', 'checkbox', true, false], ['buy compost', 'checkbox', true, true]]);
+    if (process.env.CRATE_VAULT_SCREENSHOTS) await page.screenshot({ path: resolve(process.env.CRATE_VAULT_SCREENSHOTS, 'vault-reader.png'), fullPage: true, caret: 'initial' });
 
     // In-page link to the corpus page: the XSS corpus, through the reassembler.
     await page.click('#vault-view a[href^="#vault-page-"]');
@@ -312,17 +320,18 @@ test('Trusted Types: only crate-markdown, no default policy, raw HTML refused; r
       // Violation events arrive asynchronously; let the deliberate ones land first.
       await new Promise(r => setTimeout(r, 100));
       const deliberate = window.__seen.violations.splice(0).length;
-      const [{ renderVaultPage, vaultRenderer }, { default: MarkdownIt }] = await Promise.all([import('/app/vault-render.js'), import('/assets/markdown-it.js')]);
+      const [{ renderVaultPage, vaultRenderer }, { default: MarkdownIt }, { taskLists }] = await Promise.all([import('/app/vault-render.js'), import('/assets/markdown-it.js'), import('/app/markdown-rules.js')]);
       const corpus = [
         '<script>window.__xss=1</script>', '[a](javascript:window.__xss=2)', '[a](JaVaScRiPt:window.__xss=3)', '[a](  javascript:window.__xss=4)',
         '[a](data:text/html;base64,PHNjcmlwdD5wYXJlbnQuX194c3M9NTwvc2NyaXB0Pg==)', '![x](javascript:window.__xss=6)', '<javascript:window.__xss=7>',
         '[a](vbscript:msgbox)', '[a]: javascript:window.__xss=8\n\n[a]', '<img src=x onerror=window.__xss=9>', '[a](&#106;avascript:window.__xss=10)',
         '[a](https://ok.example/x "t\\" onmouseover=\\"window.__xss=11")', '[a](#vault-mention-guess-x)', '<a href="https://ok.example" onclick="window.__xss=12">a</a>',
         '| l | c | r |\n|:-|:-:|-:|\n| 1 | 2 | 3 |',
+        '- [x] <img src=x onerror=window.__xss=13> [a](javascript:window.__xss=14)\n- [ ] " checked onclick="window.__xss=15',
       ].join('\n\n');
       const root = document.createElement('article');
       document.body.append(root);
-      renderVaultPage({ root, markdown: corpus, md: vaultRenderer(MarkdownIt), mentionPrefix: '#vault-mention-real-', isPageLink: href => href.startsWith('#vault-page-') });
+      renderVaultPage({ root, markdown: corpus, md: vaultRenderer(MarkdownIt, [taskLists]), mentionPrefix: '#vault-mention-real-', isPageLink: href => href.startsWith('#vault-page-') });
       const all = [...root.querySelectorAll('*')];
       return {
         checks,
@@ -340,8 +349,8 @@ test('Trusted Types: only crate-markdown, no default policy, raw HTML refused; r
     assert.equal(result.checks.otherPolicy, 'TypeError', 'no other policy may be created');
     assert.equal(result.deliberate, 3, 'each refusal was reported as a violation');
     assert.equal(result.xss, undefined);
-    assert.deepEqual(result.tags, ['A', 'P', 'TABLE', 'TBODY', 'TD', 'TH', 'THEAD', 'TR']);
-    assert.deepEqual(result.attrs, ['class', 'href', 'referrerpolicy', 'rel', 'target', 'title']);
+    assert.deepEqual(result.tags, ['A', 'INPUT', 'LI', 'P', 'TABLE', 'TBODY', 'TD', 'TH', 'THEAD', 'TR', 'UL']);
+    assert.deepEqual(result.attrs, ['checked', 'class', 'disabled', 'href', 'referrerpolicy', 'rel', 'target', 'title', 'type']);
     assert.deepEqual(result.hrefs, ['https://ok.example/x'], 'raw HTML anchors stay text');
     assert.deepEqual(result.cells, ['align-left', 'align-center', 'align-right', 'align-left', 'align-center', 'align-right']);
     assert.deepEqual(result.violations, [], 'the renderer itself causes no violation');

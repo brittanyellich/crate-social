@@ -4,6 +4,7 @@ import { crateCache } from '/app/crate-cache.js';
 import { endReaderSession } from '/app/reader-store.js';
 import { resolveLink, headingId } from '/app/doc-links.js';
 import { choosePlace, placeStore, placeSearch, readPlace } from '/app/place.js';
+import { taskLists } from '/app/markdown-rules.js';
 
 const renderer = new MarkdownIt({ html: false });
 renderer.renderer.rules.image = (tokens, index) => renderer.utils.escapeHtml(tokens[index].content);
@@ -18,6 +19,7 @@ renderer.core.ruler.push('align_classes', state => {
     if (align) token.attrJoin('class', 'align-' + align);
   }
 });
+taskLists(renderer);
 // The app's one HTML sink takes only markdown-it output (html: false), through
 // the one Trusted Types policy the CSP allows. There is no default policy.
 let markdownPolicy;
@@ -693,6 +695,7 @@ function clearCrate() {
   crateFiles = [];
   element('file-controls').hidden = true;
   element('file-count').hidden = true;
+  element('manage-people').hidden = true;
   clearDocument();
   closeSearch();
   rememberPlace('replace');
@@ -1078,7 +1081,7 @@ function offerApproval() {
   const review = action === 'invite' || action === 'approve';
   if (action === 'approve_agents' || ((review || action === 'add_agent') && !params.get('did'))) {
     history.replaceState(null, '', location.pathname);
-    element('approve-summary').textContent = 'This older link does not identify one recipient. Ask your agent for a new link or review requests in People.';
+    element('approve-summary').textContent = 'This older link does not identify one recipient. Ask your agent for a new link or review requests in Members.';
     element('approve-dialog').showModal();
     return;
   }
@@ -1126,7 +1129,7 @@ function requestItem(request, extra) {
 async function openMemberPeople(crate) {
   element('owner-people').hidden = true;
   element('member-people').hidden = false;
-  element('members-title').textContent = 'People in ' + crate.name;
+  element('members-title').textContent = 'Members of ' + crate.name;
   element('ask-form').reset();
   element('ask-person').hidden = true;
   element('send-ask').disabled = true;
@@ -1211,7 +1214,7 @@ async function openPeople(crate, token, expired, recipient) {
   element('member-people').hidden = true;
   element('request-section').hidden = true;
   for (const form of [element('invite-form'), element('refresh-members')]) form.elements.space.value = crate.space;
-  element('members-title').textContent = 'People in ' + crate.name;
+  element('members-title').textContent = 'Members of this crate';
   element('invite-created').hidden = !token;
   if (token) element('invite-link').value = location.origin + '/app/?invite=' + encodeURIComponent(token);
   const added = element('invite-added');

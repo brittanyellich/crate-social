@@ -187,9 +187,9 @@ test('render-only: nothing in crate-hosted imports the module except its test an
   // The only other file that names it is the owner-gated route, which reads its bytes to serve them.
   const naming = sources.filter(([p, src]) => /vault-reassemble/.test(src) && p !== 'vault-reassemble.mjs').map(([p]) => p).sort();
   // The reader page loads it in the browser from its gated path, to render and discard.
-  assert.deepEqual(naming, ['vault-app.mjs', 'vault-reader-ui.test.mjs', 'vault-reassemble.test.mjs', 'vault-routes.mjs', 'vault-routes.test.mjs']);
+  assert.deepEqual(naming, ['markdown-rules.test.mjs', 'vault-app.mjs', 'vault-reader-ui.test.mjs', 'vault-reassemble.test.mjs', 'vault-routes.mjs', 'vault-routes.test.mjs']);
   const importing = sources.filter(([, src]) => /\bimport\b[^;]*vault-reassemble|\bimport\s*\([^)]*vault-reassemble|\brequire\s*\([^)]*vault-reassemble/.test(src)).map(([p]) => p);
-  assert.deepEqual(importing.sort(), ['vault-app.mjs', 'vault-reader-ui.test.mjs', 'vault-reassemble.test.mjs']);
+  assert.deepEqual(importing.sort(), ['markdown-rules.test.mjs', 'vault-app.mjs', 'vault-reader-ui.test.mjs', 'vault-reassemble.test.mjs']);
   assert.match(sources.find(([p]) => p === 'vault-app.mjs')[1], /import\('\/app\/vault-reassemble\.js'\)/);
 });
 
