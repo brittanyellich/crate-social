@@ -1,4 +1,4 @@
-name: Vault reader browser tests
+name: Browser tests
 on:
   pull_request:
     paths:
@@ -6,6 +6,7 @@ on:
       - scripts/browser-tests/**
       - scripts/crate-hosted/vault-*
       - scripts/crate-hosted/vault-reader-e2e.test.mjs
+      - scripts/crate-hosted/app-csp-e2e.test.mjs
       - scripts/crate-hosted/csp.mjs
       # What the test harness imports or serves.
       - scripts/crate-hosted/session-route.mjs
@@ -49,4 +50,4 @@ jobs:
           key: playwright-chromium-${{ runner.os }}-${{ hashFiles('scripts/browser-tests/package-lock.json') }}
       - run: npx --no-install playwright install --with-deps chromium
         working-directory: scripts/browser-tests
-      - run: node --test scripts/crate-hosted/vault-reader-e2e.test.mjs
+      - run: node --test scripts/crate-hosted/vault-reader-e2e.test.mjs scripts/crate-hosted/app-csp-e2e.test.mjs

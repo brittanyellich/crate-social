@@ -11,9 +11,9 @@ export const vaultPagePath = '/app/vault';
 export const vaultAppPath = '/app/vault-app.js';
 export const vaultFetchPath = '/app/vault-fetch.js';
 export const vaultRenderPath = '/app/vault-render.js';
-// The vault page allows one Trusted Types policy, the renderer's, and so no
-// default policy and no other script's.
-export const vaultCspDirectives = Object.freeze([...appCspDirectives, 'trusted-types crate-markdown']);
+// The same policy as the rest of /app: one Trusted Types policy,
+// crate-markdown (here, the vault renderer's), and no default policy.
+export const vaultCspDirectives = appCspDirectives;
 
 // Serves the render-only reassembler's own bytes (never imported here) to
 // viewers the vault reader is enabled for; everyone else gets a 404. Any other

@@ -4,11 +4,12 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { appSecurityHeaders } from './csp.mjs';
 
-const expectedPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://cdn.bsky.app; font-src 'self'; manifest-src 'self'; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https:; require-trusted-types-for 'script'";
+// The enforced policy, exactly. Any change to it must change this snapshot.
+const expectedPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://cdn.bsky.app; font-src 'self'; manifest-src 'self'; connect-src 'self' https:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https:; require-trusted-types-for 'script'; trusted-types crate-markdown";
 
-test('the app CSP is report-only with the exact policy, on any app origin', () => {
+test('the app CSP is enforced with the exact policy, on any app origin, and nothing is report-only', () => {
   for (const origin of ['https://crate.example', 'https://vault.crate.example', 'http://127.0.0.1:3000']) {
-    assert.deepEqual(appSecurityHeaders(origin), { 'Content-Security-Policy-Report-Only': expectedPolicy });
+    assert.deepEqual(appSecurityHeaders(origin), { 'Content-Security-Policy': expectedPolicy });
   }
   assert.throws(() => appSecurityHeaders('not a url'));
   assert.throws(() => appSecurityHeaders('javascript:alert(1)'));
@@ -46,4 +47,16 @@ test('the theme script applies the saved or system theme before first paint', ()
   assert.deepEqual(runTheme({ saved: null, dark: false }), ['light', '#f8f7fc']);
   assert.deepEqual(runTheme({ saved: 'bogus', dark: true }), ['dark', '#13111d']);
   assert.deepEqual(runTheme({ storageThrows: true, dark: true }), ['dark', '#13111d']);
+});
+
+// The workspace Worker adds its own fallback policy only to responses that
+// have none, so on /app ours replaces it. Ours must cover all three of its
+// directives at least as strictly.
+test('the Worker keeps an existing CSP, and the app policy covers its fallback', () => {
+  const worker = readFileSync(new URL('../../deploy/workspace/worker.mjs', import.meta.url), 'utf8');
+  const sets = [...worker.matchAll(/headers\.set\('Content-Security-Policy'/g)];
+  assert.equal(sets.length, 1);
+  assert.match(worker, /if \(!out\.headers\.has\('Content-Security-Policy'\)\) out\.headers\.set\('Content-Security-Policy', "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"\);/);
+  const policy = appSecurityHeaders('https://crate.example')['Content-Security-Policy'].split('; ');
+  for (const directive of ["frame-ancestors 'none'", "base-uri 'none'", "object-src 'none'"]) assert.ok(policy.includes(directive), directive);
 });

@@ -12,6 +12,8 @@ import { vaultCallbackPath } from './vault-oauth.mjs';
 import { vaultConsentText } from './vault-page.mjs';
 import { isVaultPath, vaultAppPath, vaultFetchPath, vaultRenderPath, vaultOAuthClientPath, vaultPagePath, vaultReaderRoutes, vaultReassemblePath } from './vault-routes.mjs';
 
+const expectedPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://cdn.bsky.app; font-src 'self'; manifest-src 'self'; connect-src 'self' https:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https:; require-trusted-types-for 'script'; trusted-types crate-markdown";
+
 // Synthetic identifiers only.
 const owner = 'did:plc:' + 'a'.repeat(24);
 const stranger = 'did:plc:' + 'b'.repeat(24);
@@ -188,7 +190,9 @@ test('an allowlisted owner gets the vault page, its script and the callback unde
       const res = await request(path, { viewer: owner });
       assert.equal(res.status, 200, path);
       assert.equal(res.headers['content-type'], type + '; charset=utf-8', path);
-      assert.equal(res.headers['content-security-policy'], [...appCspDirectives, 'trusted-types crate-markdown'].join('; '), path);
+      // Hugo's snapshot: the exact enforcing header on the vault routes.
+      assert.equal(res.headers['content-security-policy'], expectedPolicy, path);
+      assert.equal(res.headers['content-security-policy'], appCspDirectives.join('; '), path);
       assert.match(res.headers['content-security-policy'], /script-src 'self'(;|$)/, path);
       assert.doesNotMatch(res.headers['content-security-policy'], /unsafe-inline|unsafe-eval/, path);
       assert.equal(res.headers['cache-control'], 'private, no-store', path);

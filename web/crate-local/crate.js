@@ -7,6 +7,25 @@ import { choosePlace, placeStore, placeSearch, readPlace } from '/app/place.js';
 
 const renderer = new MarkdownIt({ html: false });
 renderer.renderer.rules.image = (tokens, index) => renderer.utils.escapeHtml(tokens[index].content);
+// The enforced CSP refuses inline styles, so table alignment is a class.
+renderer.core.ruler.push('align_classes', state => {
+  for (const token of state.tokens) {
+    if (token.type !== 'th_open' && token.type !== 'td_open') continue;
+    const style = token.attrGet('style');
+    if (style === null) continue;
+    token.attrs = token.attrs.filter(([name]) => name !== 'style');
+    const align = /^text-align:(left|center|right)$/.exec(style)?.[1];
+    if (align) token.attrJoin('class', 'align-' + align);
+  }
+});
+// The app's one HTML sink takes only markdown-it output (html: false), through
+// the one Trusted Types policy the CSP allows. There is no default policy.
+let markdownPolicy;
+const markdownHtml = html => {
+  if (!globalThis.trustedTypes?.createPolicy) return html;
+  markdownPolicy ??= trustedTypes.createPolicy('crate-markdown', { createHTML: value => value });
+  return markdownPolicy.createHTML(html);
+};
 
 const element = id => document.getElementById(id);
 let selectedSpace;
@@ -156,7 +175,7 @@ function fileTree(files) {
 
 function renderMarkdown(id, markdown) {
   const root = element(id);
-  root.innerHTML = renderer.render(markdown);
+  root.innerHTML = markdownHtml(renderer.render(markdown));
   const used = new Set();
   for (const heading of root.querySelectorAll('h1, h2, h3, h4, h5, h6')) heading.id = (id === 'markdown' ? '' : id + '-') + headingId(heading.textContent, used);
   const paths = new Set(crateFiles.map(file => file.path));
