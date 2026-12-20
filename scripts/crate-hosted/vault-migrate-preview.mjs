@@ -189,6 +189,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       const notes = el('migrate-notes');
       notes.replaceChildren();
       if (split.excluded.length) notes.append(make('li', 'Excluded by configuration: ' + split.excluded.map(crate => crate.name).join(', ')));
+      if (config.authorsValid && !config.authors.length) notes.append(make('li', 'No approved-author list is set, so every doc by someone else counts as skipped.'));
       if (!config.authorsValid) notes.append(make('li', 'The approved-author list is missing or invalid, so every doc by someone else counts as skipped.'));
       if (!config.exclusionsValid) notes.append(make('li', 'The crate exclusion list is invalid, so no crate is excluded.'));
       el('migrate-preview').hidden = false;

@@ -245,6 +245,7 @@ test('preview UI: one crate or all, empty crates labelled, text only, read opera
   assert.equal(doc_.getElementById('migrate-preview').hidden, false);
   const options = doc_.getElementById('migrate-crate').children.map(o => o.value);
   assert.deepEqual(options, ['', 'all', '0', '1']);
+  assert.match(doc_.getElementById('migrate-notes').textContent, /No approved-author list is set/);
 
   // One crate.
   doc_.getElementById('migrate-crate').value = '0';
