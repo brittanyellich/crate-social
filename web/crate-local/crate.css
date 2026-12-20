@@ -461,3 +461,5 @@ span.invited:not(.crate-icon) { border: 0; padding: 1px 7px; font-size: 11px; fo
   #members-dialog .person { display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: 10px; row-gap: 2px; }
   #members-dialog .person .member-state { grid-column: 2; margin-left: 0; display: flex; gap: 6px; }
 }
+.markdown a.broken-link { color: var(--muted); text-decoration-style: dashed; cursor: help; }
+.markdown :is(h1, h2, h3, h4, h5, h6) { scroll-margin-top: 1rem; }
