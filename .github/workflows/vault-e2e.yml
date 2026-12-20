@@ -37,11 +37,12 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
-      - run: npm ci --prefix scripts/crate-hosted --no-audit --no-fund
-      - run: npm ci --prefix scripts/crate-local --no-audit --no-fund
+      # No dependency lifecycle scripts run in this job.
+      - run: npm ci --prefix scripts/crate-hosted --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix scripts/crate-local --ignore-scripts --no-audit --no-fund
       # Playwright is pinned in scripts/browser-tests/package-lock.json, and
       # its own CLI installs the Chromium build pinned to that version.
-      - run: npm ci --prefix scripts/browser-tests --no-audit --no-fund
+      - run: npm ci --prefix scripts/browser-tests --ignore-scripts --no-audit --no-fund
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .playwright-browsers
