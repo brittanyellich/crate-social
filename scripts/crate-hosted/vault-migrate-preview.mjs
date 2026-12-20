@@ -314,6 +314,9 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       try { ending.push(await grantFor(vault.skey)); } catch {}
     }
     grants.clear();
+    grantedSkey = undefined;
+    showGrantTarget();
+    showCopyReview();
     grantStatus('Revoking copy access…');
     const revoked = await Promise.all(ending.map(grant => grant.revoke().then(ok => ok === true, () => false)));
     grantStatus(grantText(revoked.every(Boolean) ? 'revoked' : 'failed'));
@@ -464,9 +467,13 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
     el('migrate-copy-review').disabled = true;
     try {
       const fresh = await freshConfig();
+      if (fresh) config = fresh;
       if (!fresh || !modulesLoaded.migrationReady(fresh)) return copyStatus('Copy is blocked until the exclusion and author lists are set and valid.');
       const run = await (typeof runModules === 'function' ? runModules() : runModules);
-      if (!run.copyAllowed(fresh, crate.space)) return copyStatus('This crate is excluded by configuration.');
+      if (!run.copyAllowed(fresh, crate.space)) {
+        copyStatus('This crate is excluded by configuration.');
+        return void (el('migrate-next').textContent = 'Blocked: this crate is excluded by configuration.');
+      }
       const plan = await planCrate(crate, fresh, run);
       const grant = grants.get(vault.skey);
       const session = grant && await grant.session();
@@ -483,6 +490,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       copyStatus('Could not read this crate.');
     } finally {
       el('migrate-copy-review').disabled = copying || !copyCrate();
+      if (!/^Blocked/.test(el('migrate-next').textContent)) showNext();
     }
   });
   el('migrate-copy-start').addEventListener('click', async () => {
