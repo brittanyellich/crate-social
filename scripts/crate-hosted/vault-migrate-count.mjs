@@ -134,7 +134,7 @@ export const attributionBlocks = (doc, ownerDid) => (doc.authorDid !== ownerDid 
 // classifyDocument. `profiles` maps author DIDs to the
 // profile operation's answer (agents carry agent.principals). `authors` is the
 // configured in-org list, with authorsValid from migration-config.mjs.
-export function previewCrate({ converter, md, space, ownerDid, documents, authors, authorsValid, profiles = new Map() }) {
+export function previewCrate({ converter, md, space, ownerDid, documents, authors, authorsValid, profiles = new Map(), richBlocks = false }) {
   const skipped = { hidden: 0, badPath: 0, outsideAuthor: 0, unknownAuthor: 0 };
   let skippedDocs = 0;
   const copied = [];
@@ -153,14 +153,15 @@ export function previewCrate({ converter, md, space, ownerDid, documents, author
   const results = new Map();
   // The whole crate in one plan, so links between docs resolve; if the
   // converter refuses it, each doc on its own, to find which it cannot read.
-  const tryPlan = docs => { try { return converter.plan({ space, documents: docs }); } catch { return undefined; } };
+  const tryPlan = docs => { try { return converter.plan({ space, documents: docs, ...(richBlocks ? { richBlocks } : {}) }); } catch { return undefined; } };
+  const kinds = {};
   if (copied.length) {
     const whole = tryPlan(copied);
     const plans = whole ? [whole] : copied.map(doc => tryPlan([doc])).filter(Boolean);
     for (const plan of plans) {
       for (const source of plan.sources) {
-        const blockCount = plan.records.filter(record => record.collection === 'ink.fieldnotes.block' && record.value.page === source.page).length;
-        results.set(source.uri, { warnings: source.warnings, blocks: blockCount });
+        const own = plan.records.filter(record => record.collection === 'ink.fieldnotes.block' && record.value.page === source.page);
+        results.set(source.uri, { warnings: source.warnings, blocks: own.length, kinds: own.map(record => record.value.kind) });
       }
     }
   }
@@ -171,6 +172,8 @@ export function previewCrate({ converter, md, space, ownerDid, documents, author
     else {
       pages++;
       blocks += result.blocks + attributionBlocks(doc, ownerDid);
+      for (const kind of result.kinds) kinds[kind] = (kinds[kind] ?? 0) + 1;
+      if (attributionBlocks(doc, ownerDid)) kinds.paragraph = (kinds.paragraph ?? 0) + attributionBlocks(doc, ownerDid);
       // Every folder above a copied doc becomes one page (the copy run's
       // folderPaths); folders whose docs are all skipped get none.
       const parts = typeof doc.path === 'string' ? doc.path.split('/').slice(0, -1) : [];
@@ -204,6 +207,9 @@ export function previewCrate({ converter, md, space, ownerDid, documents, author
     // Doc pages and folder pages, as the Review line counts them.
     pages: pages + folderSet.size,
     blocks,
+    // Blocks by kind, most first; they add up to blocks.
+    kinds: Object.entries(kinds).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)),
+    richBlocks,
     clean,
     warnings,
     showPaths: spaceAuthority(space) === ownerDid,

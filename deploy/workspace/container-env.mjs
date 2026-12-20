@@ -3,7 +3,7 @@
 // the index stays off (fail closed) and the reason is logged. The vault reader
 // flag works the same way (vaultReaderEnv below).
 import { vaultReaderFlagOn, vaultReaderOwners } from '../../scripts/crate-hosted/vault-reader-flag.mjs';
-import { migrationAuthors, migrationExclusions, migrationInvalidMarker } from '../../scripts/crate-hosted/migration-config.mjs';
+import { migrationAuthors, migrationExclusions, migrationInvalidMarker, migrationRichBlocks } from '../../scripts/crate-hosted/migration-config.mjs';
 
 export function containerEnv(env, { vault, index }, log = console.error) {
   const out = {
@@ -56,5 +56,6 @@ function migrationEnv(env, log) {
     }
     else if (list.length) out[name] = list.join(',');
   }
+  if (migrationRichBlocks(env.CRATE_MIGRATION_RICH_BLOCKS)) out.CRATE_MIGRATION_RICH_BLOCKS = 'true';
   return out;
 }

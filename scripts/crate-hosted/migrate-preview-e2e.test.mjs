@@ -63,10 +63,10 @@ export class BrowserOAuthClient {
 }
 `;
 
-async function harness() {
+async function harness(extra = {}) {
   const env = {
     CRATE_VAULT_READER: '1', CRATE_VAULT_READER_OWNERS: viewer,
-    CRATE_MIGRATION_AUTHORS: agent, CRATE_MIGRATION_EXCLUDED_CRATES: excludedSpace,
+    CRATE_MIGRATION_AUTHORS: agent, CRATE_MIGRATION_EXCLUDED_CRATES: excludedSpace, ...extra,
   };
   const viewerOf = async () => ({ did: viewer, handle: 'me.example' });
   const requests = [];
@@ -132,6 +132,9 @@ test('migration preview: one crate and all crates, zero CSP/TT violations, no wr
     assert.match(text, /By an author outside your org: 1/);
     assert.match(text, /originally by @handle”: 1/);
     assert.match(text, /Tables \(become Markdown code blocks\): 1/);
+    assert.match(await page.textContent('#migrate-notes'), /Rich blocks are off/);
+    assert.match(text, /\d+ blocks: [^(]*\b1 code\b[^(]*\(rich blocks off\)/);
+    assert.doesNotMatch(text, /\d table/);
     assert.ok(text.includes(odd), 'the odd path is shown as text');
 
     // Rendered HTML: document text is escaped, never markup.
@@ -159,6 +162,40 @@ test('migration preview: one crate and all crates, zero CSP/TT violations, no wr
     const posts = server.requests.filter(r => !r.startsWith('GET '));
     assert.ok(posts.length > 0);
     for (const post of posts) assert.match(post, /^POST \/api\/operations\/(list_crates|list_documents|get_record|profile)$/);
+  } finally {
+    await browser.close();
+    await server.close();
+  }
+});
+
+test('migration preview with rich blocks on: the state is shown and the table counts as a table block', { skip }, async () => {
+  const { chromium } = await import(pathToFileURL(resolve(playwright)));
+  const browser = await chromium.launch({ ...(process.env.CRATE_PLAYWRIGHT_CHANNEL && { channel: process.env.CRATE_PLAYWRIGHT_CHANNEL }) });
+  const server = await harness({ CRATE_MIGRATION_RICH_BLOCKS: 'true' });
+  const problems = [];
+  try {
+    const context = await browser.newContext();
+    await context.addInitScript(watch);
+    await context.route('**/app/vault-oauth-client.js', route => route.fulfill({ status: 200, contentType: 'text/javascript', body: fakeLibrary }));
+    await context.route(url => !url.href.startsWith(server.origin), route => route.abort());
+    const page = await context.newPage();
+    page.on('pageerror', error => problems.push('pageerror: ' + error));
+    page.on('console', message => {
+      if (/content security policy|trusted ?type|refused to/i.test(message.text())) problems.push('console: ' + message.text());
+    });
+    await page.goto(server.origin + '/app/vault');
+    await page.waitForSelector('#migrate-preview:not([hidden])');
+    assert.match(await page.textContent('#migrate-notes'), /Rich blocks are on/);
+    await page.selectOption('#migrate-crate', { label: 'Demo' });
+    await page.click('#migrate-run');
+    await page.waitForFunction(() => document.getElementById('migrate-status').textContent.startsWith('Preview only'));
+    const text = await page.textContent('#migrate-results');
+    assert.match(text, /\d+ blocks: [^(]*\b1 table\b[^(]*\(rich blocks on\)/);
+    assert.doesNotMatch(text, /\d code/);
+    assert.equal(await page.locator('#migrate-results script, #migrate-results img').count(), 0);
+    await page.waitForTimeout(300);
+    assert.deepEqual(await page.evaluate(() => window.__violations), []);
+    assert.deepEqual(problems, []);
   } finally {
     await browser.close();
     await server.close();

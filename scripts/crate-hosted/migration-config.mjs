@@ -28,9 +28,16 @@ function strictList(value, pattern) {
 export const migrationAuthors = value => strictList(value, didPattern);
 export const migrationExclusions = value => strictList(value, spacePattern);
 
+// CRATE_MIGRATION_RICH_BLOCKS: "true" lets the converter write FieldNotes'
+// table, footnoteDefinition and typed callout blocks. Not a secret.
+export const migrationRichBlocks = value => value === 'true';
+
 export function migrationConfig(env = process.env) {
   const authors = migrationAuthors(env.CRATE_MIGRATION_AUTHORS);
   const excluded = migrationExclusions(env.CRATE_MIGRATION_EXCLUDED_CRATES);
   const config = { authors: authors.list, authorsValid: authors.valid, excludedCrates: excluded.list, exclusionsValid: excluded.valid };
-  return { ...config, ready: migrationReady(config) };
+  // Off unless exactly "true". Only present when on, so the served
+  // configuration is unchanged while it is off.
+  const rich = migrationRichBlocks(env.CRATE_MIGRATION_RICH_BLOCKS) ? { richBlocks: true } : {};
+  return { ...config, ...rich, ready: migrationReady(config) };
 }

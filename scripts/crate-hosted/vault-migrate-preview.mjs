@@ -120,6 +120,8 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
     }
     section.append(make('p', result.docs + ' docs · ' + result.toCopy + ' to copy · ' + result.skippedDocs + ' will be skipped · ' +
       result.clean + ' convert cleanly · ' + result.pages + ' pages (' + result.folderPages + ' folder pages), ' + result.blocks + ' blocks'), mapping);
+    section.append(make('p', result.blocks + ' blocks' + (result.kinds.length ? ': ' + result.kinds.map(([kind, n]) => n + ' ' + kind).join(', ') : '') +
+      ' (rich blocks ' + (result.richBlocks ? 'on' : 'off') + ')'));
     section.append(make('p', "Folders whose documents are all skipped aren't created."));
     section.append(make('h4', 'Will skip'));
     const skips = make('ul');
@@ -189,7 +191,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
         if (at !== generation) return;
         const result = modulesLoaded.previewCrate({
           converter: modulesLoaded.converter, md: modulesLoaded.md, space: crate.space, ownerDid: viewer.did,
-          documents, authors: config.authors, authorsValid: config.authorsValid, profiles,
+          documents, authors: config.authors, authorsValid: config.authorsValid, profiles, richBlocks: config.richBlocks === true,
         });
         results.append(renderCrate(crate, result));
       }
@@ -241,6 +243,9 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       if (config.authorsValid && !config.authors.length) notes.append(make('li', 'No approved-author list is set, so every doc by someone else counts as skipped.'));
       if (!config.authorsValid) notes.append(make('li', 'The approved-author list is missing or invalid, so every doc by someone else counts as skipped.'));
       if (!config.exclusionsValid) notes.append(make('li', 'The crate exclusion list is invalid, so no crate is excluded from this preview.'));
+      notes.append(make('li', config.richBlocks === true
+        ? 'Rich blocks are on: tables, footnote definitions and typed callouts become FieldNotes table, footnote and callout blocks.'
+        : 'Rich blocks are off: tables stay Markdown code blocks, footnotes stay text and typed callouts stay quotes.'));
       if (!modulesLoaded.migrationReady(config)) notes.append(make('li', 'Copy is blocked until the exclusion and author lists are set and valid.'));
       showGrantTarget();
       showCopyReview();
@@ -463,6 +468,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       return run.copyPlan({
         converter: modulesLoaded.converter, sha256: modulesLoaded.sha256, space: crate.space, ownerDid: viewer.did,
         documents, authors: using.authors, authorsValid: using.authorsValid, classifyDocument: modulesLoaded.classifyDocument, attributionBlocks: modulesLoaded.attributionBlocks,
+        richBlocks: using.richBlocks === true,
       });
     } finally {
       config = before ?? using;
