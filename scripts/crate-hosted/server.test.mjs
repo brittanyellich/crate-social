@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { appCspDirectives } from './csp.mjs';
+import { vaultReassemblePath } from './vault-routes.mjs';
 
 test('configured hosted launcher preserves landing bytes and guards private routes', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'crate-host-check-'));
@@ -62,6 +63,8 @@ test('configured hosted launcher preserves landing bytes and guards private rout
     const workspace = await request('/app/');
     assert.equal(workspace.headers.get('cache-control'), 'private, no-store');
     assert.equal(workspace.headers.get('content-security-policy-report-only'), appCspDirectives.join('; '));
+    assert.equal(workspace.headers.get('content-security-policy-report-only'), "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://cdn.bsky.app; font-src 'self'; manifest-src 'self'; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https:; require-trusted-types-for 'script'");
+    assert.equal((await request(vaultReassemblePath)).status, 404, 'flag off: the reassembler does not exist');
     assert.equal(workspace.headers.get('content-security-policy'), null);
     assert.equal((await request('/app')).headers.get('content-security-policy-report-only'), appCspDirectives.join('; '));
     const page = await workspace.text();

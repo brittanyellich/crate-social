@@ -1,0 +1,147 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import express from 'express';
+import { sessionRoute } from './session-route.mjs';
+import { isVaultPath, vaultReaderRoutes, vaultReassemblePath } from './vault-routes.mjs';
+
+// Synthetic identifiers only.
+const owner = 'did:plc:' + 'a'.repeat(24);
+const stranger = 'did:plc:' + 'b'.repeat(24);
+const on = { CRATE_VAULT_READER: '1', CRATE_VAULT_READER_OWNERS: owner };
+const source = await readFile(new URL('./vault-reassemble.mjs', import.meta.url));
+
+// Test-only seam: the fake session comes from a header this test server trusts.
+// Production passes the OAuth session lookup instead.
+const fakeViewer = async req => {
+  const did = req.headers['x-test-viewer'];
+  return did ? { did, handle: 'someone.test' } : undefined;
+};
+
+async function serve(env, { staticDir } = {}) {
+  const app = express();
+  app.use(await vaultReaderRoutes({ viewerOf: fakeViewer, env }));
+  app.get('/api/session', sessionRoute({
+    viewerOf: fakeViewer, profileOf: async () => ({ displayName: 'Someone' }), agentOf: async () => ({}),
+    canCreateCommunity: false, indexedSearch: false, env,
+  }));
+  if (staticDir) app.use('/app', express.static(staticDir, { index: false }));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address();
+  const request = (path, { method = 'GET', viewer, headers = {} } = {}) => new Promise((resolve, reject) => {
+    const req = httpRequest({ host: '127.0.0.1', port, path, method, headers: { ...headers, ...(viewer && { 'x-test-viewer': viewer }) } }, res => {
+      const chunks = [];
+      res.on('data', chunk => chunks.push(chunk));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+  return { request, close: () => new Promise(resolve => server.close(resolve)) };
+}
+
+test('/api/session reports features.vaultReader only for an allowlisted session with the flag on', async () => {
+  for (const [env, viewer, expected] of [
+    [{}, owner, false],
+    [{ CRATE_VAULT_READER_OWNERS: owner }, owner, false],
+    [on, stranger, false],
+    [on, owner, true],
+    [{ ...on, CRATE_VAULT_READER: 'yes' }, owner, false],
+  ]) {
+    const { request, close } = await serve(env);
+    try {
+      const res = await request('/api/session', { viewer });
+      assert.equal(res.status, 200);
+      const body = JSON.parse(res.body);
+      assert.deepEqual(body, { did: viewer, handle: 'someone.test', displayName: 'Someone', canCreateCommunity: false, features: { vaultReader: expected } });
+      assert.equal((await request('/api/session')).status, 401);
+    } finally {
+      await close();
+    }
+  }
+});
+
+const variants = [
+  '/app/vault-reassemble.js/', '/app/VAULT-REASSEMBLE.JS', '/App/vault-reassemble.js', '/app/Vault-reassemble.js',
+  '/app/vault-reassemble%2ejs', '/app/%76ault-reassemble.js', '/app/vault-reassemble.js%00', '/app//vault-reassemble.js',
+  '/app/./vault-reassemble.js', '/app/x/../vault-reassemble.js', '/app/vault-reassemble.mjs', '/app/vault-other.js',
+  '/app/fonts/vault-x.js', '/app/%2576ault-reassemble.js', '/app/vault-reassemble.js;x',
+];
+
+test('the reassembler is 404 with the flag off, for strangers and when signed out, whatever the method or path', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'crate-vault-static-'));
+  await writeFile(join(dir, 'vault-reassemble.js'), 'leak');
+  await writeFile(join(dir, 'vault-other.js'), 'leak');
+  await writeFile(join(dir, 'ok.js'), 'fine');
+  try {
+    for (const [env, viewer] of [[{}, owner], [{ CRATE_VAULT_READER_OWNERS: owner }, owner], [on, stranger], [on, undefined]]) {
+      const { request, close } = await serve(env, { staticDir: dir });
+      try {
+        for (const method of ['GET', 'HEAD', 'POST', 'OPTIONS']) {
+          const res = await request(vaultReassemblePath, { method, viewer, headers: { 'If-None-Match': '*', 'If-Modified-Since': new Date().toUTCString() } });
+          assert.equal(res.status, 404, `${method} ${JSON.stringify(env)} ${viewer}`);
+          assert.ok(!res.body.includes('leak') && !res.body.includes(source.subarray(0, 40)));
+        }
+        for (const path of variants) {
+          const res = await request(path, { viewer });
+          assert.ok(res.status === 404 || res.status === 400, `${path} gave ${res.status}`);
+          assert.ok(!res.body.includes('leak'), path);
+        }
+        assert.equal((await request('/app/ok.js')).status, 200, 'static still serves other files');
+      } finally {
+        await close();
+      }
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('an allowlisted owner gets the exact module bytes, private and uncached', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'crate-vault-static-'));
+  await writeFile(join(dir, 'vault-other.js'), 'leak');
+  const { request, close } = await serve(on, { staticDir: dir });
+  try {
+    const res = await request(vaultReassemblePath, { viewer: owner });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers['content-type'], 'text/javascript; charset=utf-8');
+    assert.equal(res.headers['cache-control'], 'private, no-store');
+    assert.equal(res.headers['x-content-type-options'], 'nosniff');
+    assert.equal(res.headers.etag, undefined);
+    assert.ok(res.body.equals(source), 'served bytes are the module on disk');
+    const conditional = await request(vaultReassemblePath, { viewer: owner, headers: { 'If-None-Match': '*' } });
+    assert.equal(conditional.status, 200);
+    const head = await request(vaultReassemblePath, { method: 'HEAD', viewer: owner });
+    assert.equal(head.status, 200);
+    assert.equal(head.body.length, 0);
+    assert.equal(head.headers['content-length'], String(source.length));
+    for (const path of variants) {
+      const other = await request(path, { viewer: owner });
+      assert.ok(other.status === 404 || other.status === 400, `${path} gave ${other.status}`);
+      assert.ok(!other.body.includes('leak'), path);
+    }
+  } finally {
+    await close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('isVaultPath catches encoded, cased and nested vault-* paths under /app only', () => {
+  for (const path of ['/app/vault-x.js', '/APP/Vault-x', '/app/%76ault-x', '/app/%2576ault-x', '/app/a/vault-x', '/app/a\\vault-x', '/app/%E0%A4%A'])
+    assert.equal(isVaultPath(path), true, path);
+  for (const path of ['/app/', '/app/crate.js', '/vault-x.js', '/api/session', '/app/myvault-x'])
+    assert.equal(isVaultPath(path), false, path);
+});
+
+test('no browser app module imports the reassembler', async () => {
+  const dir = new URL('../../web/crate-local/', import.meta.url);
+  for (const name of await readdir(dir, { recursive: true })) {
+    if (!/\.(m?js|html)$/.test(name)) continue;
+    assert.doesNotMatch(await readFile(new URL(name, dir), 'utf8'), /vault-reassemble/, name);
+  }
+});
