@@ -38,8 +38,21 @@ export class VaultFetchError extends Error {
   }
 }
 
-const fail = (code, status) => {
-  throw new VaultFetchError(code, status);
+// Which step a failure came from (list, host, delegation, authorize,
+// records), for the status line. The first step to tag an error keeps it.
+async function during(step, work) {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof VaultFetchError && !error.step) error.step = step;
+    throw error;
+  }
+}
+
+const fail = (code, status, step) => {
+  const error = new VaultFetchError(code, status);
+  if (step) error.step = step;
+  throw error;
 };
 
 const didPlc = /^did:plc:[a-z2-7]{24}$/;
@@ -63,14 +76,18 @@ export function parseVaultSpace(value) {
 const sameSpace = (a, b) => a.did === b.did && a.type === b.type && a.skey === b.skey;
 
 // Reads at most maxResponseBytes of a response before anything parses it.
-export async function readCapped(response, parseJson = JSON.parse) {
+// Only application/json, unless the caller names other JSON types: the PLC
+// directory serves DID documents as application/did+ld+json.
+const jsonOnly = Object.freeze(['application/json']);
+export const didDocumentTypes = Object.freeze(['application/json', 'application/did+ld+json']);
+export async function readCapped(response, parseJson = JSON.parse, types = jsonOnly) {
   const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
   const declared = Number(response.headers.get('content-length'));
-  if (type !== 'application/json' || declared > maxResponseBytes) {
+  if (!types.includes(type) || declared > maxResponseBytes) {
     try {
       await response.body?.cancel();
     } catch {}
-    fail(type !== 'application/json' ? 'bad_response' : 'too_large');
+    fail(!types.includes(type) ? 'bad_response' : 'too_large');
   }
   const chunks = [];
   let total = 0;
@@ -132,7 +149,7 @@ const isObject = value => value !== null && typeof value === 'object' && !Array.
 // origin: no custom or second host is ever contacted.
 export async function resolvePds({ did, sessionPds, fetch, parseJson, signal }) {
   if (!didPlc.test(did)) fail('host');
-  const doc = await readCapped(await call(() => fetch(plcDirectory + '/' + did, { ...cors('GET'), ...(signal && { signal }) })), parseJson);
+  const doc = await readCapped(await call(() => fetch(plcDirectory + '/' + did, { ...cors('GET'), ...(signal && { signal }) })), parseJson, didDocumentTypes);
   if (!isObject(doc) || doc.id !== did || !Array.isArray(doc.service)) fail('host');
   const services = doc.service.filter(s => isObject(s) && (s.id === '#atproto_pds' || s.id === did + '#atproto_pds'));
   if (services.length !== 1 || services[0].type !== 'AtprotoPersonalDataServer' || typeof services[0].serviceEndpoint !== 'string') fail('host');
@@ -273,7 +290,7 @@ export async function getVaultReader({
   }
   if (tokenInfo?.sub !== viewerDid) fail('did');
   if (signal?.aborted) fail('closed');
-  const pds = await resolvePds({ did: viewerDid, sessionPds: tokenInfo.aud, fetch, parseJson, signal });
+  const pds = await during('host', () => resolvePds({ did: viewerDid, sessionPds: tokenInfo.aud, fetch, parseJson, signal }));
   if (signal?.aborted) fail('closed');
 
   let credential;
@@ -290,16 +307,16 @@ export async function getVaultReader({
     stillOpen();
     if (!renew && credential && now() / 1000 < credential.renewAt) return credential;
     credential = undefined;
-    const delegation = await readCapped(await call(() => session.fetchHandler(
+    const delegation = await during('delegation', async () => readCapped(await call(() => session.fetchHandler(
       '/xrpc/com.atproto.space.getDelegationToken?space=' + encodeURIComponent(enabled.ref),
       { method: 'GET', cache: 'no-store', signal: abort.signal },
-    )), parseJson);
+    )), parseJson));
     if (!isObject(delegation) || typeof delegation.token !== 'string') fail('delegation');
     const key = await credentialKey(subtle);
     stillOpen();
     const body = JSON.stringify({ space: enabled.ref, credentialKey: key.did, delegationToken: delegation.token });
-    const granted = await readCapped(await call(() => fetch(pds + '/xrpc/com.atproto.space.authorizeSpaceSync',
-      { ...cors('POST', { 'content-type': 'application/json' }, body), signal: abort.signal })), parseJson);
+    const granted = await during('authorize', async () => readCapped(await call(() => fetch(pds + '/xrpc/com.atproto.space.authorizeSpaceSync',
+      { ...cors('POST', { 'content-type': 'application/json' }, body), signal: abort.signal })), parseJson));
     if (!isObject(granted)) fail('credential');
     const read = readCredential(granted.credential, { space: enabled, keyDid: key.did, now: now() });
     const signed = { ...read, headers: await credentialHeaders({ token: read.token, audience: viewerDid, key }) };
@@ -319,7 +336,7 @@ export async function getVaultReader({
       const { headers } = await getCredential(renew);
       stillOpen();
       try {
-        return await readCapped(await call(() => fetch(url, { ...cors('GET', headers), signal: abort.signal })), parseJson);
+        return await during('records', async () => readCapped(await call(() => fetch(url, { ...cors('GET', headers), signal: abort.signal })), parseJson));
       } catch (error) {
         if (renew || error.code !== 'http' || error.status !== 401) throw error;
       }
@@ -345,7 +362,7 @@ export async function getVaultReader({
         const entries = [['space', enabled.ref], ['repo', viewerDid], ['collection', collection], ['limit', String(pageLimit)]];
         if (cursor) entries.push(['cursor', cursor]);
         const body = await request(requestedSpace, collection, 'com.atproto.space.listRecords?' + params(entries));
-        if (!isObject(body) || !Array.isArray(body.records)) fail('bad_response');
+        if (!isObject(body) || !Array.isArray(body.records)) fail('bad_response', undefined, 'records');
         for (const record of body.records) {
           if (!keepListed(collection, record)) continue;
           const parsed = await parse(record);
@@ -379,8 +396,11 @@ export async function listVaults({ session, viewerDid, parseJson = JSON.parse, s
     if (signal?.aborted) fail('closed');
     const params = new URLSearchParams([['spaceType', vaultSpaceType], ['spaceDid', viewerDid], ['limit', '100']]);
     if (cursor) params.set('cursor', cursor);
-    const body = await readCapped(await call(() => session.fetchHandler('/xrpc/com.atproto.space.listSpaces?' + params, { method: 'GET', cache: 'no-store', ...(signal && { signal }) })), parseJson);
-    if (!isObject(body) || !Array.isArray(body.spaces)) fail('bad_response');
+    const body = await during('list', async () => {
+      const listed = await readCapped(await call(() => session.fetchHandler('/xrpc/com.atproto.space.listSpaces?' + params, { method: 'GET', cache: 'no-store', ...(signal && { signal }) })), parseJson);
+      if (!isObject(listed) || !Array.isArray(listed.spaces)) fail('bad_response');
+      return listed;
+    });
     for (const view of body.spaces) {
       const space = parseVaultSpace(view?.space);
       if (space && space.did === viewerDid) found.add(space.ref);
