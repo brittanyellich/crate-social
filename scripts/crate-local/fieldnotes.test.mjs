@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { plan } from './fieldnotes.mjs';
+import { plan, localPath } from './fieldnotes.mjs';
 import { readPages } from '../../web/crate-local/fieldnotes-view.js';
 import { createEmptyVault, vaultTarget } from './vault-target.mjs';
 
@@ -135,4 +135,25 @@ test('literal blocks keep CRLF line endings from the source', () => {
   const { records } = plan({ space, documents: [doc('c.md', owner, 'x\r\n\r\n' + table + '\r\n\r\ny\r\n')] });
   const blocks = readPages(records)[0].blocks.map(x => x.value);
   assert.deepEqual(blocks.map(x => [x.kind, x.text]), [['paragraph', 'x'], ['code', table], ['paragraph', 'y']]);
+});
+
+// Same cases as the app's link resolution (scripts/crate-hosted/doc-links.test.mjs).
+test('percent-encoded links: decoded once, malformed or escaping ones never resolve', () => {
+  assert.equal(localPath('notes/a.md', 'My%20Doc.md'), 'notes/My Doc.md');
+  assert.equal(localPath('notes/a.md', 'caf%C3%A9.md'), 'notes/café.md');
+  assert.equal(localPath('notes/a.md', '%2e%2e/projects/foo.md'), 'projects/foo.md');
+  assert.equal(localPath('notes/a.md', '%2e%2e/%2e%2e/x.md'), '../x.md');
+  assert.equal(localPath('index.md', '%2Fnotes/b.md'), undefined);
+  assert.equal(localPath('notes/a.md', 'b.md%3Fx'), undefined);
+  assert.equal(localPath('notes/a.md', '%5Cb.md'), undefined);
+  assert.equal(localPath('notes/a.md', '%zz.md'), undefined);
+  assert.equal(localPath('notes/a.md', 'mailto:x@y'), undefined);
+  const docs = [doc('notes/a.md', owner, '# A\n\n[one](<My Doc.md>) [two](../notes/My%20Doc.md) [bad](%zz.md)'),
+    doc('notes/My Doc.md', other, '# B')];
+  const { records } = plan({ space, documents: docs });
+  const target = readPages(records).find(p => p.value.title === 'B');
+  const links = records.filter(r => r.value.$type === 'ink.fieldnotes.block')
+    .flatMap(r => r.value.facets ?? []).filter(f => f.features[0].page);
+  assert.equal(links.length, 2);
+  assert.ok(links.every(f => f.features[0].page === target.rkey));
 });

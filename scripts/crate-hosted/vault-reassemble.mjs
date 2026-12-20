@@ -43,7 +43,7 @@ export function resolve(records) {
   return shown;
 }
 
-const escapeText = s => s.replace(/[\\`*_[\]<>~&]/g, '\\$&');
+const escapeText = s => s.replace(/[\\`*_[\]<>~&|]/g, '\\$&');
 const escapeHref = s => s.replace(/[\s()<>\\]/g, c => encodeURIComponent(c));
 
 // Facets to inline Markdown. Byte offsets are UTF-8; slices that are out of
@@ -106,7 +106,7 @@ function inline(text, facets, opts, warn) {
   };
   const out = render(0, bytes.length, roots);
   // Block syntax and indentation at the start of any line stay text.
-  return out.replace(/(^|\n)([ \t]*)(?:([#>+=|-])|(\d+)([.)]))?/g, (_, nl, sp, mark, num, dot) =>
+  return out.replace(/(^|\n)([ \t]*)(?:([#>+=|:-])|(\d+)([.)]))?/g, (_, nl, sp, mark, num, dot) =>
     nl + sp.replace(/[ \t]/g, c => (c === ' ' ? '&#32;' : '&#9;')) +
     (mark ? '\\' + mark : num ? num + '\\' + dot : '')).replace(/\n/g, '  \n');
 }
