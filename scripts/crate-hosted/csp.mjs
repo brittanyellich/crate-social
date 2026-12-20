@@ -1,10 +1,13 @@
 // Content-Security-Policy for the /app workspace, sent report-only for now so
-// nothing changes for browsers. Every source is 'self' or a fixed host, so the
+// nothing changes for browsers. No source names the serving origin, so the
 // same policy is correct on whichever origin serves the app.
 //  - img-src: profile avatars come from cdn.bsky.app; icons are same-origin.
 //  - font-src/manifest-src: the bundled woff2 fonts and the web manifest.
-//  - connect-src https:: handle typeahead calls the public Bluesky API.
-//  - form-action https:: OAuth forms post here, then redirect to the user's PDS.
+//  - connect-src https: (any HTTPS origin, deliberately): handle typeahead
+//    calls the public Bluesky API, and later readers talk to each user's PDS.
+//  - form-action https: (any HTTPS origin, deliberately): OAuth forms post
+//    here, then redirect to the user's own authorization server, which can be
+//    any host. Narrowing either one is a decision for enforcement.
 export const appCspDirectives = Object.freeze([
   "default-src 'none'",
   "script-src 'self'",
