@@ -165,6 +165,7 @@ export function migrateGrant({ win, lib, kv, ownerDid, skey }) {
   const stores = migrateStores(kv, skey, lib);
   let loading;
   let held;
+  let completing;
   const client = () => loading ??= (async () => {
     const clientMetadata = await lib.OAuthClient.fetchMetadata({ clientId });
     if (clientMetadata?.client_id !== clientId || clientMetadata.scope !== scope ||
@@ -217,21 +218,35 @@ export function migrateGrant({ win, lib, kv, ownerDid, skey }) {
       const url = await (await client()).authorize(ownerDid, { scope });
       win.location.assign(url.href);
     },
-    async complete(params) {
-      let session;
-      try {
-        ({ session } = await (await client()).callback(params, { redirect_uri: redirectUri }));
-      } catch {
-        await wipe();
-        return { ok: false, reason: 'callback' };
-      }
-      if (!(await check(session))) {
+    // At most once per grant: a code is redeemed once. A failed callback keeps
+    // a good session already held for this vault; any other session is
+    // revoked at the PDS before it is discarded.
+    complete(params) {
+      return completing ??= (async () => {
+        let session;
+        try {
+          ({ session } = await (await client()).callback(params, { redirect_uri: redirectUri }));
+        } catch {
+          try {
+            const kept = held ?? await (await client()).restore(ownerDid, false);
+            if (await check(kept)) {
+              held = kept;
+              return { ok: true, kept: true };
+            }
+          } catch {}
+          let stored = held !== undefined;
+          try { stored ||= (await kv.get(stores.prefix + 'session\n' + ownerDid)) !== undefined; } catch { stored = true; }
+          if (stored) return { ok: false, reason: 'callback', revoked: await revoke() };
+          await wipe();
+          return { ok: false, reason: 'callback' };
+        }
+        if (!(await check(session))) {
+          held = session;
+          return { ok: false, reason: 'scope', revoked: await revoke() };
+        }
         held = session;
-        await revoke();
-        return { ok: false, reason: 'scope' };
-      }
-      held = session;
-      return { ok: true };
+        return { ok: true };
+      })();
     },
     async session() {
       if (!held) {

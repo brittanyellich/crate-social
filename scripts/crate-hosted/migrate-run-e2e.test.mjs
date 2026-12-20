@@ -90,9 +90,13 @@ export class OAuthClient {
     return { client_id: location.origin + migrateMetadataPath(skey), redirect_uris: [location.origin + migrateCallbackPath(skey)], scope: migrateScope(skey) };
   }
   constructor(options) { this.options = options; }
-  async authorize() { throw new Error('not in this test'); }
+  // Consent: straight back to this vault's callback, as the PDS redirects.
+  async authorize() { return new URL(location.origin + migrateCallbackPath('${skey}') + '#code=fixture-code&state=s1'); }
+  // A code is redeemed once, as at a real authorization server.
   async callback(params) {
     if (params.get('code') !== 'fixture-code') throw new Error('bad code');
+    if (localStorage.getItem('fixture-code-used')) throw new Error('code already used');
+    localStorage.setItem('fixture-code-used', '1');
     const keyPair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
     await this.options.sessionStore.set(viewer, { dpopKey: { kid: 'k1', cryptoKeyPair: keyPair }, tokenSet: { sub: viewer } });
     return { session: this.session() };
@@ -101,7 +105,8 @@ export class OAuthClient {
     const store = this.options.sessionStore;
     return {
       did: viewer,
-      getTokenInfo: async () => ({ sub: viewer, scope: ${JSON.stringify(writeScope)} }),
+      // The exact scope for this client's vault.
+      getTokenInfo: async () => ({ sub: viewer, scope: ${JSON.stringify(writeScope)}.replace('skey=${skey}&', 'skey=' + this.options.clientMetadata.client_id.split('/')[5] + '&') }),
       getTokenSet: async () => ({ sub: viewer, access_token: 'migrate-access' }),
       // As the library's server agent: throws on a network error or non-2xx.
       server: { request: async (endpoint, { token }) => {
@@ -157,7 +162,7 @@ async function harness() {
 // takes the OAuth (DPoP) session, repo = caller, a create of page or block in
 // the granted vault only, 400 RecordAlreadyExists for a taken rkey; reads
 // take a space credential this host issued.
-async function mockPds(context, origin, { revokeStatus = 200 } = {}) {
+async function mockPds(context, origin, { revokeStatus = 200, vaultName = 'Field journal' } = {}) {
   const authority = await Secp256k1Keypair.create();
   const delegations = [], credentials = [];
   const stored = new Map();
@@ -208,7 +213,7 @@ async function mockPds(context, origin, { revokeStatus = 200 } = {}) {
     await verifyCredentialSig(headers, JSON.parse(Buffer.from(token.split('.')[1], 'base64url')).cnf.kid);
     if (name === 'com.atproto.space.listRecords') {
       if (params.collection === 'ink.fieldnotes.info') {
-        return json(route, { records: [{ collection: 'ink.fieldnotes.info', rkey: 'self', cid: 'bafyinfo', value: { $type: 'ink.fieldnotes.info', name: 'Field journal' } }] });
+        return json(route, { records: [{ collection: 'ink.fieldnotes.info', rkey: 'self', cid: 'bafyinfo', value: { $type: 'ink.fieldnotes.info', name: vaultName } }] });
       }
       return json(route, { records: [...stored].filter(([id]) => id.startsWith(params.collection + '/'))
         .map(([id, value]) => ({ uri: vault + '/' + viewer + '/' + id, collection: params.collection, rkey: id.split('/')[1], cid: 'bafyfixture', value })) });
@@ -350,6 +355,114 @@ test('a stored write grant from an earlier page load is revoked and wiped at loa
       };
     }));
     assert.equal(network.events.filter(e => e === 'POST /oauth/revoke').length, 1);
+    assert.equal(network.stored.size, 0);
+    await page.waitForFunction(() => /earlier visit was ended\. Copy access was revoked\./.test(document.getElementById('migrate-grant-status').textContent));
+  } finally {
+    await browser.close();
+    await server.close();
+  }
+});
+
+const storedKeys = page => page.evaluate(() => new Promise(done => {
+  const request = indexedDB.open('crate-vault-migrate-oauth');
+  request.onsuccess = () => {
+    const all = request.result.transaction('kv').objectStore('kv').getAllKeys();
+    all.onsuccess = () => { request.result.close(); done(all.result.length); };
+  };
+}));
+
+// The owner's real path, with nothing stored beforehand: preview, Allow
+// copying, the PDS redirect back to the callback, then Review and Copy now
+// with no other click. The crate maps to the vault named like it.
+test('real flow: preview, allow, back from consent, review and copy with no extra clicks', { skip }, async () => {
+  const { chromium } = await import(pathToFileURL(resolve(playwright)));
+  const browser = await chromium.launch({ ...(process.env.CRATE_PLAYWRIGHT_CHANNEL && { channel: process.env.CRATE_PLAYWRIGHT_CHANNEL }) });
+  const server = await harness();
+  const problems = [];
+  try {
+    const context = await browser.newContext();
+    await context.addInitScript(watch);
+    await context.route('**/app/vault-oauth-client.js', route => route.fulfill({ status: 200, contentType: 'text/javascript', body: fakeLibrary }));
+    const network = await mockPds(context, server.origin, { vaultName: 'Demo' });
+    const page = await context.newPage();
+    page.on('pageerror', error => problems.push('pageerror: ' + error));
+    page.on('console', message => { if (/content security policy|trusted ?type|refused to/i.test(message.text())) problems.push('console: ' + message.text()); });
+
+    await page.goto(server.origin + '/app/vault');
+    await page.waitForSelector('#migrate-preview:not([hidden])');
+    await page.selectOption('#migrate-crate', { label: 'Demo' });
+    await page.click('#migrate-run');
+    await page.waitForFunction(() => /Preview only/.test(document.getElementById('migrate-status').textContent));
+    await page.waitForFunction(() => document.querySelectorAll('#migrate-grant-vault option').length === 2);
+    await page.selectOption('#migrate-grant-vault', { label: 'Demo' });
+    await Promise.all([page.waitForURL('**/app/vault'), page.click('#migrate-grant-allow')]);
+
+    // Back from consent: the grant is kept, the preview list is back and the
+    // copy step is set up for this crate and vault.
+    await page.waitForFunction(() => /Copy access granted/.test(document.getElementById('migrate-grant-status').textContent));
+    await page.waitForFunction(() => /Preview only/.test(document.getElementById('migrate-status').textContent));
+    assert.ok(await page.locator('#migrate-results select').count() >= 1, 'the preview list with its target vault is shown');
+    assert.equal(await page.inputValue('#migrate-grant-vault'), '0');
+    assert.equal(await page.locator('#migrate-copy-crate option:checked').textContent(), 'Demo');
+
+    // Preview again: the code is not redeemed twice and the grant survives.
+    await page.click('#migrate-run');
+    await page.waitForFunction(() => /Preview only/.test(document.getElementById('migrate-status').textContent));
+    assert.match(await page.textContent('#migrate-grant-status'), /Copy access granted/);
+    assert.equal(await storedKeys(page) > 0, true, 'the grant is still stored');
+    assert.equal(network.events.filter(e => e === 'POST /oauth/revoke').length, 0);
+
+    // A target changed after Review undoes the review.
+    await page.click('#migrate-copy-review');
+    await page.waitForFunction(() => !document.getElementById('migrate-copy-start').disabled);
+    await page.selectOption('#migrate-results select', '');
+    assert.equal(await page.isDisabled('#migrate-copy-start'), true);
+    await page.click('#migrate-copy-review');
+    await page.waitForFunction(() => /Choose a target vault/.test(document.getElementById('migrate-copy-status').textContent));
+    assert.equal(await page.isDisabled('#migrate-copy-start'), true);
+    await page.selectOption('#migrate-results select', { label: 'Demo' });
+
+    await page.click('#migrate-copy-review');
+    await page.waitForFunction(() => !document.getElementById('migrate-copy-start').disabled);
+    assert.match(await page.textContent('#migrate-copy-confirm'), /^Copy “Demo” into the vault “Demo”: 2 docs as 4 pages/);
+    assert.equal(network.stored.size, 0);
+    await page.click('#migrate-copy-start');
+    await page.waitForFunction(() => !/^Copying/.test(document.getElementById('migrate-copy-status').textContent));
+    assert.equal(await page.textContent('#migrate-copy-status'), 'Copy finished. ' + revokedText);
+
+    const writes = network.events.filter(e => e.includes('createRecord'));
+    assert.ok(writes.length > 0);
+    assert.equal(writes.length, network.stored.size);
+    assert.ok([...network.stored.keys()].every(id => /^ink\.fieldnotes\.(page|block)\//.test(id)));
+    assert.equal(network.events.filter(e => /putRecord|deleteRecord|applyWrites/.test(e)).length, 0);
+    const revokeAt = network.events.indexOf('POST /oauth/revoke');
+    assert.ok(revokeAt > network.events.lastIndexOf(writes.at(-1)));
+    assert.ok(network.events.slice(revokeAt).some(e => /listRecords ink\.fieldnotes\.page/.test(e)), 'verified after the revoke');
+    assert.equal(await storedKeys(page), 0);
+    await page.waitForTimeout(300);
+    assert.deepEqual(await page.evaluate(() => window.__violations), []);
+    assert.deepEqual(problems, []);
+  } finally {
+    await browser.close();
+    await server.close();
+  }
+});
+
+test('a grant that comes back for a vault not in the owner’s list is revoked at the PDS, not kept', { skip }, async () => {
+  const { chromium } = await import(pathToFileURL(resolve(playwright)));
+  const browser = await chromium.launch({ ...(process.env.CRATE_PLAYWRIGHT_CHANNEL && { channel: process.env.CRATE_PLAYWRIGHT_CHANNEL }) });
+  const server = await harness();
+  try {
+    const context = await browser.newContext();
+    await context.addInitScript(watch);
+    await context.route('**/app/vault-oauth-client.js', route => route.fulfill({ status: 200, contentType: 'text/javascript', body: fakeLibrary }));
+    const network = await mockPds(context, server.origin);
+    const page = await context.newPage();
+    await page.goto(server.origin + '/oauth/vault-migrate/notlisted/callback#code=fixture-code&state=s1');
+    await page.waitForFunction(() => /not one of yours/.test(document.getElementById('migrate-grant-status').textContent));
+    assert.match(await page.textContent('#migrate-grant-status'), /Copy access was revoked\./);
+    assert.equal(network.events.filter(e => e === 'POST /oauth/revoke').length, 1);
+    assert.equal(await storedKeys(page), 0);
     assert.equal(network.stored.size, 0);
   } finally {
     await browser.close();

@@ -177,7 +177,7 @@ function fakeKv() {
 }
 // The session as @atproto/oauth-client builds it: getTokenSet() and its
 // server agent, whose request() throws on a network error or a non-2xx answer.
-function fakeLib({ tokenScope, sub = owner, revocation = async () => {} }) {
+function fakeLib({ tokenScope, sub = owner, revocation = async () => {}, failCallback = false }) {
   const calls = [];
   class OAuthClient {
     static async fetchMetadata({ clientId }) {
@@ -188,6 +188,7 @@ function fakeLib({ tokenScope, sub = owner, revocation = async () => {} }) {
     async authorize(did, { scope }) { calls.push('authorize ' + did + ' ' + scope); return new URL('https://pds.example/oauth/authorize?x'); }
     async callback(params) {
       calls.push('callback ' + params.get('code'));
+      if (failCallback) throw new Error('code already used');
       await this.options.sessionStore.set(sub, { ...storeValue, tokenSet: { sub, scope: tokenScope } });
       return { session: this.session() };
     }
@@ -251,7 +252,7 @@ test('a widened, narrowed or foreign grant is revoked at once and nothing is kep
     const { calls, lib } = fakeLib({ tokenScope, sub });
     const kv = fakeKv();
     const grant = migrateGrant({ win: fakeWin(), lib, kv, ownerDid: owner, skey });
-    assert.deepEqual(await grant.complete(params), { ok: false, reason: 'scope' }, tokenScope);
+    assert.deepEqual(await grant.complete(params), { ok: false, reason: 'scope', revoked: true }, tokenScope);
     assert.ok(calls.includes('revoke'), tokenScope);
     assert.equal(kv.map.size, 0, tokenScope);
     assert.equal(await grant.session(), undefined, tokenScope);
@@ -389,4 +390,53 @@ test('the failure text names the migrate client as the PDS lists it, and matches
   assert.equal(name, 'Crate copy to FieldNotes');
   assert.equal(grantText.failed, "Removed from this browser. If '" + name + "' still shows in your PDS's connected apps, revoke it there.");
   assert.equal(grantText.revoked, 'Copy access was revoked.');
+});
+
+test('complete() redeems the code at most once, however often it is called', async () => {
+  const { calls, lib } = fakeLib({ tokenScope: 'atproto ' + migrateTokenSpaceScope(skey, owner) });
+  const grant = migrateGrant({ win: fakeWin(), lib, kv: fakeKv(), ownerDid: owner, skey });
+  const [a, b] = await Promise.all([grant.complete(params), grant.complete(params)]);
+  assert.deepEqual(a, { ok: true });
+  assert.equal(b, a);
+  assert.deepEqual(await grant.complete(params), { ok: true });
+  assert.equal(calls.filter(call => call.startsWith('callback')).length, 1);
+  assert.ok(await grant.session());
+});
+
+test('a failed callback never wipes a good grant already stored for the vault', async () => {
+  const good = 'atproto ' + migrateTokenSpaceScope(skey, owner);
+  const kv = fakeKv();
+  const first = fakeLib({ tokenScope: good });
+  await migrateGrant({ win: fakeWin(), lib: first.lib, kv, ownerDid: owner, skey }).complete(params);
+  const again = fakeLib({ tokenScope: good, failCallback: true });
+  const grant = migrateGrant({ win: fakeWin(), lib: again.lib, kv, ownerDid: owner, skey });
+  assert.deepEqual(await grant.complete(params), { ok: true, kept: true });
+  assert.ok(!again.calls.includes('revoke'));
+  assert.equal(kv.map.size, 1);
+  assert.ok(await grant.session());
+});
+
+test('a failed callback over a stored grant that does not check out revokes it at the PDS first', async () => {
+  const kv = fakeKv();
+  const wide = 'atproto ' + migrateTokenSpaceScope(skey, owner) + ' transition:generic';
+  const first = fakeLib({ tokenScope: 'atproto ' + migrateTokenSpaceScope(skey, owner) });
+  await migrateGrant({ win: fakeWin(), lib: first.lib, kv, ownerDid: owner, skey }).complete(params);
+  const again = fakeLib({ tokenScope: wide, failCallback: true });
+  const grant = migrateGrant({ win: fakeWin(), lib: again.lib, kv, ownerDid: owner, skey });
+  assert.deepEqual(await grant.complete(params), { ok: false, reason: 'callback', revoked: true });
+  assert.ok(again.calls.includes('revoke'));
+  assert.equal(kv.map.size, 0);
+  const failing = fakeLib({ tokenScope: wide, failCallback: true, revocation: async () => { throw new Error('500'); } });
+  await migrateGrant({ win: fakeWin(), lib: first.lib, kv, ownerDid: owner, skey }).complete(params);
+  const reported = await migrateGrant({ win: fakeWin(), lib: failing.lib, kv, ownerDid: owner, skey }).complete(params);
+  assert.deepEqual(reported, { ok: false, reason: 'callback', revoked: false });
+  assert.equal(kv.map.size, 0);
+});
+
+test('a failed callback with nothing stored keeps nothing and revokes nothing', async () => {
+  const { calls, lib } = fakeLib({ tokenScope: 'x', failCallback: true });
+  const kv = fakeKv();
+  assert.deepEqual(await migrateGrant({ win: fakeWin(), lib, kv, ownerDid: owner, skey }).complete(params), { ok: false, reason: 'callback' });
+  assert.ok(!calls.includes('revoke'));
+  assert.equal(kv.map.size, 0);
 });

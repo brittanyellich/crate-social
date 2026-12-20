@@ -143,7 +143,7 @@ test('classifyDocument fails closed: missing or unparseable author', () => {
     assert.deepEqual(classifyDocument({ ...ok, doc: value }), ['unknownAuthor'], name);
   }
   assert.deepEqual(classifyDocument({ ...ok, ownerDid: undefined, doc: good }), ['unknownAuthor'], 'no owner');
-  assert.deepEqual(classifyDocument({ ...ok, doc: undefined }), ['unknownAuthor'], 'no doc');
+  assert.deepEqual(classifyDocument({ ...ok, doc: undefined }), ['badPath', 'unknownAuthor'], 'no doc');
   assert.deepEqual(classifyDocument({ ...ok, doc: { ...good, hidden: 'yes' } }), ['hidden'], 'unreadable hidden flag');
 });
 
@@ -163,7 +163,7 @@ test('previewCrate counts skips, attribution, conversion and every warning categ
   assert.equal(result.empty, false);
   assert.equal(result.toCopy, 4);
   assert.equal(result.skippedDocs, 2);
-  assert.deepEqual(result.skipped, { hidden: 1, outsideAuthor: 1, unknownAuthor: 0 });
+  assert.deepEqual(result.skipped, { hidden: 1, badPath: 0, outsideAuthor: 1, unknownAuthor: 0 });
   assert.equal(result.attributed, 1);
   assert.equal(result.pages, 4);
   assert.equal(result.folderPages, 2, 'folder and folder/deep');
@@ -376,4 +376,13 @@ test('preview notices: unset, empty or invalid exclusions say copy is blocked; a
   assert.match(badAuthors, /approved-author list is missing or invalid/);
   assert.match(badAuthors, blocked);
   assert.doesNotMatch(await notesFor({ CRATE_MIGRATION_AUTHORS: agent, CRATE_MIGRATION_EXCLUDED_CRATES: space }), blocked);
+});
+
+test('previewCrate: a doc with an empty, . or .. path segment is counted as skipped, not placed at the root', () => {
+  const documents = [doc('ok/a.md', owner, 'a'), doc('x//b.md', owner, 'b'), doc('./c.md', owner, 'c'), doc('x/../d.md', owner, 'd')];
+  const result = previewCrate({ converter, md, space, ownerDid: owner, documents, authors: [], authorsValid: true, profiles: new Map() });
+  assert.equal(result.skipped.badPath, 3);
+  assert.equal(result.toCopy, 1);
+  assert.equal(result.folderPages, 1);
+  assert.equal(classifyDocument({ space, ownerDid: owner, authors: [], authorsValid: true, doc: doc('a/ b /c.md', owner, '') }).length, 0);
 });

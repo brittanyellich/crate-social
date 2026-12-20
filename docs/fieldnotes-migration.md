@@ -88,6 +88,10 @@ A folder whose docs are all skipped (hidden, or by an author outside the org)
 gets no page, so no empty folder appears. The preview counts folder pages and
 says so.
 
+A doc whose path has an empty, `.` or `..` segment is skipped, not placed at
+the top level, and counted under "Folder path with an empty, . or .. segment"
+in the preview and "Skipped: bad folder path" in the run.
+
 A crate copied before folder pages existed keeps its pages at the top level. A
 rerun adds the folder pages but never moves an existing page, because the run
 only creates records. Move those pages into their folders in the FieldNotes app.
