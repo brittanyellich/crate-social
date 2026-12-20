@@ -12,6 +12,7 @@ import { createHostedWorkspace, readSpace, reasonCode, WorkspaceError } from './
 import { vaultStore, VaultError } from './vaults.mjs';
 import { accessChangedHook, createCrateIndexer } from './crate-indexer.mjs';
 import { capClientRegistrations, mcpRoutes } from './mcp.mjs';
+import { vaultReaderEnabledFor } from './vault-reader-flag.mjs';
 
 // How long a successful access check is reused for the same viewer and Space.
 // A removal made outside this server (on the PDS or Group Host) takes effect
@@ -213,7 +214,7 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
   router.get('/api/session', async (req, res) => {
     const viewer = await oauth.viewer(req);
     if (!viewer) return res.status(401).json({ error: 'Sign in to see your Crates.' });
-    return res.json({ did: viewer.did, handle: viewer.handle, ...(await handles.profile(viewer.did)), ...(await agentOf(viewer.did)), canCreateCommunity: groupHosts.length > 0, ...(indexer && { indexedSearch: true }) });
+    return res.json({ did: viewer.did, handle: viewer.handle, ...(await handles.profile(viewer.did)), ...(await agentOf(viewer.did)), canCreateCommunity: groupHosts.length > 0, ...(indexer && { indexedSearch: true }), features: { vaultReader: vaultReaderEnabledFor(viewer.did) } });
   });
   router.post('/api/operations/:name', operationBody, async (req, res) => {
     if (req.headers.origin !== origin) return res.sendStatus(403);

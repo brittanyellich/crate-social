@@ -1,0 +1,1 @@
+(()=>{let t;try{t=localStorage.getItem('crate.theme')}catch{}if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t;document.querySelector('meta[name=theme-color]').content=t==='dark'?'#13111d':'#f8f7fc'})()
