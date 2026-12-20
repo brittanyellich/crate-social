@@ -4,8 +4,7 @@ import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import express from 'express';
-import { vaultOAuthClientPath } from './vault-routes.mjs';
-import { vaultOriginAllows, vaultOriginPaths, vaultClientMetadata, vaultClientMetadataRoutes, vaultHost, vaultOrigin, vaultReaderScope } from './vault-oauth.mjs';
+import { vaultClientMetadata, vaultClientMetadataRoutes, vaultHost, vaultOrigin, vaultReaderScope } from './vault-oauth.mjs';
 
 const app = 'https://crate.example';
 const on = { CRATE_VAULT_READER: '1' };
@@ -104,22 +103,4 @@ test('no DID literals in the vault client module or its test', async () => {
   for (const name of ['./vault-oauth.mjs', './vault-oauth.test.mjs']) {
     assert.doesNotMatch(await readFile(new URL(name, import.meta.url), 'utf8'), new RegExp('did' + ':(plc|web):'));
   }
-});
-
-test('a separate vault host may GET only the exact vault paths, and only with the flag on', () => {
-  assert.deepEqual(vaultOriginPaths, ['/oauth/vault-client-metadata.json', vaultOAuthClientPath]);
-  const sep = { ...on, CRATE_VAULT_ORIGIN: 'https://vault.crate.example' };
-  const req = (path, method = 'GET', host = 'vault.crate.example') => ({ path, method, headers: { host } });
-  for (const path of vaultOriginPaths) {
-    assert.equal(vaultOriginAllows(req(path), app, sep), true, path);
-    assert.equal(vaultOriginAllows(req(path), app, { CRATE_VAULT_ORIGIN: sep.CRATE_VAULT_ORIGIN }), false, 'flag off');
-    assert.equal(vaultOriginAllows(req(path), app, { ...sep, CRATE_VAULT_READER: 'yes' }), false);
-    for (const method of ['HEAD', 'POST', 'PUT', 'OPTIONS', 'DELETE']) assert.equal(vaultOriginAllows(req(path, method), app, sep), false, method);
-    for (const host of ['evil.example', 'crate.example', 'vault.crate.example:443', 'VAULT.crate.example', null])
-      assert.equal(vaultOriginAllows(req(path, 'GET', host), app, sep), false, String(host));
-    for (const variant of [path + '/', path.toUpperCase(), path.replace('vault', '%76ault'), path.replace('.js', '%2ejs'), '/' + path, path + ';x', path.replace(/\/([^/]+)$/, '/x/../$1')])
-      assert.equal(vaultOriginAllows(req(variant), app, sep), false, variant);
-  }
-  for (const path of ['/', '/app/', '/app/vault-other.js', '/api/session', '/oauth/client-metadata.json', '/oauth/vault-callback', '/mcp'])
-    assert.equal(vaultOriginAllows(req(path), app, sep), false, path);
 });

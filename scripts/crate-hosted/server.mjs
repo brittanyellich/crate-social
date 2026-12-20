@@ -8,7 +8,7 @@ import { createOAuthStorage, openOAuthStorage, remoteBackend } from './oauth-sto
 import { indexSettings, remoteIndex } from './crate-index.mjs';
 import { appSecurityHeaders } from './csp.mjs';
 import { readContainerRevision } from './revision.mjs';
-import { vaultOriginAllows } from './vault-oauth.mjs';
+import { vaultClientMetadataPath, vaultHost } from './vault-oauth.mjs';
 
 // Cloudflare Containers pass configuration and secrets as environment values and
 // reach the OAuth vault Durable Object through a Worker outbound intercept.
@@ -84,7 +84,10 @@ app.use((_req, res, next) => {
   res.set('X-Crate-Container-Revision', containerRevision);
   next();
 });
-app.use((req, res, next) => req.headers.host === origin.host || vaultOriginAllows(req, origin.origin) ? next() : res.sendStatus(421));
+// A separate vault origin (CRATE_VAULT_ORIGIN, flag on) may reach only its client metadata.
+const isVaultMetadata = req => req.path === vaultClientMetadataPath && req.method === 'GET' &&
+  vaultHost(origin.origin) !== undefined && req.headers.host === vaultHost(origin.origin);
+app.use((req, res, next) => req.headers.host === origin.host || isVaultMetadata(req) ? next() : res.sendStatus(421));
 app.use(routes);
 const securityHeaders = appSecurityHeaders(origin.origin);
 app.use('/app', (_req, res, next) => {
