@@ -281,3 +281,10 @@ test('a crate excluded since the preview is blocked', () => {
   assert.equal(copyAllowed({ ...readyConfig, exclusionsValid: false }, space), false);
   assert.equal(copyAllowed(readyConfig, undefined), false);
 });
+
+test('a doc skipped for two reasons counts once in the skipped-doc total', () => {
+  const docs = [...documents(), doc(5, 'both.md', outsider, 'x', { hidden: true })];
+  const p = plan(docs);
+  assert.equal(p.skippedDocs, 4);
+  assert.deepEqual(p.skipped, { hidden: 2, outsideAuthor: 2, unknownAuthor: 1, unconverted: 0 });
+});

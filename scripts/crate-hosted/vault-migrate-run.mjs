@@ -68,9 +68,11 @@ export function copyPlan({ converter, sha256, space, ownerDid, documents, author
   if (!didPattern.test(ownerDid ?? '')) throw new TypeError('owner');
   const skipped = Object.fromEntries(skipReasons.map(reason => [reason, 0]));
   const copied = [];
+  let skippedDocs = 0;
   for (const doc of documents) {
     const reasons = classifyDocument({ space, doc, ownerDid, authors, authorsValid });
     if (reasons.length) {
+      skippedDocs++;
       for (const reason of reasons) skipped[reason]++;
     } else copied.push(doc);
   }
@@ -118,12 +120,13 @@ export function copyPlan({ converter, sha256, space, ownerDid, documents, author
     }
   }
   skipped.unconverted = copied.length - docs.length;
+  skippedDocs += skipped.unconverted;
   const keys = new Set();
   for (const { records } of docs) for (const r of records) {
     if (!keyPattern.test(r.rkey) || keys.has(r.collection + '/' + r.rkey)) throw new Error('record key');
     keys.add(r.collection + '/' + r.rkey);
   }
-  return { docs, skipped, pages: docs.length, blocks: docs.reduce((n, d) => n + d.records.length - 1, 0) };
+  return { docs, skipped, skippedDocs, pages: docs.length, blocks: docs.reduce((n, d) => n + d.records.length - 1, 0) };
 }
 
 // Sorted-key JSON, for comparing what was written with what reads back.

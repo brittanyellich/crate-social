@@ -388,7 +388,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       const plan = await planCrate(crate, fresh, run);
       const grant = grants.get(vault.skey);
       const session = grant && await grant.session();
-      const skipped = Object.values(plan.skipped).reduce((a, b) => a + b, 0);
+      const skipped = plan.skippedDocs;
       el('migrate-copy-confirm').textContent = omitDids('Copy “' + crate.name + '” into the vault “' + vault.name + '”: ' +
         plan.docs.length + ' docs as ' + plan.pages + ' pages and ' + plan.blocks + ' blocks; ' + skipped + ' docs skipped.');
       if (!session) return copyStatus('Allow copying to this vault first. FieldNotes asks once per vault.');
