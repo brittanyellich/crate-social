@@ -8,6 +8,10 @@ OAuth state and sessions are AES-256-GCM encrypted inside the container and stor
 
 `CrateIndex` is a SQLite Durable Object per crate (docs/design/crate-index.md), reached only from the container through an outbound intercept on `http://crate-index.internal` (`IndexBridge`). It stores AES-GCM sealed metadata and HMAC search tokens; the key (`CRATE_INDEX_KEY`) stays in the container. Nothing uses it unless `CRATE_INDEX_ENABLED` is `"true"` **and** `CRATE_INDEX_KEY` is set; otherwise the container gets exactly the pre-index environment.
 
+## Replace on revision
+
+DO-managed containers don't join Worker rollouts; the image is fixed at `start()`. `container-lifecycle.mjs` stores `startedRevision` in Durable Object storage and, when it differs from `WORKSPACE_REVISION`, replaces the container once per revision (`replacedFor` is written first): new requests wait on one shared promise, in-flight requests drain (up to 10 s), then SIGTERM (`server.mjs` closes gracefully) with `destroy()` after 10 s. The cron ping takes the same path, so a stale container lives at most about 5 minutes after a deploy. `X-Crate-Container-Revision` is only checked afterwards and logs `CRATE_CONTAINER_REVISION_MISMATCH`; it never triggers a restart.
+
 ## Secrets
 
 `CRATE_OAUTH_STORAGE_KEY` (32 bytes, base64), `CRATE_OAUTH_SIGNING_KEYS` (JSON array of private P-256 JWKs), `CRATE_HOSTED_CONFIG_JSON` (origin, pilot `entries`, `groupHosts`). Set with `wrangler secret put`. Rotating the storage key invalidates all sessions.

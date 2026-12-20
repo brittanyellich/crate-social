@@ -113,4 +113,12 @@ app.use((error, _req, res, _next) => {
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.CRATE_LISTEN_HOST ?? '127.0.0.1';
-app.listen(port, host, () => console.log('Crate hosted pilot listening on ' + host + ':' + port));
+const server = app.listen(port, host, () => console.log('Crate hosted pilot listening on ' + host + ':' + port));
+// The workspace Durable Object sends SIGTERM before replacing this container
+// (deploy/workspace/container-lifecycle.mjs). Node as PID 1 ignores SIGTERM
+// without a handler, so close gracefully: stop accepting, finish in-flight.
+process.once('SIGTERM', () => {
+  server.close(() => process.exit(0));
+  server.closeIdleConnections();
+  setTimeout(() => process.exit(0), 8000).unref();
+});
