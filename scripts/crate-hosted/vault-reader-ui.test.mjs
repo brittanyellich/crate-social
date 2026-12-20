@@ -285,3 +285,42 @@ test('typed DIDs anywhere in vault text are omitted before display', () => {
   assert.equal(omitDids('see ' + viewer + ', (' + web + ') and `' + viewer + '`'), 'see a collaborator, (a collaborator) and `a collaborator`');
   assert.equal(omitDids('did not, did: x'), 'did not, did: x');
 });
+
+test('choosing another vault while the first is loading: the later choice wins', async () => {
+  const second = 'at:space/' + viewer + '/ink.fieldnotes.vault/two';
+  const gate = deferred();
+  const doc = fakeDoc();
+  const store = storage();
+  recordGrant(store);
+  const reader = (title, wait) => ({
+    close() {},
+    getRecord: async () => ({ value: { name: title } }),
+    listRecords: async () => { await wait; return [{ repo: viewer, rkey: title, value: { $type: 'ink.fieldnotes.page', title } }]; },
+  });
+  const modules = {
+    listVaults: async () => [vault, second],
+    getVaultReader: async ({ space }) => (space === vault ? reader('first', gate.promise) : reader('second')),
+    resolve, reassemble, MarkdownIt, vaultRenderer: () => ({}), renderVaultPage: () => {},
+  };
+  const library = vaultLibrary({ doc, session: {}, viewer: { did: viewer }, storage: store, modules, random: () => 'n' });
+  await library.open();
+  const slow = library.showVault(vault);
+  await library.showVault(second);
+  gate.resolve();
+  await slow;
+  assert.deepEqual(doc.getElementById('vault-pages').children.map(b => b.textContent), ['second']);
+  assert.equal(chosenVault(store), second);
+});
+
+test('sign-out aborts vault discovery', async () => {
+  let signal;
+  const doc = fakeDoc();
+  const modules = { listVaults: ({ signal: s }) => { signal = s; return new Promise((_r, reject) => s.addEventListener('abort', () => reject(Object.assign(new Error('closed'), { code: 'closed' })))); } };
+  const library = vaultLibrary({ doc, session: {}, viewer: { did: viewer }, storage: storage(), modules, random: () => 'n' });
+  const opening = library.open();
+  while (!signal) await new Promise(r => setImmediate(r));
+  library.drop();
+  await opening;
+  assert.equal(signal.aborted, true);
+  assert.equal(doc.getElementById('vault-status').textContent, '');
+});

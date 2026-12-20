@@ -366,14 +366,15 @@ export async function getVaultReader({
 // The viewer's own vaults, from com.atproto.space.listSpaces {spaceType,
 // spaceDid} on their PDS (OAuth session, DPoP). Only refs that parse as one
 // of the viewer's FieldNotes vaults are returned; no record is read here.
-export async function listVaults({ session, viewerDid, parseJson = JSON.parse }) {
+export async function listVaults({ session, viewerDid, parseJson = JSON.parse, signal }) {
   if (!session || session.did !== viewerDid || !didPlc.test(viewerDid)) fail('did');
   const found = new Set();
   let cursor;
   for (let page = 0; page < 10; page++) {
+    if (signal?.aborted) fail('closed');
     const params = new URLSearchParams([['spaceType', vaultSpaceType], ['spaceDid', viewerDid], ['limit', '100']]);
     if (cursor) params.set('cursor', cursor);
-    const body = await readCapped(await call(() => session.fetchHandler('/xrpc/com.atproto.space.listSpaces?' + params, { method: 'GET', cache: 'no-store' })), parseJson);
+    const body = await readCapped(await call(() => session.fetchHandler('/xrpc/com.atproto.space.listSpaces?' + params, { method: 'GET', cache: 'no-store', ...(signal && { signal }) })), parseJson);
     if (!isObject(body) || !Array.isArray(body.spaces)) fail('bad_response');
     for (const view of body.spaces) {
       const space = parseVaultSpace(view?.space);

@@ -239,6 +239,9 @@ const pageAnchor = '#vault-page-';
 // the DOM only; drop() closes the readers and clears both.
 export function vaultLibrary({ doc, session, viewer, storage, modules = loadModules, random = () => crypto.randomUUID() }) {
   let generation = 0;
+  let discovery = new AbortController();
+  // The vault on show; a later choice wins over an earlier one still loading.
+  let shownVault;
   let readers = new Map();
   let pages = [];
   // Page links and buttons name pages by their index here, never by record
@@ -253,6 +256,9 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
 
   function drop() {
     generation++;
+    discovery.abort();
+    discovery = new AbortController();
+    shownVault = undefined;
     for (const reader of readers.values()) reader.close();
     readers = new Map();
     pages = [];
@@ -274,9 +280,9 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
   const showPage = step(async (at, ref, rkey) => {
     const m = await loaded;
     const reader = readers.get(ref);
-    if (!reader || at !== generation) return;
+    if (!reader || at !== generation || ref !== shownVault) return;
     const blocks = await reader.listRecords(ref, 'ink.fieldnotes.block');
-    if (at !== generation) return;
+    if (at !== generation || ref !== shownVault) return;
     const result = m.reassemble({
       pages, blocks, page: rkey, handles: knownHandles(viewer),
       pageHref: id => (pageKeys.includes(id) ? pageAnchor + pageKeys.indexOf(id) : undefined), mentionHref: handle => mentionPrefix + handle,
@@ -305,10 +311,14 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
     const reader = readers.get(ref);
     if (!reader || at !== generation) return;
     chooseVault(storage, ref);
+    shownVault = ref;
+    pages = [];
+    pageKeys = [];
+    doc.getElementById('vault-pages').replaceChildren();
     view.replaceChildren();
     doc.getElementById('vault-warnings').replaceChildren();
     const listed = await reader.listRecords(ref, 'ink.fieldnotes.page');
-    if (at !== generation) return;
+    if (at !== generation || ref !== shownVault) return;
     pages = listed;
     const shown = [...m.resolve(listed).values()].filter(page => page.value.deleted !== true)
       .map(page => ({ rkey: page.rkey, title: typeof page.value.title === 'string' && page.value.title.trim() ? omitDids(page.value.title.trim()) : 'Untitled page' }))
@@ -329,7 +339,7 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
     loaded = typeof modules === 'function' ? modules() : modules;
     const m = await loaded;
     if (at !== generation) return;
-    const refs = (await m.listVaults({ session, viewerDid: viewer.did })).slice(0, maxVaults);
+    const refs = (await m.listVaults({ session, viewerDid: viewer.did, signal: discovery.signal })).slice(0, maxVaults);
     if (at !== generation) return;
     const named = [];
     for (const ref of refs) {
