@@ -2,6 +2,7 @@
   "name": "crate-social",
   "private": true,
   "scripts": {
+    "pretest": "node scripts/check-tests.mjs",
     "test": "node --test \"{scripts,deploy}/**/!(browser-oauth|container-replacement).test.mjs\""
   }
 }
