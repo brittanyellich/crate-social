@@ -57,6 +57,8 @@ test('/api/session reports features.vaultReader only for an allowlisted session 
     [on, stranger, false],
     [on, owner, true],
     [{ ...on, CRATE_VAULT_READER: 'yes' }, owner, false],
+    [{ ...on, CRATE_VAULT_READER_OWNERS: stranger + ',' + owner }, owner, true],
+    [{ ...on, CRATE_VAULT_READER_OWNERS: owner + ',' + stranger }, stranger, true],
   ]) {
     const { request, close } = await serve(env);
     try {
@@ -64,6 +66,9 @@ test('/api/session reports features.vaultReader only for an allowlisted session 
       assert.equal(res.status, 200);
       const body = JSON.parse(res.body);
       assert.deepEqual(body, { did: viewer, handle: 'someone.test', displayName: 'Someone', canCreateCommunity: false, features: { vaultReader: expected } });
+      // Only the viewer's own boolean: no other owner, and nothing of the list.
+      for (const did of [owner, stranger].filter(did => did !== viewer)) assert.ok(!res.body.includes(did), 'session names another owner');
+      assert.doesNotMatch(String(res.body), /OWNERS|owners/);
       assert.equal((await request('/api/session')).status, 401);
     } finally {
       await close();

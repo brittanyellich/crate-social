@@ -4,6 +4,12 @@ import { containerEnv } from './container-env.mjs';
 
 // Synthetic identifiers and secrets only.
 const owners = 'did:web:owner.example,did:web:other.example';
+const plcOwner = 'did:plc:' + 'a'.repeat(24);
+// No logged text may contain a DID, the owners value or any part of it.
+const assertQuiet = (line, value) => {
+  assert.doesNotMatch(line, /did:/);
+  for (const part of String(value ?? '').split(',').map(entry => entry.trim()).filter(Boolean)) assert.ok(!line.includes(part), 'log names ' + part);
+};
 const base = {
   CRATE_HOSTED_CONFIG_JSON: '{"entries":[]}',
   CRATE_OAUTH_STORAGE_KEY: 'storage-key-fixture',
@@ -29,13 +35,17 @@ test('vault reader flag unset: exactly today\'s environment, even with owners se
   }
 });
 
-test('vault reader flag on without owners stays off and says why, naming no DID', () => {
-  for (const missing of [{}, { CRATE_VAULT_READER_OWNERS: '' }, { CRATE_VAULT_READER_OWNERS: ' , ' }]) {
-    const { out, logs } = run({ CRATE_VAULT_READER: '1', ...missing });
-    assert.deepEqual(out, today);
-    assert.equal(logs.length, 1);
-    assert.match(logs[0], /Vault reader disabled/);
-    assert.doesNotMatch(logs[0], /did:/);
+test('vault reader flag on with missing, empty or malformed owners stays off, logging the reason only', () => {
+  for (const value of [
+    undefined, '', '   ', ',', ' , ,, ',
+    'owner.example', '@owner.example', 'junk', 'did:example:owner', 'did:plc:short', 'did:web:',
+    'did:web:owner.example,owner.example', plcOwner + ',junk-value', 'did:web:owner.example did:web:other.example',
+  ]) {
+    const { out, logs } = run({ CRATE_VAULT_READER: '1', ...(value !== undefined && { CRATE_VAULT_READER_OWNERS: value }) });
+    assert.deepEqual(out, today, JSON.stringify(value));
+    assert.equal(logs.length, 1, JSON.stringify(value));
+    assert.match(logs[0], /^Vault reader disabled: /);
+    assertQuiet(logs[0], value);
   }
 });
 
@@ -45,6 +55,9 @@ test('vault reader flag on with owners passes both through, and never the vault 
     assert.deepEqual(out, { ...today, CRATE_VAULT_READER: flag, CRATE_VAULT_READER_OWNERS: owners });
     assert.deepEqual(logs, []);
   }
+  // A single valid did:plc, and a list with spaces, passed as the clean list.
+  assert.deepEqual(run({ CRATE_VAULT_READER: '1', CRATE_VAULT_READER_OWNERS: plcOwner }).out, { ...today, CRATE_VAULT_READER: '1', CRATE_VAULT_READER_OWNERS: plcOwner });
+  assert.deepEqual(run({ CRATE_VAULT_READER: '1', CRATE_VAULT_READER_OWNERS: ' ' + plcOwner + ' , did:web:owner.example,' }).out, { ...today, CRATE_VAULT_READER: '1', CRATE_VAULT_READER_OWNERS: plcOwner + ',did:web:owner.example' });
 });
 
 test('any other flag value stays off, silently', () => {
@@ -62,5 +75,5 @@ test('the vault reader and the index flags are independent', () => {
   const { out: indexOff, logs } = run({ CRATE_INDEX_ENABLED: 'true', CRATE_VAULT_READER: '1', CRATE_VAULT_READER_OWNERS: owners });
   assert.deepEqual(indexOff, { ...today, CRATE_VAULT_READER: '1', CRATE_VAULT_READER_OWNERS: owners });
   assert.equal(logs.length, 1);
-  assert.doesNotMatch(logs[0], /did:/);
+  assertQuiet(logs[0], owners);
 });

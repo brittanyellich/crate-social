@@ -2,6 +2,8 @@
 // "true" it is exactly the pre-index environment. With the flag on but no key,
 // the index stays off (fail closed) and the reason is logged. The vault reader
 // flag works the same way (vaultReaderEnv below).
+import { vaultReaderFlagOn, vaultReaderOwners } from '../../scripts/crate-hosted/vault-reader-flag.mjs';
+
 export function containerEnv(env, { vault, index }, log = console.error) {
   const out = {
     CRATE_OAUTH_VAULT_URL: vault,
@@ -19,14 +21,22 @@ export function containerEnv(env, { vault, index }, log = console.error) {
 }
 
 // The vault reader flag and its owner list reach the container only when
-// CRATE_VAULT_READER is exactly "1" or "true" and the owners are set. Otherwise
-// neither is passed and the reader stays off; the log names no owner.
+// CRATE_VAULT_READER is exactly "1" or "true" and every owner entry is a DID
+// (the container's own vaultReaderOwners() check; a handle or junk anywhere
+// fails the whole list). Otherwise neither is passed and the reader stays off.
+// The log line gives the reason only, never the value.
 function vaultReaderEnv(env, log) {
-  if (env.CRATE_VAULT_READER !== '1' && env.CRATE_VAULT_READER !== 'true') return {};
-  const owners = env.CRATE_VAULT_READER_OWNERS;
-  if (typeof owners !== 'string' || !owners.split(',').some(entry => entry.trim())) {
+  if (!vaultReaderFlagOn(env)) return {};
+  const value = env.CRATE_VAULT_READER_OWNERS;
+  const entries = typeof value === 'string' ? value.split(',').map(entry => entry.trim()).filter(Boolean) : [];
+  const owners = vaultReaderOwners(value);
+  if (!entries.length) {
     log('Vault reader disabled: CRATE_VAULT_READER is on but CRATE_VAULT_READER_OWNERS is missing or empty.');
     return {};
   }
-  return { CRATE_VAULT_READER: env.CRATE_VAULT_READER, CRATE_VAULT_READER_OWNERS: owners };
+  if (entries.some(entry => !owners.has(entry))) {
+    log('Vault reader disabled: CRATE_VAULT_READER_OWNERS has an entry that is not a DID.');
+    return {};
+  }
+  return { CRATE_VAULT_READER: env.CRATE_VAULT_READER, CRATE_VAULT_READER_OWNERS: [...owners].join(',') };
 }
