@@ -49,3 +49,18 @@ from the set of past authors. Each writer must authenticate independently.
 Keep the original documents authoritative until matching permissions,
 revocation, revision checks and cross-client editing are verified. No live
 page publishing, membership updates or dual writes are implemented here.
+
+## Preview (M1)
+
+The vault reader page (/app/vault) has a copy-only preview for allowlisted
+owners. It reads the owner's writable crates through Crate's existing read
+operations, runs the converter (`scripts/crate-local/fieldnotes-core.mjs`) in
+the browser and shows counts: docs, clean conversions, pages, blocks, skips
+and warnings. It writes nothing, creates no vault or space, freezes nothing
+and adds no OAuth scope. Document content never leaves the browser.
+
+`classifyDocument` (`scripts/crate-hosted/vault-migrate-count.mjs`) is the
+org-author rule the copy step will reuse. It checks each record's own author
+(its repo) against the owner and `CRATE_MIGRATION_AUTHORS`, and fails closed.
+`CRATE_MIGRATION_EXCLUDED_CRATES` lists crate space refs to leave out. Both
+are optional secrets; one bad entry empties a list.
