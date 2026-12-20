@@ -448,6 +448,6 @@ test('the preview counts the same pages and blocks as Review, "Originally by" bl
 test('the plan’s records and verify hash are unchanged by the count fix', () => {
   const p = plan(countDocs());
   const records = [...p.folders, ...p.docs].flatMap(d => d.records);
-  // Taken from main before this change.
-  assert.equal(contentHash(sha256, records), 'f4e6055bfa5e8ad02da77413941a815ac3e6707b012237e5a08514054ba65e01');
+  // Changed when titles fell back to the file name without .md: a fixture doc has no H1.
+  assert.equal(contentHash(sha256, records), 'f316f9c073324d2b4b1233247d6dd890c7bf58ea680183309820cb9d94fefe16');
 });

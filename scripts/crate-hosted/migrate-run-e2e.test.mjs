@@ -277,11 +277,11 @@ async function copyRun({ revokeStatus = 200, expected = revokedText } = {}) {
     assert.equal(titled('private'), undefined, 'no page for a folder whose docs are all skipped');
     assert.equal(titled('notes').value.parent, undefined);
     assert.equal(titled('sub').value.parent, titled('notes').rkey);
-    assert.equal(pages.find(p => p.value.parent === titled('sub').rkey)?.value.title, 'notes/sub/n.md');
+    assert.equal(pages.find(p => p.value.parent === titled('sub').rkey)?.value.title, 'n');
     assert.equal(titled('Plan ' + marker).value.parent, undefined);
     const order = [...network.stored.keys()];
     assert.ok(order.indexOf('ink.fieldnotes.page/' + titled('notes').rkey) < order.indexOf('ink.fieldnotes.page/' + titled('sub').rkey));
-    assert.ok(order.indexOf('ink.fieldnotes.page/' + titled('sub').rkey) < order.indexOf('ink.fieldnotes.page/' + titled('notes/sub/n.md').rkey));
+    assert.ok(order.indexOf('ink.fieldnotes.page/' + titled('sub').rkey) < order.indexOf('ink.fieldnotes.page/' + titled('n').rkey));
 
     // Writes: page and block creates only, then the revoke, then the reads.
     const writes = network.events.filter(e => e.includes('createRecord'));

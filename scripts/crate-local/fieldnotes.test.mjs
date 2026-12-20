@@ -84,7 +84,7 @@ test('first top-level heading names the page; lists, todos, quotes become blocks
   const { records, sources } = plan({ space, documents: [formatted, second] });
   const [a, b] = readPages(records);
   assert.equal(a.value.title, 'Weekly plan');
-  assert.equal(b.value.title, 'other.md');
+  assert.equal(b.value.title, 'other');
   const blocks = a.blocks.map(x => x.value);
   assert.deepEqual(blocks.map(x => [x.kind, x.text, x.indent, x.checked]), [
     ['heading1', 'Goals', undefined, undefined],
