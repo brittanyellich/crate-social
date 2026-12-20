@@ -229,6 +229,8 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
   let grantLoaded;
   const grants = new Map();
   const grantStatus = text => { el('migrate-grant-status').textContent = text; };
+  // Whether the PDS confirmed the revocation decides the wording.
+  const grantText = outcome => grantLoaded?.grant?.copyAccessText?.[outcome] ?? 'Copy access was removed from this browser.';
   const grantFor = async skey => {
     grantLoaded ??= await (typeof grantModules === 'function' ? grantModules() : grantModules);
     const { grant, lib } = grantLoaded;
@@ -297,8 +299,8 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
     }
     grants.clear();
     grantStatus('Revoking copy access…');
-    await Promise.all(ending.map(grant => grant.revoke()));
-    grantStatus('Copy access was revoked.');
+    const revoked = await Promise.all(ending.map(grant => grant.revoke().then(ok => ok === true, () => false)));
+    grantStatus(grantText(revoked.every(Boolean) ? 'revoked' : 'failed'));
   });
 
   // Back from FieldNotes at /oauth/vault-migrate/<skey>/callback: the code
@@ -416,7 +418,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
     let counts;
     try {
       counts = await run.copyRun({
-        grant: grant ?? { session: async () => undefined, revoke: async () => {} },
+        grant: grant ?? { session: async () => undefined, revoke: async () => true },
         reader: readerOf(vault.ref), ownerDid: viewer.did, skey: vault.skey, crateSpace: crate.space, sha256: modulesLoaded.sha256,
         fetchConfig: freshConfig, migrationReady: modulesLoaded.migrationReady,
         plan: using => planCrate(crate, using, run),
@@ -426,7 +428,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       copying = false;
       el('migrate-copy-review').disabled = !copyCrate();
     }
-    copyStatus(run.outcomeText(counts.outcome) + ' Copy access was revoked.');
+    copyStatus(run.outcomeText(counts.outcome) + ' ' + grantText(counts.revoked ? 'revoked' : 'failed'));
     const list = el('migrate-copy-counts');
     list.replaceChildren();
     for (const [label, value] of run.countRows(counts)) row(list, label, value);

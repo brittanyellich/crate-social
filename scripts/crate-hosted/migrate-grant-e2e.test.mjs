@@ -39,6 +39,7 @@ export class BrowserOAuthClient {
   static async load() { return new BrowserOAuthClient(); }
   async initCallback() { throw new Error('none'); }
   async initRestore() { return undefined; }
+  async restore() { return undefined; }
   async signInRedirect() {}
   async dispose() {}
 }
@@ -64,6 +65,13 @@ export class OAuthClient {
     return {
       did: sub,
       getTokenInfo: async () => ({ sub, scope: ${JSON.stringify(tokenScope)} }),
+      getTokenSet: async () => ({ sub, access_token: 'fixture-access' }),
+      // As the library's server agent: throws on a network error or non-2xx.
+      server: { request: async (endpoint, { token }) => {
+        if (endpoint !== 'revocation') throw new Error('unexpected');
+        const response = await fetch(${JSON.stringify(pds)} + '/oauth/revoke', { method: 'POST', body: 'token=' + token });
+        if (!response.ok) throw new Error('revocation refused');
+      } },
       signOut: async () => {
         try { await fetch(${JSON.stringify(pds)} + '/oauth/revoke', { method: 'POST', body: 'token=fixture-access' }); }
         finally { await store.del(sub); }
@@ -114,7 +122,7 @@ const migrateKeys = () => new Promise(resolve => {
   });
 });
 
-async function run({ tokenScope, sub = viewer, ready = true }, fn) {
+async function run({ tokenScope, sub = viewer, ready = true, revokeStatus = 200 }, fn) {
   const { chromium } = await import(pathToFileURL(resolve(playwright)));
   const browser = await chromium.launch({ ...(process.env.CRATE_PLAYWRIGHT_CHANNEL && { channel: process.env.CRATE_PLAYWRIGHT_CHANNEL }) });
   const env = {
@@ -132,7 +140,8 @@ async function run({ tokenScope, sub = viewer, ready = true }, fn) {
       const request = route.request();
       external.push(request.method() + ' ' + request.url());
       if (request.url() === pds + '/oauth/revoke') {
-        return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': server.origin, 'content-type': 'application/json' }, body: '{}' });
+        if (revokeStatus === 'unreachable') return route.abort('connectionrefused');
+        return route.fulfill({ status: revokeStatus, headers: { 'access-control-allow-origin': server.origin, 'content-type': 'application/json' }, body: '{}' });
       }
       return route.abort();
     });
@@ -198,6 +207,39 @@ test('grant: a widened grant or another account is revoked at once and nothing i
       await page.waitForFunction(() => /was revoked and nothing was kept/.test(document.getElementById('migrate-grant-status').textContent));
       assert.deepEqual(external, ['POST ' + pds + '/oauth/revoke'], tokenScope);
       assert.deepEqual(await page.evaluate(migrateKeys), [], tokenScope);
+    });
+  }
+});
+
+const failedText = "Removed from this browser. If 'Crate copy to FieldNotes' still shows in your PDS's connected apps, revoke it there.";
+
+test('Cancel / revoke: a PDS that answers 500 or cannot be reached is reported, and the grant is still wiped here', { skip }, async () => {
+  for (const revokeStatus of [500, 'unreachable']) {
+    await run({ tokenScope: echoed, revokeStatus }, async ({ page, server, external }) => {
+      await page.goto(server.origin + '/oauth/vault-migrate/vault1/callback#code=fixture-code&state=s1');
+      await page.waitForFunction(() => /Copy access granted/.test(document.getElementById('migrate-grant-status').textContent));
+      await page.click('#migrate-grant-revoke');
+      await page.waitForFunction(() => !/Revoking/.test(document.getElementById('migrate-grant-status').textContent));
+      assert.equal(await page.textContent('#migrate-grant-status'), failedText, String(revokeStatus));
+      assert.deepEqual(external, ['POST ' + pds + '/oauth/revoke']);
+      assert.deepEqual(await page.evaluate(migrateKeys), []);
+    });
+  }
+});
+
+test('Crate sign-out: what it runs reports revoked or failed by the PDS’s answer, and clears the grant either way', { skip }, async () => {
+  for (const [revokeStatus, expected] of [[200, 'Copy access was revoked.'], [500, failedText], ['unreachable', failedText]]) {
+    await run({ tokenScope: echoed, revokeStatus }, async ({ page, server }) => {
+      await page.goto(server.origin + '/oauth/vault-migrate/vault1/callback#code=fixture-code&state=s1');
+      await page.waitForFunction(() => /Copy access granted/.test(document.getElementById('migrate-grant-status').textContent));
+      // What Crate's sign-out runs (web/crate-local/crate.js endVaultReader), then the text its sign-in page shows.
+      const text = await page.evaluate(async did => {
+        const store = await import('/app/reader-store.js');
+        const outcome = await store.endReaderSession({ revoke: () => import('/app/vault-app.js').then(app => app.revokeStoredSession({ viewerDid: did })) });
+        return store.copyAccessText[outcome];
+      }, viewer);
+      assert.equal(text, expected, String(revokeStatus));
+      assert.equal(await page.evaluate(migrateKeys), null, 'the migrate database is gone');
     });
   }
 });
