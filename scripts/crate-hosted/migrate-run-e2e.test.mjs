@@ -1,0 +1,328 @@
+// Browser test for the migration's copy run (M3) on /app/vault, in Chrome
+// through Playwright, under the enforced /app CSP and Trusted Types. The real
+// reader, preview, grant and run modules run against a fake OAuth library and
+// a mock PDS shaped like vlpds: createRecord (OAuth/DPoP, create-only,
+// RecordAlreadyExists) and listRecords under a space credential. Fails on any
+// violation, any write but a page or block create in the granted vault, any
+// skipped doc written, any document content sent to Crate's server or the
+// console, or a missing revoke before verification. Skipped unless
+// CRATE_PLAYWRIGHT_MODULE is set, and failed, not skipped, when
+// CRATE_REQUIRE_BROWSER_TESTS=1 (as in CI).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import express from 'express';
+import { Secp256k1Keypair } from '@atproto/crypto';
+import { createSpaceCredential, verifyCredentialSig } from '@atproto/space';
+import { sessionRoute } from './session-route.mjs';
+import { vaultReaderRoutes } from './vault-routes.mjs';
+
+const playwright = process.env.CRATE_PLAYWRIGHT_MODULE;
+const required = process.env.CRATE_REQUIRE_BROWSER_TESTS === '1';
+const skip = playwright || required ? false : 'set CRATE_PLAYWRIGHT_MODULE to run the browser tests';
+
+test('migration run browser tests run where they are required', () => {
+  if (!required) return;
+  assert.ok(playwright, 'CRATE_REQUIRE_BROWSER_TESTS=1 but CRATE_PLAYWRIGHT_MODULE is not set');
+});
+
+// Synthetic identifiers only.
+const viewer = 'did:plc:' + 'a'.repeat(24);
+const agent = 'did:plc:' + 'b'.repeat(24);
+const outsider = 'did:plc:' + 'd'.repeat(24);
+const skey = 'self';
+const vault = 'at:space/' + viewer + '/ink.fieldnotes.vault/' + skey;
+const space = 'at:space/' + viewer + '/social.crate.experimental.documents/demo';
+const excludedSpace = 'at:space/' + viewer + '/social.crate.experimental.documents/skipme';
+const pds = 'https://pds.example';
+const readScope = 'atproto space:ink.fieldnotes.vault?authority=' + viewer + '&action=read';
+const writeScope = 'atproto space:ink.fieldnotes.vault?authority=' + viewer + '&skey=' + skey + '&collection=ink.fieldnotes.block&collection=ink.fieldnotes.page&action=create';
+const marker = 'CONTENT-MARKER-Z4';
+const keys = ['3n4tmyebor7v2', '3n4tmyebor7v3', '3n4tmyebor7v4', '3n4tmyebor7v5'];
+const doc = (i, path, authorDid, markdown, extra = {}) => ({
+  uri: space + '/' + authorDid + '/social.crate.experimental.document/' + keys[i],
+  cid: 'bafy' + 'a'.repeat(55), authorDid, authorHandle: 'agent.example', path, markdown, createdAt: '2026-12-01T00:00:00Z', ...extra,
+});
+const documents = [
+  doc(0, 'plan.md', viewer, '# Plan ' + marker + '\n\nSee [n](n.md).\n\n<script>window.__xss=2</script>'),
+  doc(1, 'n.md', agent, 'By an agent ' + marker),
+  doc(2, 'hidden.md', viewer, 'HIDDEN-' + marker, { hidden: true }),
+  doc(3, 'theirs.md', outsider, 'OUTSIDE-' + marker),
+];
+const operations = {
+  list_crates: () => ({ crates: [
+    { space, name: 'Demo', mode: 'owned', kind: 'invite', write: true },
+    { space: excludedSpace, name: 'Skip me', mode: 'owned', kind: 'invite', write: true },
+  ] }),
+  list_documents: ({ space: wanted }) => ({ documents: wanted === space ? documents.map(({ markdown: _m, ...rest }) => rest) : [], canWrite: true }),
+  get_record: ({ uri }) => documents.find(d => d.uri === uri),
+  profile: () => ({}),
+};
+
+// The reader is restored (its grant recorded below); the migrate client keeps
+// its session in the store the grant module gives it, with a real
+// non-extractable key, and sends DPoP-authorized requests to the PDS.
+const fakeLibrary = `
+import { migrateScope, migrateCallbackPath, migrateMetadataPath } from '/app/vault-migrate-grant.js';
+const pds = ${JSON.stringify(pds)};
+const viewer = ${JSON.stringify(viewer)};
+const readerSession = {
+  did: viewer,
+  getTokenInfo: async () => ({ sub: viewer, aud: pds + '/', scope: ${JSON.stringify(readScope)} }),
+  fetchHandler: (path, init = {}) => fetch(new URL(path, pds), { ...init, headers: { ...(init.headers ?? {}), authorization: 'DPoP reader-access' } }),
+  signOut: async () => {},
+};
+export class BrowserOAuthClient {
+  static async load() { return new BrowserOAuthClient(); }
+  async initCallback() { throw new Error('none'); }
+  async initRestore() { return { session: readerSession }; }
+  async restore() { return readerSession; }
+  async signInRedirect() {}
+  async dispose() {}
+}
+export const WebcryptoKey = { fromKeypair: async (keyPair, kid) => ({ kid, cryptoKeyPair: keyPair }) };
+export class OAuthClient {
+  static async fetchMetadata({ clientId }) {
+    const skey = clientId.split('/')[5];
+    return { client_id: location.origin + migrateMetadataPath(skey), redirect_uris: [location.origin + migrateCallbackPath(skey)], scope: migrateScope(skey) };
+  }
+  constructor(options) { this.options = options; }
+  async authorize() { throw new Error('not in this test'); }
+  async callback(params) {
+    if (params.get('code') !== 'fixture-code') throw new Error('bad code');
+    const keyPair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+    await this.options.sessionStore.set(viewer, { dpopKey: { kid: 'k1', cryptoKeyPair: keyPair }, tokenSet: { sub: viewer } });
+    return { session: this.session() };
+  }
+  session() {
+    const store = this.options.sessionStore;
+    return {
+      did: viewer,
+      getTokenInfo: async () => ({ sub: viewer, scope: ${JSON.stringify(writeScope)} }),
+      fetchHandler: (path, init = {}) => fetch(new URL(path, pds), { ...init, headers: { ...(init.headers ?? {}), authorization: 'DPoP migrate-access' } }),
+      signOut: async () => {
+        try { await fetch(pds + '/oauth/revoke', { method: 'POST', body: 'token=migrate-access' }); }
+        finally { await store.del(viewer); }
+      },
+    };
+  }
+  async restore(did) {
+    if (!(await this.options.sessionStore.get(did))) throw new Error('no session');
+    return this.session();
+  }
+  async revoke() { await this.session().signOut(); }
+}
+`;
+
+async function harness() {
+  const env = {
+    CRATE_VAULT_READER: '1', CRATE_VAULT_READER_OWNERS: viewer,
+    CRATE_MIGRATION_AUTHORS: agent, CRATE_MIGRATION_EXCLUDED_CRATES: excludedSpace,
+  };
+  const viewerOf = async () => ({ did: viewer, handle: 'me.example' });
+  const requests = [];
+  const app = express();
+  app.use(express.text({ type: () => true }));
+  app.use((req, _res, next) => {
+    requests.push({ line: req.method + ' ' + req.originalUrl, body: typeof req.body === 'string' ? req.body : '' });
+    next();
+  });
+  app.use(await vaultReaderRoutes({ viewerOf, origin: 'http://127.0.0.1', env }));
+  app.get('/api/session', sessionRoute({ viewerOf, profileOf: async () => ({}), agentOf: async () => ({}), canCreateCommunity: false, indexedSearch: false, env }));
+  app.post('/api/operations/:name', (req, res) => {
+    const handler = operations[req.params.name];
+    if (!handler) return res.status(404).json({ error: 'fixture' });
+    res.json(handler(JSON.parse(req.body || '{}')));
+  });
+  app.all('/api/*rest', (_req, res) => res.status(503).json({ error: 'fixture' }));
+  const markdownIt = await readFile(new URL('../crate-local/node_modules/markdown-it/dist/browser/markdown-it.esm.min.mjs', import.meta.url));
+  app.get('/assets/markdown-it.js', (_req, res) => res.type('text/javascript').send(markdownIt));
+  app.use('/app', express.static(new URL('../../web/crate-local/', import.meta.url).pathname, { index: false }));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return { origin: 'http://127.0.0.1:' + server.address().port, requests, close: () => new Promise(r => server.close(r)) };
+}
+
+// The PDS and space host, as vlpds answers (src/xrpc/space.rs): createRecord
+// takes the OAuth (DPoP) session, repo = caller, a create of page or block in
+// the granted vault only, 400 RecordAlreadyExists for a taken rkey; reads
+// take a space credential this host issued.
+async function mockPds(context, origin) {
+  const authority = await Secp256k1Keypair.create();
+  const delegations = [], credentials = [];
+  const stored = new Map();
+  const events = [];
+  const cors = { 'access-control-allow-origin': origin, 'access-control-allow-headers': 'authorization, atproto-space-audience, signature, signature-input, content-type, dpop', 'access-control-allow-methods': 'GET, POST' };
+  const json = (route, body, status = 200) => route.fulfill({ status, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  await context.route('https://plc.directory/**', route => json(route, {
+    id: viewer, service: [{ id: '#atproto_pds', type: 'AtprotoPersonalDataServer', serviceEndpoint: pds }],
+  }));
+  await context.route(pds + '/**', async route => {
+    const request = route.request();
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const url = new URL(request.url());
+    const name = url.pathname.replace('/xrpc/', '');
+    const params = Object.fromEntries(url.searchParams);
+    const headers = await request.allHeaders();
+    events.push(request.method() + ' ' + name + (params.collection ? ' ' + params.collection : ''));
+    if (name === '/oauth/revoke') return json(route, {});
+    if (name === 'com.atproto.space.createRecord') {
+      assert.equal(request.method(), 'POST');
+      assert.equal(headers.authorization, 'DPoP migrate-access', 'the migrate grant, never the reader’s');
+      const body = JSON.parse(request.postData());
+      assert.equal(body.repo, viewer);
+      assert.equal(body.space, vault);
+      assert.ok(['ink.fieldnotes.page', 'ink.fieldnotes.block'].includes(body.collection), body.collection);
+      assert.equal(body.record.$type, body.collection);
+      assert.match(body.rkey, /^[2-7a-z]{13}$/);
+      const id = body.collection + '/' + body.rkey;
+      if (stored.has(id)) return json(route, { error: 'RecordAlreadyExists', message: 'Record already exists' }, 400);
+      stored.set(id, body.record);
+      return json(route, { uri: vault + '/' + viewer + '/' + id, cid: 'bafyfixture' });
+    }
+    if (name === 'com.atproto.space.listSpaces') return json(route, { spaces: [{ space: vault }] });
+    if (name === 'com.atproto.space.getDelegationToken') {
+      const token = 'delegation-fixture-' + delegations.length;
+      delegations.push(token);
+      return json(route, { token });
+    }
+    if (name === 'com.atproto.space.authorizeSpaceSync') {
+      const body = JSON.parse(request.postData());
+      assert.ok(delegations.includes(body.delegationToken));
+      const credential = await createSpaceCredential({ iss: viewer, sub: vault, keyId: body.credentialKey, keypair: authority });
+      credentials.push(credential);
+      return json(route, { credential });
+    }
+    const token = headers.authorization?.replace(/^Atproto-Space-Credential /, '');
+    assert.ok(credentials.includes(token), 'reads use a space credential');
+    await verifyCredentialSig(headers, JSON.parse(Buffer.from(token.split('.')[1], 'base64url')).cnf.kid);
+    if (name === 'com.atproto.space.listRecords') {
+      if (params.collection === 'ink.fieldnotes.info') {
+        return json(route, { records: [{ collection: 'ink.fieldnotes.info', rkey: 'self', cid: 'bafyinfo', value: { $type: 'ink.fieldnotes.info', name: 'Field journal' } }] });
+      }
+      return json(route, { records: [...stored].filter(([id]) => id.startsWith(params.collection + '/'))
+        .map(([id, value]) => ({ uri: vault + '/' + viewer + '/' + id, collection: params.collection, rkey: id.split('/')[1], cid: 'bafyfixture', value })) });
+    }
+    return json(route, { error: 'unexpected' }, 400);
+  });
+  return { stored, events };
+}
+
+const watch = () => {
+  window.__violations = [];
+  document.addEventListener('securitypolicyviolation', event => window.__violations.push(event.violatedDirective + ' ' + event.blockedURI));
+  localStorage.setItem('crate-vault-grant', JSON.stringify({ expiresAt: new Date(Date.now() + 864e5).toISOString() }));
+};
+
+test('copy run: one crate, create-only, revoked before verifying, verified; no content to Crate or the console', { skip }, async () => {
+  const { chromium } = await import(pathToFileURL(resolve(playwright)));
+  const browser = await chromium.launch({ ...(process.env.CRATE_PLAYWRIGHT_CHANNEL && { channel: process.env.CRATE_PLAYWRIGHT_CHANNEL }) });
+  const server = await harness();
+  const problems = [];
+  const consoleText = [];
+  try {
+    const context = await browser.newContext();
+    await context.addInitScript(watch);
+    await context.addInitScript(([key, value]) => localStorage.setItem(key, value), ['crate-migrate-vaults', JSON.stringify({ [space]: vault })]);
+    await context.route('**/app/vault-oauth-client.js', route => route.fulfill({ status: 200, contentType: 'text/javascript', body: fakeLibrary }));
+    const network = await mockPds(context, server.origin);
+    const page = await context.newPage();
+    page.on('pageerror', error => problems.push('pageerror: ' + error));
+    page.on('console', message => {
+      consoleText.push(message.text());
+      if (/content security policy|trusted ?type|refused to/i.test(message.text())) problems.push('console: ' + message.text());
+    });
+    // Back from consent for this vault.
+    await page.goto(server.origin + '/oauth/vault-migrate/' + skey + '/callback#code=fixture-code&state=s1');
+    await page.waitForFunction(() => /Copy access granted/.test(document.getElementById('migrate-grant-status').textContent));
+    await page.waitForFunction(() => document.querySelectorAll('#migrate-grant-vault option').length === 2);
+
+    await page.selectOption('#migrate-copy-crate', { label: 'Demo' });
+    await page.click('#migrate-copy-review');
+    await page.waitForFunction(() => !document.getElementById('migrate-copy-start').disabled);
+    assert.match(await page.textContent('#migrate-copy-confirm'), /^Copy “Demo” into the vault “Field journal”: 2 docs as 2 pages and \d+ blocks; 2 docs skipped\.$/);
+    assert.equal(network.stored.size, 0, 'nothing written before the confirm');
+
+    await page.click('#migrate-copy-start');
+    await page.waitForFunction(() => /Copy access was revoked\.$/.test(document.getElementById('migrate-copy-status').textContent));
+    assert.equal(await page.textContent('#migrate-copy-status'), 'Copy finished. Copy access was revoked.');
+    const counts = Object.fromEntries((await page.locator('#migrate-copy-counts li').allTextContents()).map(line => [line.slice(0, line.lastIndexOf(': ')), line.slice(line.lastIndexOf(': ') + 2)]));
+    assert.equal(counts.Created, String(network.stored.size));
+    assert.deepEqual([counts['Already present'], counts.Failed, counts['Skipped: hidden'], counts['Skipped: outside author'], counts['Docs verified'], counts['Docs mismatched'], counts['Docs unverified']],
+      ['0', '0', '1', '1', '2', '0', '0']);
+
+    // Writes: page and block creates only, then the revoke, then the reads.
+    const writes = network.events.filter(e => e.includes('createRecord'));
+    assert.equal(writes.length, network.stored.size);
+    const revokeAt = network.events.indexOf('POST /oauth/revoke');
+    const lastWrite = network.events.lastIndexOf(writes.at(-1));
+    const verifyReads = network.events.map((e, i) => [e, i]).filter(([e, i]) => i > lastWrite && /listRecords ink\.fieldnotes\.(page|block)/.test(e));
+    assert.ok(revokeAt > lastWrite, 'revoked after writing');
+    assert.equal(verifyReads.length, 2);
+    assert.ok(verifyReads.every(([, i]) => i > revokeAt), 'revoked before verifying');
+    assert.equal(network.events.filter(e => /putRecord|deleteRecord|applyWrites|getRecord/.test(e)).length, 0);
+    const written = JSON.stringify([...network.stored.values()]);
+    assert.doesNotMatch(written, /HIDDEN-|OUTSIDE-/, 'skipped docs are never written');
+    assert.match(written, /Originally by @agent\.example in Crate\./);
+    assert.doesNotMatch(written, /did:/);
+    assert.equal(await page.evaluate(() => window.__xss), undefined);
+
+    // The migrate store is empty after the run.
+    const keysLeft = await page.evaluate(() => new Promise(done => {
+      const request = indexedDB.open('crate-vault-migrate-oauth');
+      request.onsuccess = () => {
+        const all = request.result.transaction('kv').objectStore('kv').getAllKeys();
+        all.onsuccess = () => { request.result.close(); done(all.result.length); };
+      };
+    }));
+    assert.equal(keysLeft, 0);
+
+    // Content never reached Crate's server or the console.
+    for (const { line, body } of server.requests) {
+      assert.doesNotMatch(line + body, new RegExp(marker), line);
+      if (!line.startsWith('GET ')) assert.match(line, /^POST \/api\/operations\/(list_crates|list_documents|get_record|profile)$/);
+    }
+    for (const text of consoleText) assert.doesNotMatch(text, new RegExp(marker));
+
+    await page.waitForTimeout(300);
+    assert.deepEqual(await page.evaluate(() => window.__violations), []);
+    assert.deepEqual(problems, []);
+  } finally {
+    await browser.close();
+    await server.close();
+  }
+});
+
+test('a stored write grant from an earlier page load is revoked and wiped at load', { skip }, async () => {
+  const { chromium } = await import(pathToFileURL(resolve(playwright)));
+  const browser = await chromium.launch({ ...(process.env.CRATE_PLAYWRIGHT_CHANNEL && { channel: process.env.CRATE_PLAYWRIGHT_CHANNEL }) });
+  const server = await harness();
+  try {
+    const context = await browser.newContext();
+    await context.addInitScript(watch);
+    await context.route('**/app/vault-oauth-client.js', route => route.fulfill({ status: 200, contentType: 'text/javascript', body: fakeLibrary }));
+    const network = await mockPds(context, server.origin);
+    const page = await context.newPage();
+    await page.goto(server.origin + '/oauth/vault-migrate/' + skey + '/callback#code=fixture-code&state=s1');
+    await page.waitForFunction(() => /Copy access granted/.test(document.getElementById('migrate-grant-status').textContent));
+    assert.equal(network.events.filter(e => e === 'POST /oauth/revoke').length, 0);
+    // A later load (not this vault's consent coming back) finds it and ends it.
+    await page.goto(server.origin + '/app/vault');
+    await page.waitForSelector('#migrate-preview:not([hidden])');
+    await page.waitForFunction(() => new Promise(done => {
+      const request = indexedDB.open('crate-vault-migrate-oauth');
+      request.onsuccess = () => {
+        const all = request.result.transaction('kv').objectStore('kv').getAllKeys();
+        all.onsuccess = () => { request.result.close(); done(all.result.length === 0); };
+      };
+    }));
+    assert.equal(network.events.filter(e => e === 'POST /oauth/revoke').length, 1);
+    assert.equal(network.stored.size, 0);
+  } finally {
+    await browser.close();
+    await server.close();
+  }
+});

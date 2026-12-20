@@ -107,6 +107,7 @@ export function migrateIdbStore(indexedDB, name = migrateDatabase) {
     del: key => run('readwrite', store => store.delete(key)).then(() => {}),
     // Every key under a prefix (one vault's client).
     clear: prefix => run('readwrite', store => store.delete(IDBKeyRange.bound(prefix, prefix + '\uffff'))).then(() => {}),
+    keys: () => run('readonly', store => store.getAllKeys()),
   };
 }
 
@@ -229,3 +230,35 @@ export function migrateGrant({ win, lib, kv, ownerDid, skey }) {
 // database.
 export const migrateGrantFor = ({ win, lib, ownerDid, skey }) =>
   migrateGrant({ win, lib, kv: migrateIdbStore(win.indexedDB), ownerDid, skey });
+
+// Every vault with something stored, from the keys alone.
+export async function migrateStoredSkeys(kv) {
+  const keys = await kv.keys();
+  return [...new Set((keys ?? []).map(key => String(key).split('\n')[0]).filter(isMigrateSkey))];
+}
+
+// Revokes (at the PDS) and wipes every stored grant except `keep`'s: at page
+// load, anything not from this run (keep is the vault whose consent is coming
+// back, if any), and at Crate sign-out, all of them. Keys that are not a
+// vault's are deleted too.
+export async function revokeMigrateGrants({ win, lib, ownerDid, keep, kv = migrateIdbStore(win.indexedDB) }) {
+  let skeys;
+  try {
+    skeys = await migrateStoredSkeys(kv);
+  } catch (error) {
+    // Unlistable: nothing stored is kept (the DPoP keys go with it).
+    try { await kv.clear(''); } catch {}
+    throw error;
+  }
+  const ending = skeys.filter(skey => skey !== keep);
+  await Promise.all(ending.map(async skey => {
+    try { await migrateGrant({ win, lib, kv, ownerDid, skey }).revoke(); } catch {}
+  }));
+  try {
+    for (const key of await kv.keys()) {
+      const skey = String(key).split('\n')[0];
+      if (skey !== keep || !isMigrateSkey(skey)) await kv.del(key);
+    }
+  } catch {}
+  return ending.length;
+}
