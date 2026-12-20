@@ -1,6 +1,7 @@
 import { buildSpaceCredentialProvider } from '@atproto/lex-space';
 import { SpaceRef } from '@atproto/syntax';
 import { publicFetch } from './public-network.mjs';
+import { vaultType } from './vaults.mjs';
 
 export const groupMembershipMethod = 'org.atgrp.internal.getActorGroups';
 export const crateType = 'social.crate.experimental.documents';
@@ -81,7 +82,7 @@ export function clientScope(groupHosts = []) {
 // Successful access checks may be reused for up to checkTtlMs, per viewer DID
 // and Space, in this process only. Denials and unconfirmed checks are never
 // cached. forget() drops entries the moment this server changes access.
-export function createDiscovery({ entries, groupHosts, registry = async () => [], fetch = publicFetch, credentials = discoveryCredentials, checkTtlMs = 0, now = Date.now }) {
+export function createDiscovery({ entries, groupHosts, registry = async () => [], vaults = async () => [], fetch = publicFetch, credentials = discoveryCredentials, checkTtlMs = 0, now = Date.now }) {
   if (!Array.isArray(entries) || entries.length > 100 || !Array.isArray(groupHosts) || groupHosts.length > 8) {
     throw new Error('Expected a bounded pilot registry and Group Host list');
   }
@@ -176,6 +177,29 @@ export function createDiscovery({ entries, groupHosts, registry = async () => []
     }));
     const crates = new Map();
     for (const crate of results) if (crate) crates.set(crate.space, crate);
+    // FieldNotes vaults an owner switched on: listed for that owner only,
+    // read-only, with no credential minted (sign-in has no vault scope).
+    let opted = [];
+    try {
+      opted = await vaults();
+    } catch {
+      incomplete = true;
+      reasons.add('vaults');
+    }
+    for (const entry of opted) {
+      let ref;
+      try {
+        ref = SpaceRef.parse(entry.space);
+      } catch {}
+      if (ref?.spaceType !== vaultType || entry.mode !== 'vault' || entry.ownerDid !== ref.spaceDid ||
+          typeof entry.name !== 'string' || !entry.name.trim() || entry.name.length > 120) {
+        incomplete = true;
+        continue;
+      }
+      const space = ref.toString();
+      if (entry.ownerDid !== viewer.did || (only !== undefined && space !== only) || crates.has(space)) continue;
+      crates.set(space, { space, name: entry.name, mode: 'vault', format: 'fieldnotes', readOnly: true });
+    }
     return { crates: [...crates.values()], incomplete, ...(reasons.size && { reasons: [...reasons] }) };
   }
 

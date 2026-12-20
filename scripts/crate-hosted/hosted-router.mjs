@@ -9,6 +9,7 @@ import { crateControls } from './crate-controls.mjs';
 import { hideStore, inviteAcceptance, inviteRequests, ownedStore, ownerActions, ownerScope, OwnerError } from './owned.mjs';
 import { discoveryRoutes } from './discovery-routes.mjs';
 import { createHostedWorkspace, readSpace, reasonCode, WorkspaceError } from './workspace.mjs';
+import { vaultStore, VaultError } from './vaults.mjs';
 import { accessChangedHook, createCrateIndexer } from './crate-indexer.mjs';
 import { capClientRegistrations, mcpRoutes } from './mcp.mjs';
 
@@ -38,7 +39,8 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
   const verifyAgent = agentVerifier({ handleOf: handles, profile: handles.profile });
   const agentOf = agentFields(verifyAgent);
   const store = ownedStore(storage);
-  const discovery = createDiscovery({ entries, groupHosts, registry: async () => [...await registry.list(), ...await store.pendingEntries()], checkTtlMs: accessCheckTtlMs });
+  const vaults = vaultStore(storage);
+  const discovery = createDiscovery({ entries, groupHosts, registry: async () => [...await registry.list(), ...await store.pendingEntries()], vaults: vaults.entries, checkTtlMs: accessCheckTtlMs });
   const isAgentOf = agentBinding(verifyAgent);
   const linkedAgents = agentLister({ verifyAgent });
   // Only when CRATE_INDEX_ENABLED is on with a valid key (crate-index.mjs).
@@ -136,7 +138,20 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
       throw error;
     }
   };
+  const vaultSwitch = change => async (viewer, body) => {
+    try {
+      const result = await change(viewer, body);
+      discovery.forget(result.space, viewer.did);
+      return result;
+    } catch (error) {
+      if (error instanceof VaultError) throw new WorkspaceError(error.status, error.message, error.code);
+      throw error;
+    }
+  };
   const extra = {
+    // Web app only (not MCP): the vault's owner lists it in Crate, read-only.
+    enable_vault: vaultSwitch(vaults.enable),
+    disable_vault: vaultSwitch(vaults.disable),
     set_members_can_invite: asked((viewer, { space, on }) => requests.setting(viewer, String(space ?? ''), on)),
     request_invite: asked(async (viewer, { space, handle }) => {
       const did = await handles.didOf(handle ?? '');
