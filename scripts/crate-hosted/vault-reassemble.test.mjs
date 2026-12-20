@@ -42,11 +42,10 @@ test('version resolution compares updatedAt as strings and ignores invalid clock
   assert.equal(shown([v(B, { clock: -5, updatedAt: T }, 'neg'), v(A, { clock: 0, updatedAt: T }, 'zero')]), 'zero');
 });
 
-// Our own vectors covering the same seven scenarios as montoulieu/fieldnotes
-// conformance/vectors/weave.json at 299febd55496f698c9d24a466d690df3a7aa42a0 (cited, not copied:
-// that repo has no licence). [name, [repo, clock, updatedAt, deleted?][], shown repo, deleted]
+// Our own vectors covering the scenarios of FieldNotes' version-resolution rule.
+// [name, [repo, clock, updatedAt, deleted?][], shown repo, deleted]
 const X = 'did:plc:' + 'x'.repeat(24), Y = 'did:plc:' + 'y'.repeat(24), Z = 'did:web:z.test';
-const WEAVE_VECTORS = [
+const VERSION_VECTORS = [
   ['single version', [[Y, 5, '2025-06-10T08:00:00.000Z']], Y, false],
   ['higher clock wins over a later edit', [[Y, 6, '2025-09-01T00:00:00.000Z'], [X, 7, '2025-06-01T00:00:00.000Z']], X, false],
   ['same clock: later updatedAt wins', [[X, 3, '2025-06-01T12:00:00.000Z'], [Y, 3, '2025-06-01T11:59:59.000Z']], X, false],
@@ -56,8 +55,8 @@ const WEAVE_VECTORS = [
   ['three writers', [[Z, 2, '2025-06-01T00:00:00.000Z'], [Y, 2, '2025-06-01T00:00:00.000Z'], [X, 5, '2025-06-01T00:00:00.000Z']], X, false],
 ];
 
-test('version resolution passes the FieldNotes weave conformance vectors', () => {
-  for (const [name, versions, shownRepo, deleted] of WEAVE_VECTORS) {
+test('version resolution passes the FieldNotes version-resolution vectors', () => {
+  for (const [name, versions, shownRepo, deleted] of VERSION_VECTORS) {
     const recs = versions.map(([repo, clock, updatedAt, del]) =>
       ({ repo, rkey: 'x', value: { clock, updatedAt, ...(del ? { deleted: true } : {}) } }));
     for (const order of [recs, [...recs].reverse()]) {

@@ -21,7 +21,7 @@ const enc = new TextEncoder(), dec = new TextDecoder();
 const ascii = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const repoOf = r => (typeof r?.repo === 'string' ? r.repo : String(r?.uri ?? '').replace(/^at:\/\//, '').split('/')[0]);
 
-// Matches FieldNotes' weave (apps/web/src/core/weave.ts): highest valid clock, then the
+// Matches FieldNotes' version-resolution rule (ink.fieldnotes.block): highest valid clock, then the
 // updatedAt string that sorts last, then the repo whose DID sorts last.
 const clockOf = v => (Number.isInteger(v?.clock) && v.clock >= 0 ? v.clock : -1);
 const editedAt = v => (typeof v?.updatedAt === 'string' ? v.updatedAt : '');
