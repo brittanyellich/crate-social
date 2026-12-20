@@ -120,5 +120,7 @@ const server = app.listen(port, host, () => console.log('Crate hosted pilot list
 process.once('SIGTERM', () => {
   server.close(() => process.exit(0));
   server.closeIdleConnections();
+  // Exit on our own just before the lifecycle's 10 s destroy() fallback
+  // (STOP_GRACE_MS), after the DO has already drained for up to 10 s.
   setTimeout(() => process.exit(0), 8000).unref();
 });
