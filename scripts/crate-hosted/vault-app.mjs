@@ -9,6 +9,7 @@ export const grantDays = 14;
 export const grantKey = 'crate-vault-grant';
 export const channelName = 'crate-vault';
 export const scopeDenied = 'scope_denied';
+export const grantExpired = 'grant_expired';
 
 const spaceParams = new Set(['spaceType', 'authority', 'skey', 'collection', 'action', 'manage']);
 const nsidPattern = /^[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)+$/;
@@ -121,7 +122,10 @@ export async function discardSession({ session, client, forget }) {
 export async function verifySession({ session, viewerDid, client, storage, forget, fresh = false, now = Date.now() }) {
   let check = { ok: false, reason: 'did' };
   try {
-    if (session?.did === viewerDid) check = checkGrant((await session.getTokenInfo(false)).scope, viewerDid);
+    if (session?.did === viewerDid) {
+      const tokenInfo = await session.getTokenInfo(false);
+      check = tokenInfo?.sub === viewerDid ? checkGrant(tokenInfo.scope, viewerDid) : { ok: false, reason: 'sub' };
+    }
   } catch {
     check = { ok: false, reason: 'token info' };
   }
@@ -130,6 +134,11 @@ export async function verifySession({ session, viewerDid, client, storage, forge
     return { ok: false, error: scopeDenied };
   }
   const expiresAt = fresh ? recordGrant(storage, now) : grantExpiry(storage);
+  // A restored session without a recorded, unexpired grant is not kept.
+  if (!expiresAt || Date.parse(expiresAt) <= now) {
+    await discardSession({ session, client, forget });
+    return { ok: false, error: grantExpired };
+  }
   return { ok: true, expiresAt };
 }
 
@@ -190,6 +199,8 @@ export async function startVaultApp({ doc = document, win = window } = {}) {
   try {
     session = fresh ? (await client.initCallback()).session : (await client.initRestore(false))?.session;
   } catch {
+    // The library may have stored something before failing; keep none of it.
+    await discardSession({ session: undefined, client, forget });
     session = undefined;
     if (fresh) say(doc, 'FieldNotes access was not granted.');
   }
@@ -199,6 +210,7 @@ export async function startVaultApp({ doc = document, win = window } = {}) {
     session = undefined;
     channel.postMessage({ type: 'signOut' });
     render(doc, 'consent');
+    if (result.error === grantExpired) return say(doc, 'FieldNotes access expired. Reconnect to keep reading.');
     return say(doc, result.error + ': the access granted was not the read-only vault access Crate asked for, so it was revoked and nothing was kept.');
   }
   if (fresh) win.history.replaceState(null, '', '/app/vault');

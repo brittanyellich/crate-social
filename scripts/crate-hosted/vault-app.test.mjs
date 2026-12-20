@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { IDBFactory } from 'fake-indexeddb';
 import { forgetReaderStore, readerDatabase, readerStorageKeys } from '../../web/crate-local/reader-store.js';
 import {
-  checkGrant, discardSession, grantDays, grantExpiry, grantKey, libraryResolvers, parseSpaceScope,
+  checkGrant, discardSession, grantDays, grantExpired, grantExpiry, grantKey, libraryResolvers, parseSpaceScope,
   persistentKeys, recordGrant, scopeDenied, vaultStorage, verifySession,
 } from './vault-app.mjs';
 import { vaultReaderScope } from './vault-oauth.mjs';
@@ -86,12 +86,12 @@ async function libraryState(indexedDB, storage) {
 
 const databases = async indexedDB => (await indexedDB.databases()).map(db => db.name);
 
-function fakeSession({ did = viewer, scope = issued } = {}) {
+function fakeSession({ did = viewer, scope = issued, sub = did } = {}) {
   const calls = [];
   return {
     calls,
     did,
-    getTokenInfo: async refresh => { calls.push('getTokenInfo:' + refresh); return { scope, sub: did }; },
+    getTokenInfo: async refresh => { calls.push('getTokenInfo:' + refresh); return { scope, sub }; },
     signOut: async () => { calls.push('signOut'); },
   };
 }
@@ -124,6 +124,7 @@ test('a fresh, exact grant is kept and its 14-day expiry recorded', async () => 
 test('a wrong grant or another account is revoked and leaves nothing in storage', async () => {
   for (const [name, session] of [
     ['DID mismatch', fakeSession({ did: other, scope: issued.replaceAll(viewer, other) })],
+    ['token for another subject', fakeSession({ sub: other })],
     ['extra scope', fakeSession({ scope: issued + ' transition:generic' })],
     ['write action', fakeSession({ scope: 'atproto ' + space('authority=' + viewer + '&action=read&action=create') })],
     ['token info fails', { ...fakeSession(), getTokenInfo: async () => { throw new Error('offline'); } }],
@@ -203,5 +204,23 @@ test('vault modules have no console, eval, HTML sinks or DID literals', async ()
       assert.doesNotMatch(source, /\beval\b|new Function|innerHTML|outerHTML|insertAdjacentHTML|document\.write/, name);
     }
     assert.doesNotMatch(source, new RegExp('did' + ':(plc|web):[a-z0-9]'), name);
+  }
+});
+
+test('a restored session past, or without, its 14-day expiry is revoked and cleared', async () => {
+  const now = Date.parse('2026-12-20T12:00:00Z');
+  for (const [name, setup] of [
+    ['expired', storage => recordGrant(storage, now - 14 * 24 * 60 * 60 * 1000)],
+    ['no record', () => {}],
+    ['malformed record', storage => storage.setItem(grantKey, '{')],
+  ]) {
+    const f = fixture();
+    await libraryState(f.indexedDB, f.storage);
+    setup(f.storage);
+    const session = fakeSession();
+    assert.deepEqual(await verifySession({ session, viewerDid: viewer, ...f, now }), { ok: false, error: grantExpired }, name);
+    assert.ok(session.calls.includes('signOut'), name);
+    assert.deepEqual(await databases(f.indexedDB), [], name);
+    assert.deepEqual([...f.storage.map.keys()], [], name);
   }
 });
