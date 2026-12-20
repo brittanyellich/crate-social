@@ -172,12 +172,16 @@ async function loadClient(win) {
 }
 
 // For the main app's sign-out (it imports this module only when the reader is
-// enabled): revoke the stored grant at the PDS. Clearing the store is left to
-// the caller, which does it whether or not this succeeds.
-export async function revokeStoredSession({ win = window, load = loadClient } = {}) {
+// enabled): revoke the signing-out viewer's stored grant at the PDS. Only that
+// account's session is restored; anything else in the store is just deleted.
+// Clearing the store is left to the caller, which does it whether or not this
+// succeeds.
+export async function revokeStoredSession({ viewerDid, win = window, load = loadClient } = {}) {
+  if (typeof viewerDid !== 'string' || !viewerDid.startsWith('did:')) return;
   const client = await load(win);
   try {
-    await (await client.initRestore(false))?.session?.signOut();
+    const session = await client.restore(viewerDid, false);
+    if (session?.did === viewerDid) await session.signOut();
   } finally {
     await client.dispose();
   }

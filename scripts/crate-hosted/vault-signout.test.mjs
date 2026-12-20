@@ -54,7 +54,7 @@ test('the main app loads the reader code only for enabled viewers, and revokes b
   const imports = source.match(/^import .*$/gm).join('\n');
   assert.doesNotMatch(imports, /vault|oauth-client/, 'no static import of reader code');
   const mentions = source.match(/[^\n]*(vault-app|vault-oauth-client|vault-fetch)[^\n]*/g);
-  assert.deepEqual(mentions, ["const endVaultReader = () => endReaderSession(vaultReaderEnabled ? { revoke: () => import('/app/vault-app.js').then(app => app.revokeStoredSession()) } : {});"]);
+  assert.deepEqual(mentions, ["const endVaultReader = () => endReaderSession(vaultReaderEnabled ? { revoke: () => import('/app/vault-app.js').then(app => app.revokeStoredSession({ viewerDid: vaultReaderDid })) } : {});"]);
   assert.match(source, /vaultReaderEnabled = hosted && viewer\.features\?\.vaultReader === true;/);
   const signOut = source.slice(source.indexOf("element('sign-out').addEventListener"));
   const handler = signOut.slice(0, signOut.indexOf('}));'));
@@ -63,18 +63,23 @@ test('the main app loads the reader code only for enabled viewers, and revokes b
   assert.doesNotMatch(source, /forgetReaderStore/, 'every clear goes through endReaderSession, which announces first');
 });
 
-test('revokeStoredSession signs the stored session out at the PDS and closes the library', async () => {
+test('revokeStoredSession revokes only the signing-out viewer’s session, then closes the library', async () => {
+  const other = 'did:plc:' + 'b'.repeat(24);
   const order = [];
+  const sessions = { [viewer]: { did: viewer, signOut: async () => order.push('signOut:viewer') }, [other]: { did: other, signOut: async () => order.push('signOut:other') } };
   const client = {
-    initRestore: async refresh => { order.push('restore:' + refresh); return { session: { signOut: async () => order.push('signOut') } }; },
+    restore: async (sub, refresh) => { order.push('restore:' + (sub === viewer ? 'viewer' : sub) + ':' + refresh); if (!sessions[sub]) throw new Error('none'); return sessions[sub]; },
     dispose: async () => order.push('dispose'),
   };
-  await revokeStoredSession({ win: {}, load: async () => client });
-  assert.deepEqual(order, ['restore:false', 'signOut', 'dispose']);
+  await revokeStoredSession({ viewerDid: viewer, win: {}, load: async () => client });
+  assert.deepEqual(order, ['restore:viewer:false', 'signOut:viewer', 'dispose']);
   order.length = 0;
-  client.initRestore = async () => { throw new Error('offline'); };
-  await assert.rejects(revokeStoredSession({ win: {}, load: async () => client }));
-  assert.deepEqual(order, ['dispose']);
+  delete sessions[viewer];
+  await assert.rejects(revokeStoredSession({ viewerDid: viewer, win: {}, load: async () => client }));
+  assert.deepEqual(order, ['restore:viewer:false', 'dispose'], 'another account’s stored session is never revoked or used');
+  order.length = 0;
+  await revokeStoredSession({ viewerDid: undefined, win: {}, load: async () => { order.push('load'); return client; } });
+  assert.deepEqual(order, [], 'no viewer, nothing loaded');
 });
 
 function fakePage({ pathname = '/oauth/vault-callback', viewerBody = { did: viewer, features: { vaultReader: true } }, client } = {}) {

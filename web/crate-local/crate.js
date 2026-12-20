@@ -777,10 +777,12 @@ function renderCrates(crates) {
 // Only a viewer the vault reader is enabled for ever loads its code (which is
 // served to no one else): to revoke their grant at the PDS on sign-out.
 let vaultReaderEnabled = false;
-const endVaultReader = () => endReaderSession(vaultReaderEnabled ? { revoke: () => import('/app/vault-app.js').then(app => app.revokeStoredSession()) } : {});
+let vaultReaderDid;
+const endVaultReader = () => endReaderSession(vaultReaderEnabled ? { revoke: () => import('/app/vault-app.js').then(app => app.revokeStoredSession({ viewerDid: vaultReaderDid })) } : {});
 
 async function signedIn(viewer) {
   vaultReaderEnabled = hosted && viewer.features?.vaultReader === true;
+  vaultReaderDid = vaultReaderEnabled ? viewer.did : undefined;
   if (hosted && !vaultReaderEnabled) endVaultReader();
   element('login').hidden = true;
   element('workspace').hidden = false;
