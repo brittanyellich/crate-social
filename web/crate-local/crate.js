@@ -404,14 +404,17 @@ function rememberPlace(mode = 'replace') {
 }
 
 let scrollSave;
+function saveScroll() {
+  clearTimeout(scrollSave);
+  if (viewerDid && openRecord?.uri && element('editor').hidden) places.setScroll(viewerDid, openRecord.uri, window.scrollY);
+}
 window.addEventListener('scroll', () => {
   clearTimeout(scrollSave);
-  scrollSave = setTimeout(() => {
-    if (viewerDid && openRecord?.uri && element('editor').hidden) places.setScroll(viewerDid, openRecord.uri, window.scrollY);
-  }, 250);
+  scrollSave = setTimeout(saveScroll, 250);
 }, { passive: true });
 
 function clearDocument() {
+  saveScroll();
   openRecord = undefined;
   closeEditor();
   element('document').hidden = true;
@@ -803,8 +806,8 @@ async function signedIn(viewer) {
     const hash = new URLSearchParams(location.hash.slice(1));
     if (params.has('manage') || params.has('invite')) {
       history.replaceState(null, '', location.pathname);
+      if (created) await openCrate(created, !params.has('manage'));
       if (created && params.has('manage')) {
-        await openCrate(created, false);
         if (hash.has('agent')) await openAgentDialog(created, hash.get('agent'));
         else await openPeople(created, hash.get('invite'), params.get('expired'), hash.get('for'));
       }
