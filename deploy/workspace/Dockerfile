@@ -7,6 +7,7 @@ COPY scripts/crate-local/package.json scripts/crate-local/package-lock.json scri
 RUN npm ci --prefix scripts/crate-local --omit=dev --ignore-scripts --no-audit --no-fund
 COPY scripts/crate-hosted/*.mjs scripts/crate-hosted/
 COPY scripts/crate-hosted/REVISION scripts/crate-hosted/
+COPY scripts/crate-hosted/vendor scripts/crate-hosted/vendor
 COPY web/crate-local web/crate-local
 COPY public public
 COPY lexicons lexicons

@@ -17,6 +17,8 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@atproto/crypto": "0.5.9"
+    "@atproto/crypto": "0.5.9",
+    "@atproto/oauth-client-browser": "0.6.1",
+    "esbuild": "0.28.2"
   }
 }

@@ -130,7 +130,7 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
   router.use(vaultClientMetadataRoutes({ appOrigin: origin }));
   router.use(oauth.router);
   router.use(discoveryRoutes({ viewer: oauth.viewer, discovery }));
-  router.use(await vaultReaderRoutes({ viewerOf: oauth.viewer }));
+  router.use(await vaultReaderRoutes({ viewerOf: oauth.viewer, origin }));
   const person = async did => {
     const [handle, profile, agent] = await Promise.all([handles(did), handles.profile(did), agentOf(did)]);
     return { did, handle, ...profile, ...agent };
