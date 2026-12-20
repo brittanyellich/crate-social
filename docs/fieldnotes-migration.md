@@ -27,7 +27,11 @@ checkboxes, quotes and rules become native blocks. Tables, and lists or
 quotes holding anything else, stay as Markdown code blocks with the exact
 source and a warning. Links that cannot become page or web links keep their
 words with the target in brackets, as do page links with an anchor. Leading
-YAML frontmatter is never run through a YAML engine: an `aliases` list of
+YAML frontmatter (a `---` block whose lines are all blank, comments, `key:`
+lines or indented or `- ` lines under a key; otherwise the page is plain
+Markdown) is never run through a YAML engine. Finding the block uses only
+anchored, linear line checks; values are parsed only when the block is at most
+8 KB, and a larger block is kept as YAML. An `aliases` list of
 plain or quoted strings becomes the page's aliases (up to 16 distinct ones,
 each non-blank, well-formed Unicode with no control characters, at most 100
 graphemes and 1000 UTF-8 bytes; others are dropped with "alias dropped"), and

@@ -90,6 +90,9 @@ function richText(inline, doc, ids, warnings) {
 // plain, single- or double-quoted (no escapes) items. Anchors, aliases, tags
 // and nesting are never interpreted; anything outside that grammar, any other
 // key or a block over the size cap keeps the frontmatter as a yaml code block.
+// The opening, first-line, closing and per-line shape regexes run on the whole
+// block before the 8 KB cap; each is anchored and linear in its input. Only
+// the `aliases` value is parsed, and only within the cap.
 const FRONTMATTER_MAX = 8192, BLOCK_MAX = 100000;
 // Plain scalars a YAML loader might not read as strings: the core schema plus
 // looser number and date forms. Erring towards rejection only keeps the YAML.
@@ -152,9 +155,9 @@ function aliasValues(inline, rest) {
 }
 
 // Splits a leading frontmatter block off the source. Returns the remaining
-// Markdown, page aliases (if any) and a yaml code block (if any is unconverted).
-// A block whose first line is not a `key:` line is left to Markdown, so a page
-// that starts with a rule and a setext heading still reads as before.
+// Markdown, page aliases (if any) and yaml code blocks (if any is unconverted).
+// A block whose lines are not all YAML-shaped is left to Markdown, so a page
+// that starts with a rule and a setext heading or prose still reads as before.
 const keyLine = /^([^\s#:'"\-?&*!|>%@`,\[\]{}][^:]*):(?:[ \t]+(.*))?$/;
 export function frontmatter(markdown, warnings) {
   const open = /^---[ \t]*(?:\r\n|\r|\n)/.exec(markdown);
