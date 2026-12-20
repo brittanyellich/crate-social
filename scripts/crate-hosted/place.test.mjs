@@ -61,6 +61,16 @@ test('caps scroll entries and survives corrupt or unavailable storage', () => {
   const broken = placeStore({ getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); } });
   broken.set(alice, { space, doc });
   assert.deepEqual(broken.get(alice), { space: undefined, doc: undefined });
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('blocked'); } });
+  try {
+    const blocked = placeStore();
+    blocked.set(alice, { space, doc });
+    assert.deepEqual(blocked.get(alice), { space: undefined, doc: undefined });
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor);
+    else delete globalThis.localStorage;
+  }
   places.setScroll(alice, doc, -1);
   places.setScroll(undefined, doc, 5);
   assert.equal(places.scroll(alice, doc), 0);

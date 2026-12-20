@@ -26,10 +26,12 @@ export function placeSearch(search, { space, doc } = {}) {
   return text ? '?' + text : '';
 }
 
-export function placeStore(storage = globalThis.localStorage) {
+// localStorage is looked up lazily: reading it can itself throw when storage is blocked.
+export function placeStore(storage) {
+  const store = () => storage ?? globalThis.localStorage;
   const load = did => {
     try {
-      const value = JSON.parse(storage.getItem(KEY + did));
+      const value = JSON.parse(store().getItem(KEY + did));
       const scrolls = {};
       for (const [uri, y] of Object.entries(value?.scrolls ?? {})) {
         if (id(uri) && Number.isFinite(y) && y >= 0) scrolls[uri] = Math.round(y);
@@ -41,7 +43,7 @@ export function placeStore(storage = globalThis.localStorage) {
     }
   };
   const save = (did, value) => {
-    try { storage.setItem(KEY + did, JSON.stringify(value)); } catch {}
+    try { store().setItem(KEY + did, JSON.stringify(value)); } catch {}
   };
   return {
     get(did) {
