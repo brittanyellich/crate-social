@@ -26,7 +26,11 @@ becomes the page title (otherwise the path). Other headings, lists, task
 checkboxes, quotes and rules become native blocks. Tables, and lists or
 quotes holding anything else, stay as Markdown code blocks with the exact
 source and a warning. Links that cannot become page or web links keep their
-words with the target in brackets, as do page links with an anchor. Review
+words with the target in brackets, as do page links with an anchor. Leading
+YAML frontmatter is never run through a YAML engine: an `aliases` list of
+plain or quoted strings becomes the page's aliases (up to 16, each up to 100
+characters), and anything else in it stays as a yaml code block with the
+warning "frontmatter not converted". Review
 formatting, anchors and
 unresolved links. Other unsupported constructs may remain literal Markdown. Review changed sources
 again before any copy. Do not replay drafts over live edits or infer access

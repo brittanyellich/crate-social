@@ -198,3 +198,24 @@ test('record text renders as the same visible text, with no markup, in the app r
     assert.equal(visible, text);
   }
 });
+
+test('unconverted frontmatter renders only inside a code block in the app renderer', () => {
+  const space = 'at:space/' + A + '/social.crate.experimental.documents/demo';
+  const fronts = ['title: <script>alert(1)</script>\naliases: [A]', 'x: "```"\n```\n# not a heading\n[l](javascript:alert(1))',
+    'a: &a [*a]\nb: !!js/function "f"\n<b>h</b>: ~~~', 'k: `x` | y\n- **z**\n> q'];
+  const md = new MarkdownIt({ html: false });
+  for (const front of fronts) {
+    const conv = plan({ space, documents: [{ uri: space + '/' + A + '/social.crate.experimental.document/3n4tmyebor7v2',
+      authorDid: A, cid: 'bafy' + 'a'.repeat(55), path: 'f.md', markdown: '---\n' + front + '\n---\n# Title\n\nBody\n', createdAt: T }] });
+    const records = conv.records.map(r => ({ repo: r.repo, rkey: r.rkey, value: r.value }));
+    const out = reassemble({ pages: records.filter(r => r.value.$type === P), blocks: records.filter(r => r.value.$type === K),
+      page: conv.sources[0].page });
+    const html = md.render(out.markdown);
+    const tags = [...html.matchAll(/<\/?([a-z0-9]+)/g)].map(m => m[1]);
+    assert.deepEqual(tags, ['h1', 'h1', 'pre', 'code', 'code', 'pre', 'p', 'p'], front + ' -> ' + html);
+    const code = /<pre><code class="language-yaml">([\s\S]*)<\/code><\/pre>/.exec(html)[1]
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+    assert.equal(code, front + '\n');
+    assert.equal(html.replace(/<pre>[\s\S]*<\/pre>\n/, ''), '<h1>Title</h1>\n<p>Body</p>\n');
+  }
+});

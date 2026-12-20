@@ -157,3 +157,106 @@ test('percent-encoded links: decoded once, malformed or escaping ones never reso
   assert.equal(links.length, 2);
   assert.ok(links.every(f => f.features[0].page === target.rkey));
 });
+
+const convert = markdown => {
+  const { records, sources } = plan({ space, documents: [doc('f.md', owner, markdown)] });
+  const [p] = readPages(records);
+  return { page: p.value, blocks: p.blocks.map(b => b.value), warnings: sources[0].warnings };
+};
+
+test('frontmatter: aliases become page aliases, the title still comes from the first heading', () => {
+  const forms = {
+    '---\naliases: [One, "Two", \'It\'\'s\']\n---\n# Title\n\nBody\n': ['One', 'Two', "It's"],
+    '---\r\naliases:\r\n  - One # note\r\n  - "Two: 2"\r\n---\r\n# Title\r\n\r\nBody\r\n': ['One', 'Two: 2'],
+    '---\naliases:\n- One\n\n- One\n...\n# Title\n\nBody\n': ['One'],
+    '---\naliases: Single alias\n---\n# Title\n\nBody\n': ['Single alias'],
+  };
+  for (const [markdown, aliases] of Object.entries(forms)) {
+    const r = convert(markdown);
+    assert.equal(r.page.title, 'Title', markdown);
+    assert.deepEqual(r.page.aliases, aliases, markdown);
+    assert.deepEqual(r.blocks.map(b => [b.kind, b.text]), [['paragraph', 'Body']], markdown);
+    assert.deepEqual(r.warnings, [], markdown);
+  }
+  const none = convert('---\naliases: []\n---\n# Title\n');
+  assert.equal(none.page.aliases, undefined);
+  assert.deepEqual(none.warnings, ['source only']);
+});
+
+test('frontmatter: aliases outside the lexicon limits are dropped with a warning', () => {
+  const many = Array.from({ length: 20 }, (_, i) => 'a' + i);
+  const r = convert('---\naliases: [' + many.join(', ') + ']\n---\n# T\n\nx\n');
+  assert.deepEqual(r.page.aliases, many.slice(0, 16));
+  assert.deepEqual(r.warnings, ['alias dropped']);
+  // 101 graphemes; 100 graphemes but 1800 bytes; 1001 bytes; a control character; 100 graphemes in 200 bytes.
+  const long = convert('---\naliases:\n  - ' + 'é'.repeat(101) + '\n  - ' + '👩‍👩‍👧'.repeat(100) +
+    '\n  - ' + 'x'.repeat(1001) + '\n  - "a\tb"\n  - ' + 'é'.repeat(100) + '\n---\nx\n');
+  assert.deepEqual(long.page.aliases, ['é'.repeat(100)]);
+  assert.deepEqual(long.warnings, ['alias dropped']);
+});
+
+test('frontmatter: other keys, malformed or hostile YAML stay a yaml code block with a warning', () => {
+  const keep = (front, aliases) => {
+    const markdown = '---\n' + front + '\n---\n# Title\n\nBody\n';
+    const r = convert(markdown);
+    assert.equal(r.page.title, 'Title', front);
+    assert.deepEqual(r.page.aliases, aliases, front);
+    assert.deepEqual(r.blocks.map(b => [b.kind, b.text, b.lang]), [['code', front, 'yaml'], ['paragraph', 'Body', undefined]], front);
+    assert.ok(r.warnings.includes('frontmatter not converted'), front);
+  };
+  keep('aliases: [A]\ntags: [x]', ['A']);
+  keep('title: Other', undefined);
+  keep('aliases: [A\n  B', undefined);
+  keep('aliases: [A, [B]]', undefined);
+  keep('aliases: {a: b}', undefined);
+  keep('aliases: |\n  A', undefined);
+  keep('aliases: [A]\naliases: [B]', undefined);
+  keep('aliases:\n  - A\n    - B', undefined);
+  keep('aliases:\n  - A\n  B', undefined);
+  keep('aliases: [true, 1, null, ~, 0x1F]', undefined);
+  keep('aliases: ["a\\nb"]', undefined);
+  keep('aliases: [x: y]', undefined);
+  keep('aliases: not: here', undefined);
+  keep('aliases: [a] trailing', undefined);
+  keep('aliases: [a #c, b]', undefined);
+  keep('aliases:\n\t- tab', undefined);
+  // Anchors, references, merge keys and tags are never expanded.
+  const bomb = ['a: &a ["x","x","x","x","x","x","x","x","x"]'];
+  for (let i = 0; i < 9; i++) bomb.push(String.fromCharCode(98 + i) + ': &' + String.fromCharCode(98 + i) +
+    ' [' + Array(9).fill('*' + String.fromCharCode(97 + i)).join(',') + ']');
+  keep(bomb.join('\n') + '\naliases: *j', undefined);
+  keep('aliases: &x [A]', undefined);
+  keep('aliases: [*x]', undefined);
+  keep('<<: *base\naliases: [A]', ['A']);
+  keep('aliases: !!js/function "function () { return 1 }"', undefined);
+  keep('aliases: [!!python/object/apply:os.system ["id"]]', undefined);
+  keep('aliases: !<tag:yaml.org,2002:str> A', undefined);
+  keep('aliases: [!x A]', undefined);
+  keep('aliases: [@x, `y`, %z]', undefined);
+});
+
+test('frontmatter: oversize blocks are kept unparsed, and only a leading key block counts', () => {
+  const big = 'aliases: [A]\nnote: ' + 'x'.repeat(8200);
+  const r = convert('---\n' + big + '\n---\n# Title\n');
+  assert.equal(r.page.title, 'Title');
+  assert.equal(r.page.aliases, undefined);
+  assert.deepEqual(r.blocks.map(b => [b.kind, b.text]), [['code', big]]);
+  assert.deepEqual(r.warnings, ['frontmatter not converted']);
+  const fits = 'aliases: [A]\n#' + 'x'.repeat(8192 - 23);
+  assert.deepEqual(convert('---\n' + fits + '\n---\nx').page.aliases, ['A']);
+  assert.equal(convert('---\n' + fits + 'x\n---\nx').page.aliases, undefined);
+  // Not frontmatter: a rule and a setext heading, no closing line, or later rules.
+  const plain = (markdown, blocks) => {
+    const out = convert(markdown);
+    assert.equal(out.page.aliases, undefined, markdown);
+    assert.deepEqual(out.blocks.map(b => [b.kind, b.text]), blocks, markdown);
+    assert.ok(!out.warnings.includes('frontmatter not converted'), markdown);
+  };
+  plain('---\nText\n---\n', [['divider', ''], ['heading1', 'Text']]);
+  plain('---\n\naliases: [A]\n\n---\n', [['divider', ''], ['paragraph', 'aliases: [A]'], ['divider', '']]);
+  plain('---\naliases: [A]\nno close\n', [['divider', ''], ['paragraph', 'aliases: [A]\nno close']]);
+  plain('x\n\n---\naliases: [A]\n---\n', [['paragraph', 'x'], ['divider', ''], ['heading1', 'aliases: [A]']]);
+  plain(' ---\naliases: [A]\n---\n', [['divider', ''], ['heading1', 'aliases: [A]']]);
+  const later = convert('---\naliases: [A]\n---\n# T\n\nx\n\n---\n\ny\n');
+  assert.deepEqual(later.blocks.map(b => b.kind), ['paragraph', 'divider', 'paragraph']);
+});
