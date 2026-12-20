@@ -146,3 +146,10 @@ test('Crate sign-out revokes every stored migration grant with the reader’s, a
   assert.match(source, /forgetVaultStores = \(\) => Promise\.all\(\[forgetReaderStore\(\), forgetMigrateStore\(\)\]\)/);
   assert.match(source, /migrateDatabase = 'crate-vault-migrate-oauth'/);
 });
+
+test('if the reader’s library fails to load, the migration grants are still revoked before the stores are cleared', async () => {
+  let done = false;
+  const migrate = async () => ({ lib: {}, grant: { revokeMigrateGrants: async () => { await new Promise(r => setTimeout(r, 20)); done = true; } } });
+  await assert.rejects(revokeStoredSession({ viewerDid: viewer, win: {}, load: async () => { throw new Error('offline'); }, migrate }), /offline/);
+  assert.equal(done, true);
+});

@@ -8,7 +8,7 @@ import { migrationReady } from './migration-config.mjs';
 import { classifyDocument, sha256 } from './vault-migrate-count.mjs';
 import { migrateScope } from './vault-migrate-grant.mjs';
 import {
-  attributionText, blockKey, contentHash, copyPlan, copyRun, countRows, createOne, pageKey, recordKey, vaultRef, verifyCopy,
+  attributionText, blockKey, copyAllowed, contentHash, copyPlan, copyRun, countRows, createOne, pageKey, recordKey, vaultRef, verifyCopy,
 } from './vault-migrate-run.mjs';
 import { allowed, issued } from './vault-scope-oracle.testlib.mjs';
 
@@ -75,7 +75,7 @@ const grantOf = (session, order = []) => ({
   async revoke() { order.push('revoke'); this.revoked++; },
 });
 const runWith = (pds, extra = {}) => copyRun({
-  grant: extra.grant ?? grantOf(pds.session), reader: extra.reader ?? pds.reader, ownerDid: owner, skey, sha256,
+  grant: extra.grant ?? grantOf(pds.session), reader: extra.reader ?? pds.reader, ownerDid: owner, skey, crateSpace: space, sha256,
   fetchConfig: extra.fetchConfig ?? (async () => readyConfig), migrationReady, sleep: async () => {},
   plan: async config => plan(documents(), config), ...extra.options,
 });
@@ -191,7 +191,8 @@ test('rate limits back off and resume; a lasting limit stops the run', async () 
 });
 
 test('migrationReady false at run time: no writes, no session, and the grant is still revoked', async () => {
-  for (const config of [undefined, { ...readyConfig, excludedCrates: [] }, { ...readyConfig, authorsValid: false }]) {
+  for (const config of [undefined, { ...readyConfig, excludedCrates: [] }, { ...readyConfig, authorsValid: false },
+    { ...readyConfig, excludedCrates: [...readyConfig.excludedCrates, space] }, { ...readyConfig, exclusionsValid: false }]) {
     const pds = mockPds();
     const order = [];
     const counts = await runWith(pds, { grant: grantOf(pds.session, order), fetchConfig: async () => config });
@@ -272,4 +273,11 @@ test('the run module has no imports, storage, logging, HTML sinks or calls but c
   assert.doesNotMatch(source, /^\s*import[\s{*'"]|\bimport\s*\(|console\.|localStorage|sessionStorage|indexedDB|caches|innerHTML|outerHTML|insertAdjacentHTML|document\.|\bfetch\(|sendBeacon|XMLHttpRequest/m);
   assert.deepEqual(source.match(/com\.atproto\.[a-zA-Z.]+/g), ['com.atproto.space.createRecord']);
   assert.doesNotMatch(source, /putRecord|deleteRecord|applyWrites|getRecord/);
+});
+
+test('a crate excluded since the preview is blocked', () => {
+  assert.equal(copyAllowed(readyConfig, space), true);
+  assert.equal(copyAllowed({ ...readyConfig, excludedCrates: [space] }, space), false);
+  assert.equal(copyAllowed({ ...readyConfig, exclusionsValid: false }, space), false);
+  assert.equal(copyAllowed(readyConfig, undefined), false);
 });

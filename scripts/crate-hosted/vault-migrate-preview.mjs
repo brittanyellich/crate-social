@@ -358,6 +358,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
   };
   // The crate's docs, read again and planned against `using` (a config).
   const planCrate = async (crate, using, run) => {
+    if (!run.copyAllowed(using, crate.space)) throw new Error('excluded crate');
     const before = config;
     config = using;
     try {
@@ -383,6 +384,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       const fresh = await freshConfig();
       if (!fresh || !modulesLoaded.migrationReady(fresh)) return copyStatus('Copy is blocked until the exclusion and author lists are set and valid.');
       const run = await (typeof runModules === 'function' ? runModules() : runModules);
+      if (!run.copyAllowed(fresh, crate.space)) return copyStatus('This crate is excluded by configuration.');
       const plan = await planCrate(crate, fresh, run);
       const grant = grants.get(vault.skey);
       const session = grant && await grant.session();
@@ -415,7 +417,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
     try {
       counts = await run.copyRun({
         grant: grant ?? { session: async () => undefined, revoke: async () => {} },
-        reader: readerOf(vault.ref), ownerDid: viewer.did, skey: vault.skey, sha256: modulesLoaded.sha256,
+        reader: readerOf(vault.ref), ownerDid: viewer.did, skey: vault.skey, crateSpace: crate.space, sha256: modulesLoaded.sha256,
         fetchConfig: freshConfig, migrationReady: modulesLoaded.migrationReady,
         plan: using => planCrate(crate, using, run),
         onProgress: ({ created, alreadyPresent, total }) => copyStatus('Copying in this browser… ' + (created + alreadyPresent) + ' of ' + total + ' records'),

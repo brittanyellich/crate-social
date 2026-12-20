@@ -444,7 +444,13 @@ export async function revokeStoredSession({ viewerDid, win = window, load = load
     const { grant, lib } = await migrate();
     await grant.revokeMigrateGrants({ win, lib, ownerDid: viewerDid });
   })().catch(() => {});
-  const client = await load(win);
+  let client;
+  try {
+    client = await load(win);
+  } catch (error) {
+    await migrating;
+    throw error;
+  }
   try {
     const session = await client.restore(viewerDid, false);
     if (session?.did === viewerDid) await session.signOut();

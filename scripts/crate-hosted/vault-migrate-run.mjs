@@ -138,6 +138,11 @@ const hex = bytes => [...bytes].map(b => b.toString(16).padStart(2, '0')).join('
 export const contentHash = (sha256, records) =>
   hex(sha256(records.map(r => r.collection + '/' + r.rkey + '=' + canonicalJson(r.value)).join('\n')));
 
+// The crate is still allowed by the configuration fetched for this run: a
+// crate excluded since the preview is never read or written.
+export const copyAllowed = (config, crateSpace) => typeof crateSpace === 'string' && config?.exclusionsValid === true &&
+  Array.isArray(config.excludedCrates) && !config.excludedCrates.includes(crateSpace);
+
 // One create. Resolves to 'created' or 'present'; anything else throws, with
 // `retryAfter` (ms) when the PDS asked to slow down.
 export async function createOne({ session, ownerDid, skey, record }) {
@@ -162,7 +167,7 @@ export async function createOne({ session, ownerDid, skey, record }) {
 // The run itself. `grant` is the M2 grant (session(), revoke()); `reader` is
 // the vault reader for this vault (listRecords), or undefined. Returns counts.
 export async function copyRun({
-  grant, reader, ownerDid, skey, plan: buildPlan, fetchConfig, migrationReady, sha256,
+  grant, reader, ownerDid, skey, crateSpace, plan: buildPlan, fetchConfig, migrationReady, sha256,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), maxRetries = 5, maxWait = 60000, onProgress = () => {},
 }) {
   const counts = {
@@ -173,7 +178,7 @@ export async function copyRun({
   let plan;
   try {
     const config = await fetchConfig();
-    if (!migrationReady(config)) return { ...counts, outcome: 'blocked' };
+    if (!migrationReady(config) || !copyAllowed(config, crateSpace)) return { ...counts, outcome: 'blocked' };
     plan = await buildPlan(config);
     counts.skipped = { ...plan.skipped };
     const session = await grant.session();
