@@ -92,7 +92,7 @@ test('migration lists pass only with the vault reader on, each replaced whole by
   const bad = run({ ...on, CRATE_MIGRATION_AUTHORS: plcOther + ',' + webOwner, CRATE_MIGRATION_EXCLUDED_CRATES: space + ',Secret crate' });
   assert.deepEqual(bad.out, { ...today, ...on, CRATE_MIGRATION_AUTHORS: migrationInvalidMarker, CRATE_MIGRATION_EXCLUDED_CRATES: migrationInvalidMarker });
   // The container sees both as invalid, not unset: owner-only authors, copy blocked.
-  assert.deepEqual(migrationConfig(bad.out), { authors: [], authorsValid: false, excludedCrates: [], exclusionsValid: false, ready: false });
+  assert.deepEqual(migrationConfig(bad.out), { authors: [], authorsValid: false, excludedCrates: [], exclusionsValid: false, ready: false, converter: 'local' });
   assert.equal(bad.logs.length, 2);
   for (const value of [bad.out.CRATE_MIGRATION_AUTHORS, bad.out.CRATE_MIGRATION_EXCLUDED_CRATES]) {
     assert.ok(!value.includes('did:') && !value.includes('Secret') && !value.includes('demo') && !value.includes('at:space'));

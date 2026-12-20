@@ -247,3 +247,9 @@ export function defaultVault(crateName, vaults) {
   const matches = (vaults ?? []).filter(vault => String(vault.name ?? '').trim().toLowerCase() === name);
   return matches.length === 1 ? matches[0].ref : undefined;
 }
+
+// The converter build a preview or copy used, for the result text the owner
+// keeps: a later check re-plans with this version. Short hex or "local";
+// anything else, or no config, is "unknown".
+export const converterText = config => 'Converter ' +
+  (typeof config?.converter === 'string' && /^(?:[0-9a-f]{7,40}|local)$/.test(config.converter) ? config.converter : 'unknown') + '.';

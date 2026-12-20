@@ -71,7 +71,7 @@ test('migration config: did:plc and space refs only, one bad entry empties the l
   assert.deepEqual(migrationExclusions(space), { list: [space], valid: true });
   assert.deepEqual(migrationExclusions(space + ',Some crate name'), { list: [], valid: false });
   assert.deepEqual(migrationConfig({ CRATE_MIGRATION_AUTHORS: agent, CRATE_MIGRATION_EXCLUDED_CRATES: space }),
-    { authors: [agent], authorsValid: true, excludedCrates: [space], exclusionsValid: true, ready: true });
+    { authors: [agent], authorsValid: true, excludedCrates: [space], exclusionsValid: true, ready: true, converter: 'local' });
 });
 
 test('migrationReady: copy is blocked unless the exclusion list is set, valid and non-empty', () => {
@@ -345,7 +345,7 @@ test('migration config and preview modules: only for an allowlisted owner', asyn
       assert.match(res.headers['content-security-policy'], /trusted-types crate-markdown/);
     }
     assert.deepEqual(JSON.parse((await server.get(vaultMigrationConfigPath, owner)).body),
-      { authors: [agent], authorsValid: true, excludedCrates: [space], exclusionsValid: true, ready: true });
+      { authors: [agent], authorsValid: true, excludedCrates: [space], exclusionsValid: true, ready: true, converter: 'local' });
   } finally {
     await server.close();
   }

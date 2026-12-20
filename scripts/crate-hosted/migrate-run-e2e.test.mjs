@@ -142,7 +142,7 @@ async function harness() {
     requests.push({ line: req.method + ' ' + req.originalUrl, body: typeof req.body === 'string' ? req.body : '' });
     next();
   });
-  app.use(await vaultReaderRoutes({ viewerOf, origin: 'http://127.0.0.1', env }));
+  app.use(await vaultReaderRoutes({ viewerOf, origin: 'http://127.0.0.1', env, revision: 'c0ffee1' }));
   app.get('/api/session', sessionRoute({ viewerOf, profileOf: async () => ({}), agentOf: async () => ({}), canCreateCommunity: false, indexedSearch: false, env }));
   app.post('/api/operations/:name', (req, res) => {
     const handler = operations[req.params.name];
@@ -262,7 +262,8 @@ async function copyRun({ revokeStatus = 200, expected = revokedText } = {}) {
 
     await page.click('#migrate-copy-start');
     await page.waitForFunction(() => !/^Copying/.test(document.getElementById('migrate-copy-status').textContent));
-    assert.equal(await page.textContent('#migrate-copy-status'), 'Copy finished. ' + expected);
+    // The converter build is in the text the owner keeps.
+    assert.equal(await page.textContent('#migrate-copy-status'), 'Copy finished. ' + expected + ' Converter c0ffee1.');
     const counts = Object.fromEntries((await page.locator('#migrate-copy-counts li').allTextContents()).map(line => [line.slice(0, line.lastIndexOf(': ')), line.slice(line.lastIndexOf(': ') + 2)]));
     assert.equal(counts.Created, String(network.stored.size));
     assert.deepEqual([counts['Already present'], counts.Failed, counts['Skipped: hidden'], counts['Skipped: outside author'], counts['Docs verified'], counts['Docs mismatched'], counts['Docs unverified'],
@@ -441,7 +442,7 @@ test('real flow: preview, allow, back from consent, review and copy with no extr
     assert.equal(network.stored.size, 0);
     await page.click('#migrate-copy-start');
     await page.waitForFunction(() => !/^Copying/.test(document.getElementById('migrate-copy-status').textContent));
-    assert.equal(await page.textContent('#migrate-copy-status'), 'Copy finished. ' + revokedText);
+    assert.equal(await page.textContent('#migrate-copy-status'), 'Copy finished. ' + revokedText + ' Converter c0ffee1.');
     assert.equal(await next(), 'Done: Demo: Copy finished.');
 
     const writes = network.events.filter(e => e.includes('createRecord'));
