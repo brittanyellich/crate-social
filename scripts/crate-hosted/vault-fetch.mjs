@@ -359,20 +359,30 @@ export async function getVaultReader({
       abort.abort();
     },
     // Every record of one allowed collection in the viewer's repo. Records of
-    // any other collection are dropped before `parse` sees them.
-    async listRecords(requestedSpace, collection) {
+    // any other collection are dropped before `parse` sees them. A `tally`
+    // object, if given, gets counts only: records read and records kept.
+    async listRecords(requestedSpace, collection, tally) {
       const kept = [];
+      const count = (read, keptNow) => {
+        if (isObject(tally)) {
+          tally.read = (tally.read ?? 0) + read;
+          tally.kept = (tally.kept ?? 0) + keptNow;
+        }
+      };
       let cursor;
       for (let page = 0; page < maxPages; page++) {
         const entries = [['space', enabled.ref], ['repo', viewerDid], ['collection', collection], ['limit', String(pageLimit)]];
         if (cursor) entries.push(['cursor', cursor]);
         const body = await request(requestedSpace, collection, 'com.atproto.space.listRecords?' + params(entries));
         if (!isObject(body) || !Array.isArray(body.records)) fail('bad_response', undefined, 'records');
+        const before = kept.length;
+        count(0, 0);
         for (const record of body.records) {
           if (!keepListed(collection, record)) continue;
           const parsed = await parse(record);
           if (parsed !== null && parsed !== undefined) kept.push(parsed);
         }
+        count(body.records.length, kept.length - before);
         if (typeof body.cursor !== 'string' || !body.cursor || body.cursor === cursor) return kept;
         cursor = body.cursor;
       }

@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import MarkdownIt from '../crate-local/node_modules/markdown-it/dist/browser/markdown-it.esm.min.mjs';
 import { IDBFactory } from 'fake-indexeddb';
 import {
-  chooseVault, chosenVault, omitDids, clearLibrary, expiresSoon, grantKey, knownHandles, parseRecord, recordGrant, startVaultApp, vaultLibrary,
+  chooseVault, chosenVault, omitDids, clearLibrary, expiresSoon, grantKey, knownHandles, parseRecord, recordGrant, emptyVaultStatus, readProblem, startVaultApp, vaultLibrary,
 } from './vault-app.mjs';
 import { listVaults } from './vault-fetch.mjs';
 import { reassemble, resolve } from './vault-reassemble.mjs';
@@ -152,12 +152,13 @@ function fakeModules({ onList } = {}) {
       const reader = {
         get closed() { return closed; },
         close() { closed = true; log.push('close'); },
-        getRecord: async () => { if (closed) throw Object.assign(new Error('closed'), { code: 'closed' }); log.push('info'); return { value: { name: 'Notes' } }; },
+        getRecord: async () => { throw new Error('getRecord is not used'); },
         listRecords: async (_space, collection) => {
           if (closed) throw Object.assign(new Error('closed'), { code: 'closed' });
           log.push('list ' + collection);
           await onList?.(collection);
           if (closed) throw Object.assign(new Error('closed'), { code: 'closed' });
+          if (collection === 'ink.fieldnotes.info') return [{ repo: viewer, rkey: 'self', value: { $type: 'ink.fieldnotes.info', name: 'Notes' } }];
           if (collection === 'ink.fieldnotes.page') return [{ repo: viewer, rkey: 'p', value: { $type: 'ink.fieldnotes.page', title: 'Secret plans' } }];
           return [{ repo: viewer, rkey: 'b', value: { $type: 'ink.fieldnotes.block', page: 'p', pos: 'a', text: 'fixture-marker' } }];
         },
@@ -295,8 +296,8 @@ test('choosing another vault while the first is loading: the later choice wins',
   recordGrant(store);
   const reader = (title, wait) => ({
     close() {},
-    getRecord: async () => ({ value: { name: title } }),
-    listRecords: async () => { await wait; return [{ repo: viewer, rkey: title, value: { $type: 'ink.fieldnotes.page', title } }]; },
+    getRecord: async () => { throw new Error('getRecord is not used'); },
+    listRecords: async (_space, collection) => { if (collection === 'ink.fieldnotes.info') return []; await wait; return [{ repo: viewer, rkey: title, value: { $type: 'ink.fieldnotes.page', title } }]; },
   });
   const modules = {
     listVaults: async () => [vault, second],
@@ -337,4 +338,44 @@ test('a sign-out broadcast while the page is still asking who is signed in is no
   session.resolve({ ok: true, json: async () => ({ did: viewer, handle: 'me.example', features: { vaultReader: true } }) });
   await running;
   assert.equal(loaded, false, 'the OAuth library is never loaded');
+});
+
+test('an empty vault says why, in counts only, and an unreadable name says so', async () => {
+  const vaults = ['a', 'b', 'c', 'd'].map(k => 'at:space/' + viewer + '/ink.fieldnotes.vault/' + k);
+  const pages = {
+    // vlpds answers an empty repo with 200 {"records":[]}, and its info with 400 RecordNotFound.
+    [vaults[0]]: { info: () => Promise.reject(Object.assign(new Error('http'), { code: 'http', status: 400, step: 'records' })), read: 0, kept: [] },
+    [vaults[1]]: { info: async () => [{ repo: viewer, rkey: 'other', value: { $type: 'ink.fieldnotes.info', name: 'Not self' } }], read: 3, kept: [{ repo: viewer, rkey: 'gone', value: { $type: 'ink.fieldnotes.page', title: 'x', deleted: true } }] },
+    [vaults[2]]: { info: async () => [{ repo: viewer, rkey: 'self', value: { $type: 'ink.fieldnotes.info' } }], read: 0, kept: [] },
+    [vaults[3]]: { info: async () => [{ repo: viewer, rkey: 'self', value: { $type: 'ink.fieldnotes.info', name: '  Garden  ' } }], read: 0, kept: [] },
+  };
+  const modules = {
+    ...fakeModules().modules,
+    listVaults: async () => vaults,
+    getVaultReader: async ({ space }) => ({
+      close() {},
+      getRecord: async () => { throw Object.assign(new Error('mac'), { code: 'http', status: 400 }); },
+      listRecords: async (_space, collection, tally) => { if (collection === 'ink.fieldnotes.info') return pages[space].info(); tally.read = pages[space].read; tally.kept = pages[space].kept.length; return pages[space].kept; },
+    }),
+  };
+  const doc = fakeDoc();
+  const library = vaultLibrary({ doc, session: {}, viewer: { did: viewer }, storage: storage(), modules, random: () => 'n' });
+  await library.open();
+  assert.deepEqual(doc.getElementById('vault-choice').children.slice(1).map(o => o.textContent),
+    ['Untitled vault (name: http 400 at records)', 'Untitled vault (name: none set)', 'Untitled vault (name: none set)', 'Garden']);
+  await library.showVault(vaults[0]);
+  assert.equal(doc.getElementById('vault-status').textContent, 'This vault has no pages yet (0 page records).');
+  await library.showVault(vaults[1]);
+  assert.equal(doc.getElementById('vault-status').textContent, 'No pages to show: read 3 page records, dropped 2, deleted 1.');
+});
+
+test('read problems and empty-vault counts are fixed tags, never a message or a body', () => {
+  const secret = 'did:plc:' + 'z'.repeat(24) + ' <b>body</b>';
+  assert.equal(readProblem(Object.assign(new Error(secret), { code: 'http', status: 404, step: 'records' })), 'http 404 at records');
+  assert.equal(readProblem(Object.assign(new Error('x'), { code: secret, status: secret, step: secret })), 'error');
+  assert.equal(readProblem(new TypeError(secret)), 'error');
+  assert.equal(readProblem({ code: 'bad_response', status: 99 }), 'bad_response');
+  assert.equal(emptyVaultStatus({}, 0), 'This vault has no pages yet (0 page records).');
+  assert.equal(emptyVaultStatus({ read: 1, kept: 0 }, 0), 'No pages to show: read 1 page record, dropped 1, deleted 0.');
+  assert.equal(emptyVaultStatus({ read: secret, kept: secret }, 0), 'This vault has no pages yet (0 page records).');
 });
