@@ -109,6 +109,21 @@ test('round-trips fieldnotes.mjs conversion of a synthetic document', () => {
   assert.deepEqual(once.sources[0].warnings, []);
 });
 
+test('record text cannot inject Markdown structure or escape link targets', () => {
+  const space = 'at:space/' + A + '/social.crate.experimental.documents/demo';
+  const conv = md => plan({ space, documents: [{ uri: space + '/' + A + '/social.crate.experimental.document/3n4tmyebor7v2',
+    authorDid: A, cid: 'bafy' + 'a'.repeat(55), path: 'x.md', markdown: md, createdAt: T }] });
+  const texts = ['safe\n# injected\n- list\n> quote\n---\n2. num\n    code', '1) start', '    indented', '&amp; <b>x</b>', '+ plus'];
+  const r = reassemble({ pages: [pageRec(A, { title: 'Title\n\n## Forged' })],
+    blocks: texts.map((text, i) => blk({ pos: 'p' + i, text })), page: 'pg' });
+  assert.equal(r.markdown.split('\n')[0], '# Title \\#\\# Forged');
+  const back = conv(r.markdown).records.filter(x => x.value.$type === K).map(x => [x.value.kind, x.value.text]);
+  assert.deepEqual(back, texts.map(t => ['paragraph', t]));
+  assert.match(render([blk({ kind: 'heading1', text: 'C #' })]).markdown, /## C \\#\n/);
+  const link = render([blk({ text: 'x', facets: [f(0, 1, ft('pageLink', { page: '../../secret', block: 'a/b' }))] })]);
+  assert.match(link.markdown, /\[x\]\(\.\/\.\.%2F\.\.%2Fsecret\.md#block-a%2Fb\)/);
+});
+
 test('render-only: module has no imports and does no I/O', () => {
   const src = readFileSync(new URL('./vault-reassemble.mjs', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '');
   assert.ok(!/^\s*import\b|\bimport\s*\(|\bimport\.meta\b|\brequire\s*\(/m.test(src), 'no imports allowed');

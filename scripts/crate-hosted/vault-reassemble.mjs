@@ -41,7 +41,7 @@ export function resolve(records) {
   return shown;
 }
 
-const escapeText = s => s.replace(/[\\`*_[\]<>~]/g, '\\$&');
+const escapeText = s => s.replace(/[\\`*_[\]<>~&]/g, '\\$&');
 const escapeHref = s => s.replace(/[\s()<>\\]/g, c => encodeURIComponent(c));
 
 // Facets to inline Markdown. Byte offsets are UTF-8; slices that are out of
@@ -62,8 +62,8 @@ function inline(text, facets, opts, warn) {
         spans.push({ s, e, kind, close: '](' + escapeHref(feat.uri) + ')', open: '[' });
       else if (kind === 'pageLink' && typeof feat.page === 'string') {
         if (feat.vault) { warn('link to another vault kept as text'); continue; }
-        const href = (opts.pageHref?.(feat.page) ?? './' + feat.page + '.md') +
-          (typeof feat.block === 'string' ? '#block-' + feat.block : '');
+        const href = (opts.pageHref?.(feat.page) ?? './' + encodeURIComponent(feat.page) + '.md') +
+          (typeof feat.block === 'string' ? '#block-' + encodeURIComponent(feat.block) : '');
         spans.push({ s, e, kind, open: '[', close: '](' + escapeHref(href) + ')' });
       } else if (kind === 'mention') spans.push({ s, e, kind, replace: true, did: String(feat.did ?? '') });
       else warn('unknown facet kept as text');
@@ -103,7 +103,10 @@ function inline(text, facets, opts, warn) {
     return out + plain(pos, to);
   };
   const out = render(0, bytes.length, roots);
-  return out.replace(/\n/g, '  \n');
+  // Block syntax and indentation at the start of any line stay text.
+  return out.replace(/(^|\n)([ \t]*)(?:([#>+=|-])|(\d+)([.)]))?/g, (_, nl, sp, mark, num, dot) =>
+    nl + sp.replace(/[ \t]/g, c => (c === ' ' ? '&#32;' : '&#9;')) +
+    (mark ? '\\' + mark : num ? num + '\\' + dot : '')).replace(/\n/g, '  \n');
 }
 
 function fence(text) {
@@ -151,14 +154,14 @@ export function reassemble({ pages, blocks, page, handles, pageHref }) {
       const body = inline(text, v.facets, opts, warn);
       const pad = '    '.repeat(indent);
       if (kind === 'heading1' || kind === 'heading2' || kind === 'heading3')
-        line = '#'.repeat(Number(kind.slice(-1)) + 1) + ' ' + body.replace(/ {2}\n/g, ' ');
+        line = '#'.repeat(Number(kind.slice(-1)) + 1) + ' ' + body.replace(/ {2}\n/g, ' ').replace(/#+(\s*)$/, m => m.replace(/#/g, '\\#'));
       else if (kind === 'bullet') line = pad + '- ' + body.replace(/\n/g, '\n' + pad + '  ');
       else if (kind === 'numbered') line = pad + '1. ' + body.replace(/\n/g, '\n' + pad + '   ');
       else if (kind === 'todo') line = pad + '- [' + (v.checked === true ? 'x' : ' ') + '] ' + body.replace(/\n/g, '\n' + pad + '  ');
       else if (kind === 'quote' || kind === 'callout') {
         if (kind === 'callout') warn('callout rendered as quote');
         line = '> ' + body.replace(/\n/g, '\n> ');
-      } else line = body.replace(/^(\s*)([#>+=-]|\d+[.)])/, '$1\\$2');
+      } else line = body;
     }
     const quoteKind = k => k === 'quote' || k === 'callout';
     const sep = prev === null ? '' : LIST.has(prev) && LIST.has(kind) ? '\n'
@@ -166,7 +169,7 @@ export function reassemble({ pages, blocks, page, handles, pageHref }) {
     parts.push(sep + line);
     prev = kind;
   }
-  const head = title ? '# ' + escapeText(title) : '';
+  const head = title.trim() ? '# ' + escapeText(title.replace(/\s+/g, ' ').trim()).replace(/#/g, '\\#') : '';
   const bodyMd = parts.join('');
   const markdown = head && bodyMd ? head + '\n\n' + bodyMd + '\n' : (head || bodyMd) + (head || bodyMd ? '\n' : '');
   return { title, markdown, warnings: [...warnings] };
