@@ -90,7 +90,7 @@ function richText(inline, doc, ids, warnings) {
 // plain, single- or double-quoted (no escapes) items. Anchors, aliases, tags
 // and nesting are never interpreted; anything outside that grammar, any other
 // key or a block over the size cap keeps the frontmatter as a yaml code block.
-const FRONTMATTER_MAX = 8192;
+const FRONTMATTER_MAX = 8192, BLOCK_MAX = 100000;
 // Plain scalars a YAML loader might not read as strings: the core schema plus
 // looser number and date forms. Erring towards rejection only keeps the YAML.
 const notString = /^(?:~|null|Null|NULL|true|True|TRUE|false|False|FALSE|[-+]?(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:[eE][-+]?\d+)?|[-+]?0[xX][\da-fA-F_]+|[-+]?0[oO][0-7_]+|[-+]?0[bB][01_]+|\d{4}-\d\d?-\d\d?(?:[Tt ].*)?|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$/;
@@ -163,9 +163,19 @@ export function frontmatter(markdown, warnings) {
   if (!close) return { body: markdown };
   const inner = markdown.slice(open[0].length, open[0].length + close.index);
   const body = markdown.slice(open[0].length + close.index + close[0].length);
+  // Kept verbatim, split into as many code blocks as the block size limit needs.
   const keep = () => {
     warnings.add('frontmatter not converted');
-    return { kind: 'code', text: inner, lang: 'yaml' };
+    const parts = [];
+    let part = '', size = 0;
+    for (const ch of inner) {
+      const n = bytes(ch);
+      if (size + n > BLOCK_MAX) { parts.push(part); part = ''; size = 0; }
+      part += ch;
+      size += n;
+    }
+    parts.push(part);
+    return parts.map(text => ({ kind: 'code', text, lang: 'yaml' }));
   };
   if (bytes(open[0]) + bytes(inner) + bytes(close[0]) > FRONTMATTER_MAX) return { body, literal: keep() };
   const lines = inner.split(/\r\n|\r|\n/);
@@ -336,11 +346,11 @@ export function plan({ space, documents }) {
       value: { $type: collection, ...fields, clock: 1, updatedAt: createdAt } });
     const front = frontmatter(markdown, warnings);
     const { title, blocks } = drafts({ markdown: front.body, path }, ids, warnings);
-    if (front.literal) blocks.unshift(front.literal);
+    if (front.literal) blocks.unshift(...front.literal);
     add(page, id, { title: title ?? path, pos: pos(i), createdAt, ...(front.aliases ? { aliases: front.aliases } : {}) });
     if (markdown && !blocks.length) warnings.add('source only');
     blocks.forEach((draft, j) => {
-      if (bytes(draft.text) > 100000 || draft.facets?.length > 2000) fail();
+      if (bytes(draft.text) > BLOCK_MAX || draft.facets?.length > 2000) fail();
       add(block, allocate(uri + '/' + cid + '/' + j), { ...draft, page: id, pos: pos(j) });
     });
     return { uri, cid, authorDid, markdown, path, createdAt, page: id, warnings: [...warnings] };

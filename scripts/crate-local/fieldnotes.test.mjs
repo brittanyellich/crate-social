@@ -252,6 +252,15 @@ test('frontmatter: oversize blocks are kept unparsed, and only a leading key blo
   assert.equal(r.page.aliases, undefined);
   assert.deepEqual(r.blocks.map(b => [b.kind, b.text]), [['code', big]]);
   assert.deepEqual(r.warnings, ['frontmatter not converted']);
+  // Beyond one block's size limit it is split, never rejected.
+  const huge = 'aliases: [A]\n' + 'é: ' + 'é'.repeat(60000) + '\n' + 'x: y\n'.repeat(5000);
+  const split = convert('---\n' + huge + '\n---\n# Title\n');
+  assert.equal(split.page.title, 'Title');
+  assert.equal(split.page.aliases, undefined);
+  assert.deepEqual(split.warnings, ['frontmatter not converted']);
+  assert.equal(split.blocks.length, 2);
+  assert.ok(split.blocks.every(b => b.lang === 'yaml' && Buffer.byteLength(b.text) <= 100000));
+  assert.equal(split.blocks.map(b => b.text).join(''), huge);
   const fits = 'aliases: [A]\n#' + 'x'.repeat(8192 - 23);
   assert.deepEqual(convert('---\n' + fits + '\n---\nx').page.aliases, ['A']);
   assert.equal(convert('---\n' + fits + 'x\n---\nx').page.aliases, undefined);
