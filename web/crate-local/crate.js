@@ -665,6 +665,10 @@ earlyCrates?.catch(() => {});
 const returnRefreshMs = 60_000;
 let cratesLoadedAt = 0;
 
+function sharedTitle(crate) {
+  return crate.write === true ? 'Shared with you · you can read and add documents' : 'Shared with you · read only';
+}
+
 async function loadCrates() {
   const current = ++directoryRequest;
   cratesLoadedAt = Date.now();
@@ -709,7 +713,7 @@ function renderCrates(crates) {
       const tag = document.createElement('span');
       tag.className = 'shared';
       tag.textContent = 'Shared';
-      tag.title = 'Shared with you · you can read and add documents';
+      tag.title = sharedTitle(crate);
       entry.append(tag);
     }
     if (crate.space === selectedSpace) {
