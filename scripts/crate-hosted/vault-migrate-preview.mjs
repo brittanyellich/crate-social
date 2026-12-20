@@ -105,6 +105,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       // No vault chosen is kept too, so the default does not come back.
       map[crate.space] = chosen ?? '';
       try { storage?.setItem(mappingKey, JSON.stringify(map)); } catch {}
+      if (crate === previewed) previewedRef = chosen;
       // A changed target undoes any review and changes the vault to allow.
       done = '';
       showGrantTarget();
@@ -164,13 +165,17 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
   }
 
   // The one crate whose preview is showing: the crate the next steps use.
+  // Its target, as shown in this page: storage written elsewhere never
+  // changes it.
   let previewed;
+  let previewedRef;
   const run = async () => {
     const at = ++generation;
     const results = el('migrate-results');
     results.replaceChildren();
     selects.length = 0;
     previewed = undefined;
+    previewedRef = undefined;
     showGrantTarget();
     showCopyReview();
     const value = el('migrate-crate').value;
@@ -197,6 +202,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
           try { storage?.setItem(mappingKey, JSON.stringify(map)); } catch {}
         }
         previewed = crate;
+        previewedRef = ref;
       }
       status('Preview only. Nothing was copied or changed.');
       showGrantTarget();
@@ -426,7 +432,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
   // if it is one of the owner's listed vaults; Review then needs this load's
   // grant for exactly that vault's skey.
   const mappedVault = crate => {
-    const ref = shownVaultRef(crate);
+    const ref = crate && crate === previewed ? previewedRef : undefined;
     const vault = ref && grantVaults().find(v => v.ref === ref);
     return vault && { ...vault, skey: vaultKey(vault.ref) };
   };
