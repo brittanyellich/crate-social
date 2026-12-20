@@ -12,7 +12,8 @@ import { createHostedWorkspace, readSpace, reasonCode, WorkspaceError } from './
 import { vaultStore, VaultError } from './vaults.mjs';
 import { accessChangedHook, createCrateIndexer } from './crate-indexer.mjs';
 import { capClientRegistrations, mcpRoutes } from './mcp.mjs';
-import { vaultReaderEnabledFor } from './vault-reader-flag.mjs';
+import { sessionRoute } from './session-route.mjs';
+import { vaultReaderRoutes } from './vault-routes.mjs';
 
 // How long a successful access check is reused for the same viewer and Space.
 // A removal made outside this server (on the PDS or Group Host) takes effect
@@ -127,6 +128,7 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
   router.use('/oauth', urlencoded({ extended: false, limit: '4kb' }));
   router.use(oauth.router);
   router.use(discoveryRoutes({ viewer: oauth.viewer, discovery }));
+  router.use(await vaultReaderRoutes({ viewerOf: oauth.viewer }));
   const person = async did => {
     const [handle, profile, agent] = await Promise.all([handles(did), handles.profile(did), agentOf(did)]);
     return { did, handle, ...profile, ...agent };
@@ -211,11 +213,7 @@ export async function createHostedCrateRouter({ origin, keys, storage, entries, 
     res.set('Cache-Control', 'private, no-store');
     next();
   });
-  router.get('/api/session', async (req, res) => {
-    const viewer = await oauth.viewer(req);
-    if (!viewer) return res.status(401).json({ error: 'Sign in to see your Crates.' });
-    return res.json({ did: viewer.did, handle: viewer.handle, ...(await handles.profile(viewer.did)), ...(await agentOf(viewer.did)), canCreateCommunity: groupHosts.length > 0, ...(indexer && { indexedSearch: true }), features: { vaultReader: vaultReaderEnabledFor(viewer.did) } });
-  });
+  router.get('/api/session', sessionRoute({ viewerOf: oauth.viewer, profileOf: handles.profile, agentOf, canCreateCommunity: groupHosts.length > 0, indexedSearch: Boolean(indexer) }));
   router.post('/api/operations/:name', operationBody, async (req, res) => {
     if (req.headers.origin !== origin) return res.sendStatus(403);
     const viewer = await oauth.viewer(req);

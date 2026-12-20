@@ -176,10 +176,14 @@ test('render-only: module has no imports and does no I/O', () => {
 
 test('render-only: nothing in crate-hosted imports the module except its test', () => {
   const dir = new URL('./', import.meta.url);
-  const importers = readdirSync(dir, { recursive: true })
+  const sources = readdirSync(dir, { recursive: true })
     .filter(p => /\.m?[jt]s$/.test(p) && !p.split(/[\\/]/).includes('node_modules'))
-    .filter(p => /vault-reassemble/.test(readFileSync(new URL(p, dir), 'utf8')) && p !== 'vault-reassemble.mjs');
-  assert.deepEqual(importers, ['vault-reassemble.test.mjs']);
+    .map(p => [p, readFileSync(new URL(p, dir), 'utf8')]);
+  // The only other file that names it is the owner-gated route, which reads its bytes to serve them.
+  const naming = sources.filter(([p, src]) => /vault-reassemble/.test(src) && p !== 'vault-reassemble.mjs').map(([p]) => p).sort();
+  assert.deepEqual(naming, ['vault-reassemble.test.mjs', 'vault-routes.mjs', 'vault-routes.test.mjs']);
+  const importing = sources.filter(([, src]) => /\bimport\b[^;]*vault-reassemble|\bimport\s*\([^)]*vault-reassemble|\brequire\s*\([^)]*vault-reassemble/.test(src)).map(([p]) => p);
+  assert.deepEqual(importing, ['vault-reassemble.test.mjs']);
 });
 
 test('record text renders as the same visible text, with no markup, in the app renderer', () => {
