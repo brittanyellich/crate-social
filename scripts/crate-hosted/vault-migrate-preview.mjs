@@ -106,6 +106,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       map[crate.space] = chosen ?? '';
       try { storage?.setItem(mappingKey, JSON.stringify(map)); } catch {}
       // A changed target undoes any review and changes the vault to allow.
+      done = '';
       showGrantTarget();
       showCopyReview();
     });
@@ -191,7 +192,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
         const crate = chosen[0];
         const ref = shownVaultRef(crate);
         const map = readMapping(storage);
-        if (ref && map[crate.space] === undefined) {
+        if (ref && map[crate.space] !== ref) {
           map[crate.space] = ref;
           try { storage?.setItem(mappingKey, JSON.stringify(map)); } catch {}
         }
