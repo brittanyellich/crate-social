@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { containerEnv } from './container-env.mjs';
+import { migrationConfig, migrationInvalidMarker } from '../../scripts/crate-hosted/migration-config.mjs';
 
 // Synthetic identifiers and secrets only.
 const plcOwner = 'did:plc:' + 'a'.repeat(24);
@@ -82,17 +83,40 @@ test('the vault reader and the index flags are independent', () => {
   assertQuiet(logs[0], owners);
 });
 
-test('migration lists pass only with the vault reader on, each dropped whole on any bad entry, never logged', () => {
+test('migration lists pass only with the vault reader on, each replaced whole by the invalid marker on any bad entry, never logged', () => {
   const space = 'at:space/' + plcOwner + '/social.crate.experimental.documents/demo';
   const on = { CRATE_VAULT_READER: '1', CRATE_VAULT_READER_OWNERS: plcOwner };
   const lists = { CRATE_MIGRATION_AUTHORS: plcOther, CRATE_MIGRATION_EXCLUDED_CRATES: space };
   assert.deepEqual(run(lists).out, today);
   assert.deepEqual(run({ ...on, ...lists }).out, { ...today, ...on, ...lists });
   const bad = run({ ...on, CRATE_MIGRATION_AUTHORS: plcOther + ',' + webOwner, CRATE_MIGRATION_EXCLUDED_CRATES: space + ',Secret crate' });
-  assert.deepEqual(bad.out, { ...today, ...on });
+  assert.deepEqual(bad.out, { ...today, ...on, CRATE_MIGRATION_AUTHORS: migrationInvalidMarker, CRATE_MIGRATION_EXCLUDED_CRATES: migrationInvalidMarker });
+  // The container sees both as invalid, not unset: owner-only authors, copy blocked.
+  assert.deepEqual(migrationConfig(bad.out), { authors: [], authorsValid: false, excludedCrates: [], exclusionsValid: false, ready: false });
   assert.equal(bad.logs.length, 2);
+  for (const value of [bad.out.CRATE_MIGRATION_AUTHORS, bad.out.CRATE_MIGRATION_EXCLUDED_CRATES]) {
+    assert.ok(!value.includes('did:') && !value.includes('Secret') && !value.includes('demo') && !value.includes('at:space'));
+  }
   for (const line of bad.logs) {
     assertQuiet(line, plcOther + ',' + webOwner);
     assert.ok(!line.includes('Secret crate') && !line.includes('demo'));
+  }
+});
+
+test('the marker never carries the value, whatever the bad list holds', () => {
+  const on = { CRATE_VAULT_READER: '1', CRATE_VAULT_READER_OWNERS: plcOwner };
+  for (const value of ['Secret crate', plcOther + ',junk', 'at:space/' + plcOwner + '/x/y', migrationInvalidMarker + ',' + plcOther]) {
+    const { out, logs } = run({ ...on, CRATE_MIGRATION_AUTHORS: value, CRATE_MIGRATION_EXCLUDED_CRATES: value });
+    assert.equal(out.CRATE_MIGRATION_AUTHORS, migrationInvalidMarker);
+    assert.equal(out.CRATE_MIGRATION_EXCLUDED_CRATES, migrationInvalidMarker);
+    for (const line of logs) assertQuiet(line, value);
+  }
+});
+
+test('the owners secret still fails closed, with valid migration lists set too', () => {
+  const lists = { CRATE_MIGRATION_AUTHORS: plcOther, CRATE_MIGRATION_EXCLUDED_CRATES: 'at:space/' + plcOwner + '/social.crate.experimental.documents/demo' };
+  for (const owners of [undefined, '', plcOwner + ',alice.example', 'junk']) {
+    const { out } = run({ CRATE_VAULT_READER: '1', CRATE_VAULT_READER_OWNERS: owners, ...lists });
+    assert.deepEqual(out, today, String(owners));
   }
 });

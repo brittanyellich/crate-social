@@ -191,7 +191,8 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       if (split.excluded.length) notes.append(make('li', 'Excluded by configuration: ' + split.excluded.map(crate => crate.name).join(', ')));
       if (config.authorsValid && !config.authors.length) notes.append(make('li', 'No approved-author list is set, so every doc by someone else counts as skipped.'));
       if (!config.authorsValid) notes.append(make('li', 'The approved-author list is missing or invalid, so every doc by someone else counts as skipped.'));
-      if (!config.exclusionsValid) notes.append(make('li', 'The crate exclusion list is invalid, so no crate is excluded.'));
+      if (!config.exclusionsValid) notes.append(make('li', 'The crate exclusion list is invalid, so no crate is excluded from this preview.'));
+      if (!modulesLoaded.migrationReady(config)) notes.append(make('li', 'Copy is blocked until the exclusion list is set and valid.'));
       el('migrate-preview').hidden = false;
     } catch {
       status('The migration preview is unavailable.');

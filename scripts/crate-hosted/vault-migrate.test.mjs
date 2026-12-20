@@ -10,7 +10,7 @@ import MarkdownIt from '../crate-local/node_modules/markdown-it/dist/browser/mar
 import { headingId } from '../../web/crate-local/doc-links.js';
 import { fieldnotesConverter } from '../crate-local/fieldnotes-core.mjs';
 import { plan as nodePlan, localPath } from '../crate-local/fieldnotes.mjs';
-import { migrationConfig, migrationAuthors, migrationExclusions } from './migration-config.mjs';
+import { migrationConfig, migrationAuthors, migrationExclusions, migrationInvalidMarker, migrationReady } from './migration-config.mjs';
 import {
   classifyDocument, defaultVault, documentAuthor, migratableCrates, previewCrate, sha256, warningCategories,
 } from './vault-migrate-count.mjs';
@@ -71,7 +71,33 @@ test('migration config: did:plc and space refs only, one bad entry empties the l
   assert.deepEqual(migrationExclusions(space), { list: [space], valid: true });
   assert.deepEqual(migrationExclusions(space + ',Some crate name'), { list: [], valid: false });
   assert.deepEqual(migrationConfig({ CRATE_MIGRATION_AUTHORS: agent, CRATE_MIGRATION_EXCLUDED_CRATES: space }),
-    { authors: [agent], authorsValid: true, excludedCrates: [space], exclusionsValid: true });
+    { authors: [agent], authorsValid: true, excludedCrates: [space], exclusionsValid: true, ready: true });
+});
+
+test('migrationReady: copy is blocked unless the exclusion list is set, valid and non-empty', () => {
+  const authors = { CRATE_MIGRATION_AUTHORS: agent };
+  const cases = {
+    unset: {},
+    empty: { CRATE_MIGRATION_EXCLUDED_CRATES: '' },
+    'only commas': { CRATE_MIGRATION_EXCLUDED_CRATES: ' , ' },
+    invalid: { CRATE_MIGRATION_EXCLUDED_CRATES: space + ',Some crate name' },
+    marker: { CRATE_MIGRATION_EXCLUDED_CRATES: migrationInvalidMarker },
+  };
+  for (const [name, env] of Object.entries(cases)) {
+    const config = migrationConfig({ ...authors, ...env });
+    assert.equal(config.ready, false, name);
+    assert.equal(migrationReady(config), false, name);
+  }
+  assert.equal(migrationConfig({ CRATE_MIGRATION_EXCLUDED_CRATES: migrationInvalidMarker }).exclusionsValid, false);
+  assert.equal(migrationReady(migrationConfig({ ...authors, CRATE_MIGRATION_EXCLUDED_CRATES: space })), true, 'valid');
+  assert.equal(migrationReady(migrationConfig({ CRATE_MIGRATION_EXCLUDED_CRATES: space })), true, 'no author list is valid: owner only');
+  assert.equal(migrationReady(migrationConfig({ CRATE_MIGRATION_AUTHORS: migrationInvalidMarker, CRATE_MIGRATION_EXCLUDED_CRATES: space })), false, 'invalid authors');
+  for (const bad of [undefined, null, {}, { exclusionsValid: true, excludedCrates: [space] }, { exclusionsValid: 'true', excludedCrates: [space], authorsValid: true }]) {
+    assert.equal(migrationReady(bad), false, JSON.stringify(bad));
+  }
+  // Invalid authors stay owner-only.
+  const config = migrationConfig({ CRATE_MIGRATION_AUTHORS: migrationInvalidMarker, CRATE_MIGRATION_EXCLUDED_CRATES: space });
+  assert.deepEqual(classifyDocument({ space, ownerDid: owner, doc: doc('a.md', agent, ''), ...config }), ['outsideAuthor']);
 });
 
 test('classifyDocument: the owner and approved authors copy, by the record’s own author', () => {
@@ -298,7 +324,7 @@ test('migration config and preview modules: only for an allowlisted owner', asyn
       assert.match(res.headers['content-security-policy'], /trusted-types crate-markdown/);
     }
     assert.deepEqual(JSON.parse((await server.get(vaultMigrationConfigPath, owner)).body),
-      { authors: [agent], authorsValid: true, excludedCrates: [space], exclusionsValid: true });
+      { authors: [agent], authorsValid: true, excludedCrates: [space], exclusionsValid: true, ready: true });
   } finally {
     await server.close();
   }
@@ -308,4 +334,29 @@ test('migration config and preview modules: only for an allowlisted owner', asyn
   } finally {
     await off.close();
   }
+});
+
+test('preview notices: unset, empty or invalid exclusions say copy is blocked; a valid list does not', async () => {
+  const count = await import('./vault-migrate-count.mjs');
+  const notesFor = async env => {
+    const config = migrationConfig(env);
+    const win = {
+      localStorage: { getItem: () => null, setItem() {} },
+      fetch: async url => ({ ok: true, json: async () => (url === '/app/vault-migration-config' ? config : { crates: [{ space, name: 'Demo', mode: 'owned' }] }) }),
+    };
+    const page = fakeDoc();
+    await migratePreview({ doc: page, win, viewer: { did: owner }, omitDids, modules: { ...count, md, converter } }).open();
+    return page.getElementById('migrate-notes').textContent;
+  };
+  const blocked = /Copy is blocked until the exclusion list is set and valid\./;
+  for (const env of [{}, { CRATE_MIGRATION_EXCLUDED_CRATES: '' }, { CRATE_MIGRATION_EXCLUDED_CRATES: migrationInvalidMarker }]) {
+    assert.match(await notesFor({ CRATE_MIGRATION_AUTHORS: agent, ...env }), blocked, JSON.stringify(env));
+  }
+  const invalid = await notesFor({ CRATE_MIGRATION_AUTHORS: agent, CRATE_MIGRATION_EXCLUDED_CRATES: migrationInvalidMarker });
+  assert.match(invalid, /exclusion list is invalid/);
+  assert.doesNotMatch(invalid, /!invalid/);
+  const badAuthors = await notesFor({ CRATE_MIGRATION_AUTHORS: migrationInvalidMarker, CRATE_MIGRATION_EXCLUDED_CRATES: space });
+  assert.match(badAuthors, /approved-author list is missing or invalid/);
+  assert.match(badAuthors, blocked);
+  assert.doesNotMatch(await notesFor({ CRATE_MIGRATION_AUTHORS: agent, CRATE_MIGRATION_EXCLUDED_CRATES: space }), blocked);
 });

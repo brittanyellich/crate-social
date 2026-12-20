@@ -192,6 +192,15 @@ export function previewCrate({ converter, md, space, ownerDid, documents, author
   };
 }
 
+// The guard the copy step (M3) must pass before it writes anything: true only
+// when the exclusion list is set, valid and non-empty, and the author list is
+// valid. Unset, empty or invalid exclusions block the copy, so a crate meant
+// to be excluded can never be migrated by a bad or missing secret.
+export function migrationReady(config) {
+  return config?.exclusionsValid === true && Array.isArray(config.excludedCrates) && config.excludedCrates.length > 0 &&
+    config.excludedCrates.every(entry => typeof entry === 'string' && entry.length > 0) && config.authorsValid === true;
+}
+
 // Which crates the preview covers: every crate the viewer can write (owned,
 // or shared with write access), never a FieldNotes vault, minus the
 // configured exclusions (by space ref). Excluded crates are listed apart.

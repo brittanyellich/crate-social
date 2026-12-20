@@ -63,4 +63,9 @@ and adds no OAuth scope. Document content never leaves the browser.
 org-author rule the copy step will reuse. It checks each record's own author
 (its repo) against the owner and `CRATE_MIGRATION_AUTHORS`, and fails closed.
 `CRATE_MIGRATION_EXCLUDED_CRATES` lists crate space refs to leave out. Both
-are optional secrets; one bad entry empties a list.
+are optional secrets. One bad entry makes a whole list invalid; the container
+then gets a fixed invalid marker instead of the value, so it reports the list
+as invalid rather than unset. Invalid authors leave only the owner in-org.
+`migrationReady` (the guard the copy step must pass) is false unless the
+exclusion list is set, valid and non-empty and the author list is valid; the
+preview then says copy is blocked.

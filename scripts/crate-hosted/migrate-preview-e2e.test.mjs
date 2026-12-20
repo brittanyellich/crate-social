@@ -119,6 +119,7 @@ test('migration preview: one crate and all crates, zero CSP/TT violations, no wr
     await page.waitForSelector('#migrate-preview:not([hidden])');
     assert.deepEqual(await page.locator('#migrate-crate option').allTextContents(), ['Choose a crate…', 'All crates (2)', 'Demo', 'Empty crate']);
     assert.match(await page.textContent('#migrate-notes'), /Excluded by configuration: Skip me/);
+    assert.doesNotMatch(await page.textContent('#migrate-notes'), /Copy is blocked/);
 
     // One crate.
     await page.selectOption('#migrate-crate', { label: 'Demo' });

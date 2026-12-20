@@ -3,7 +3,7 @@
 // the index stays off (fail closed) and the reason is logged. The vault reader
 // flag works the same way (vaultReaderEnv below).
 import { vaultReaderFlagOn, vaultReaderOwners } from '../../scripts/crate-hosted/vault-reader-flag.mjs';
-import { migrationAuthors, migrationExclusions } from '../../scripts/crate-hosted/migration-config.mjs';
+import { migrationAuthors, migrationExclusions, migrationInvalidMarker } from '../../scripts/crate-hosted/migration-config.mjs';
 
 export function containerEnv(env, { vault, index }, log = console.error) {
   const out = {
@@ -43,13 +43,17 @@ function vaultReaderEnv(env, log) {
 }
 
 // The migration preview's private lists (migration-config.mjs) reach the
-// container only with the vault reader on, and each only when every entry is
-// valid. A bad list is dropped whole; the log gives the reason, never a value.
+// container only with the vault reader on. A list with any bad entry is
+// replaced whole by the fixed invalid marker, so the container reports it as
+// invalid rather than unset; the log gives the reason, never a value.
 function migrationEnv(env, log) {
   const out = {};
   for (const [name, parse] of [['CRATE_MIGRATION_AUTHORS', migrationAuthors], ['CRATE_MIGRATION_EXCLUDED_CRATES', migrationExclusions]]) {
     const { list, valid } = parse(env[name]);
-    if (!valid) log('Migration preview: ' + name + ' has an invalid entry, so the whole list is ignored.');
+    if (!valid) {
+      out[name] = migrationInvalidMarker;
+      log('Migration preview: ' + name + ' has an invalid entry, so the whole list is marked invalid.');
+    }
     else if (list.length) out[name] = list.join(',');
   }
   return out;
