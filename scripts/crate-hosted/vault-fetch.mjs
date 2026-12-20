@@ -79,8 +79,11 @@ const sameSpace = (a, b) => a.did === b.did && a.type === b.type && a.skey === b
 // Only application/json, unless the caller names other JSON types: the PLC
 // directory serves DID documents as application/did+ld+json.
 const jsonOnly = Object.freeze(['application/json']);
-export const didDocumentTypes = Object.freeze(['application/json', 'application/did+ld+json']);
-export async function readCapped(response, parseJson = JSON.parse, types = jsonOnly) {
+const didDocumentTypes = Object.freeze(['application/json', 'application/did+ld+json']);
+export function readCapped(response, parseJson = JSON.parse) {
+  return readCappedAs(response, parseJson, jsonOnly);
+}
+async function readCappedAs(response, parseJson, types) {
   const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
   const declared = Number(response.headers.get('content-length'));
   if (!types.includes(type) || declared > maxResponseBytes) {
@@ -149,7 +152,7 @@ const isObject = value => value !== null && typeof value === 'object' && !Array.
 // origin: no custom or second host is ever contacted.
 export async function resolvePds({ did, sessionPds, fetch, parseJson, signal }) {
   if (!didPlc.test(did)) fail('host');
-  const doc = await readCapped(await call(() => fetch(plcDirectory + '/' + did, { ...cors('GET'), ...(signal && { signal }) })), parseJson, didDocumentTypes);
+  const doc = await readCappedAs(await call(() => fetch(plcDirectory + '/' + did, { ...cors('GET'), ...(signal && { signal }) })), parseJson, didDocumentTypes);
   if (!isObject(doc) || doc.id !== did || !Array.isArray(doc.service)) fail('host');
   const services = doc.service.filter(s => isObject(s) && (s.id === '#atproto_pds' || s.id === did + '#atproto_pds'));
   if (services.length !== 1 || services[0].type !== 'AtprotoPersonalDataServer' || typeof services[0].serviceEndpoint !== 'string') fail('host');
@@ -317,8 +320,10 @@ export async function getVaultReader({
     const body = JSON.stringify({ space: enabled.ref, credentialKey: key.did, delegationToken: delegation.token });
     const granted = await during('authorize', async () => readCapped(await call(() => fetch(pds + '/xrpc/com.atproto.space.authorizeSpaceSync',
       { ...cors('POST', { 'content-type': 'application/json' }, body), signal: abort.signal })), parseJson));
-    if (!isObject(granted)) fail('credential');
-    const read = readCredential(granted.credential, { space: enabled, keyDid: key.did, now: now() });
+    const read = await during('authorize', async () => {
+      if (!isObject(granted)) fail('credential');
+      return readCredential(granted.credential, { space: enabled, keyDid: key.did, now: now() });
+    });
     const signed = { ...read, headers: await credentialHeaders({ token: read.token, audience: viewerDid, key }) };
     stillOpen();
     credential = signed;

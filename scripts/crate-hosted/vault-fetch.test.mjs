@@ -5,7 +5,7 @@ import { Secp256k1Keypair } from '@atproto/crypto';
 import { createSpaceCredential, verifyCredentialSig } from '@atproto/space';
 import { SpaceRef } from '@atproto/syntax';
 import {
-  ALLOWED, VaultFetchError, didDocumentTypes, getVaultReader, maxResponseBytes, parseVaultSpace, plcDirectory, readCapped,
+  ALLOWED, VaultFetchError, getVaultReader, maxResponseBytes, parseVaultSpace, plcDirectory, readCapped,
 } from './vault-fetch.mjs';
 import { libraryResolvers } from './vault-app.mjs';
 
@@ -354,9 +354,14 @@ test('close() aborts a request under way and refuses every later one', async () 
 test('only the DID document read accepts application/did+ld+json', async () => {
   const ld = body => new Response(body, { headers: { 'content-type': 'application/did+ld+json; charset=utf-8' } });
   await assert.rejects(readCapped(ld('{}'), JSON.parse), { code: 'bad_response' });
-  assert.deepEqual(await readCapped(ld('{}'), JSON.parse, didDocumentTypes), {});
-  await assert.rejects(readCapped(new Response('{}', { headers: { 'content-type': 'text/html' } }), JSON.parse, didDocumentTypes), { code: 'bad_response' });
-  await assert.rejects(readCapped(new Response('x'.repeat(10), { headers: { 'content-type': 'application/did+ld+json', 'content-length': String(maxResponseBytes + 1) } }), JSON.parse, didDocumentTypes), { code: 'too_large' });
+  assert.equal(readCapped.length, 1, 'callers cannot pass their own type list');
+  for (const type of ['text/html', 'application/ld+json']) {
+    const net = await mockNetwork({ override: url => url.href.startsWith(plcDirectory) ? new Response(JSON.stringify(didDoc()), { headers: { 'content-type': type } }) : undefined });
+    await assert.rejects(getVaultReader({ session: net.session, viewerDid: viewer, space: vault, fetch: net.fetch }), { code: 'bad_response', step: 'host' }, type);
+  }
+  const net = await mockNetwork({ override: url => url.pathname.endsWith('listRecords') ? new Response('{"records":[]}', { headers: { 'content-type': 'application/did+ld+json' } }) : undefined });
+  const reader = await getVaultReader({ session: net.session, viewerDid: viewer, space: vault, fetch: net.fetch });
+  await assert.rejects(reader.listRecords(vault, 'ink.fieldnotes.page'), { code: 'bad_response', step: 'records' });
 });
 
 test('a failure names the step it came from', async () => {
@@ -366,6 +371,9 @@ test('a failure names the step it came from', async () => {
   const auth = await mockNetwork({ override: url => url.pathname.endsWith('authorizeSpaceSync') ? html() : undefined });
   const authReader = await getVaultReader({ session: auth.session, viewerDid: viewer, space: vault, fetch: auth.fetch });
   await assert.rejects(authReader.listRecords(vault, 'ink.fieldnotes.page'), { code: 'bad_response', step: 'authorize' });
+  const bad = await mockNetwork({ override: url => url.pathname.endsWith('authorizeSpaceSync') ? json({ credential: 1 }) : undefined });
+  const badReader = await getVaultReader({ session: bad.session, viewerDid: viewer, space: vault, fetch: bad.fetch });
+  await assert.rejects(badReader.listRecords(vault, 'ink.fieldnotes.page'), { step: 'authorize' });
   const recs = await mockNetwork({ override: url => url.pathname.endsWith('listRecords') ? json({ records: 'no' }) : undefined });
   const reader = await getVaultReader({ session: recs.session, viewerDid: viewer, space: vault, fetch: recs.fetch });
   await assert.rejects(reader.listRecords(vault, 'ink.fieldnotes.page'), { code: 'bad_response', step: 'records' });
