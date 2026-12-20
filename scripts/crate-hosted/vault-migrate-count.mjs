@@ -124,6 +124,11 @@ function scan(md, markdown) {
   return found;
 }
 
+// The "Originally by" blocks the copy adds before a doc's own blocks: one
+// for any copied doc not by the owner. The preview and the copy plan both use
+// this, so their block counts agree.
+export const attributionBlocks = (doc, ownerDid) => (doc.authorDid !== ownerDid ? 1 : 0);
+
 // One crate's preview. `documents` are { uri, cid, authorDid, authorHandle,
 // path, createdAt, markdown, hidden }; each is classified by
 // classifyDocument. `profiles` maps author DIDs to the
@@ -165,7 +170,7 @@ export function previewCrate({ converter, md, space, ownerDid, documents, author
     if (!result) found.push('unconverted');
     else {
       pages++;
-      blocks += result.blocks;
+      blocks += result.blocks + attributionBlocks(doc, ownerDid);
       // Every folder above a copied doc becomes one page (the copy run's
       // folderPaths); folders whose docs are all skipped get none.
       const parts = typeof doc.path === 'string' ? doc.path.split('/').slice(0, -1) : [];
@@ -196,7 +201,8 @@ export function previewCrate({ converter, md, space, ownerDid, documents, author
     skipped,
     attributed,
     folderPages: folderSet.size,
-    pages,
+    // Doc pages and folder pages, as the Review line counts them.
+    pages: pages + folderSet.size,
     blocks,
     clean,
     warnings,

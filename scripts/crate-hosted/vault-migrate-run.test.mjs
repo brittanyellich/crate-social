@@ -5,7 +5,7 @@ import MarkdownIt from '../crate-local/node_modules/markdown-it/dist/browser/mar
 import { headingId } from '../../web/crate-local/doc-links.js';
 import { fieldnotesConverter } from '../crate-local/fieldnotes-core.mjs';
 import { migrationReady } from './migration-config.mjs';
-import { classifyDocument, sha256 } from './vault-migrate-count.mjs';
+import { attributionBlocks, classifyDocument, previewCrate, sha256 } from './vault-migrate-count.mjs';
 import { migrateScope } from './vault-migrate-grant.mjs';
 import {
   attributionText, blockKey, copyAllowed, folderKey, folderPaths, pos, contentHash, copyPlan, copyRun, countRows, createOne, pageKey, recordKey, vaultRef, verifyCopy,
@@ -32,7 +32,7 @@ const documents = () => [
 const converter = fieldnotesConverter({ MarkdownIt, headingId, sha256 });
 const readyConfig = { authors: [colleague], authorsValid: true, excludedCrates: ['at:space/' + owner + '/social.crate.experimental.documents/skip'], exclusionsValid: true };
 const plan = (docs = documents(), config = readyConfig) =>
-  copyPlan({ converter, sha256, space, ownerDid: owner, documents: docs, authors: config.authors, authorsValid: config.authorsValid, classifyDocument });
+  copyPlan({ converter, sha256, space, ownerDid: owner, documents: docs, authors: config.authors, authorsValid: config.authorsValid, classifyDocument, attributionBlocks });
 
 // A PDS shaped like vlpds's com.atproto.space.createRecord (src/xrpc/space.rs
 // create_record_inner): repo must be the caller, the OAuth grant must allow a
@@ -422,4 +422,32 @@ test('bad folder paths: a doc with an empty, . or .. segment is skipped, never w
   assert.ok(p.folders.every(f => f.records[0].value.title.trim() !== ''));
   assert.doesNotMatch(JSON.stringify([...p.folders, ...p.docs]), /BAD-/);
   assert.ok(countRows({ ...p, skipped: p.skipped, created: 0, alreadyPresent: 0, failed: 0, notAttempted: 0 }).some(([label, value]) => label === 'Skipped: bad folder path' && value === bad.length));
+});
+
+// Owner, attributed and skipped docs, in nested folders.
+const countDocs = () => [
+  doc(0, 'notes/a.md', owner, '# A\n\n- one\n- two'),
+  doc(1, 'notes/deep/b.md', colleague, '## x\n\nBy a colleague.\n\nMore.'),
+  doc(2, 'notes/secret.md', owner, 'HIDDEN-CONTENT', { hidden: true }),
+  doc(3, 'outside/o.md', outsider, 'OUTSIDE-CONTENT'),
+  doc(4, 'c.md', colleague, 'Root by a colleague.'),
+  doc(5, 'bad//d.md', owner, 'Bad path.'),
+];
+
+test('the preview counts the same pages and blocks as Review, "Originally by" blocks included', () => {
+  const md = new MarkdownIt();
+  const shown = previewCrate({ converter, md, space, ownerDid: owner, documents: countDocs(), authors: readyConfig.authors, authorsValid: true });
+  const p = plan(countDocs());
+  assert.equal(p.docs.filter(d => d.records[1]?.value.text?.startsWith('Originally by')).length, 2, 'two attributed docs');
+  assert.equal(shown.blocks, p.blocks);
+  assert.equal(shown.pages, p.pages);
+  assert.equal(shown.folderPages, p.folderPages);
+  assert.equal(shown.skippedDocs, p.skippedDocs);
+});
+
+test('the plan’s records and verify hash are unchanged by the count fix', () => {
+  const p = plan(countDocs());
+  const records = [...p.folders, ...p.docs].flatMap(d => d.records);
+  // Taken from main before this change.
+  assert.equal(contentHash(sha256, records), 'f4e6055bfa5e8ad02da77413941a815ac3e6707b012237e5a08514054ba65e01');
 });

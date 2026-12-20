@@ -56,7 +56,8 @@ The vault reader page (/app/vault) has a copy-only preview for allowlisted
 owners. It reads the owner's writable crates through Crate's existing read
 operations, runs the converter (`scripts/crate-local/fieldnotes-core.mjs`) in
 the browser and shows counts: docs, clean conversions, pages, blocks, skips
-and warnings. It writes nothing, creates no vault or space, freezes nothing
+and warnings. Pages and blocks match the copy's Review line: pages include
+folder pages, and blocks include each "Originally by" line. It writes nothing, creates no vault or space, freezes nothing
 and adds no OAuth scope. Document content never leaves the browser.
 
 `classifyDocument` (`scripts/crate-hosted/vault-migrate-count.mjs`) is the

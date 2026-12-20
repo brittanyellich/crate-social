@@ -165,7 +165,7 @@ test('previewCrate counts skips, attribution, conversion and every warning categ
   assert.equal(result.skippedDocs, 2);
   assert.deepEqual(result.skipped, { hidden: 1, badPath: 0, outsideAuthor: 1, unknownAuthor: 0 });
   assert.equal(result.attributed, 1);
-  assert.equal(result.pages, 4);
+  assert.equal(result.pages, 6, '4 docs and 2 folders');
   assert.equal(result.folderPages, 2, 'folder and folder/deep');
   assert.ok(result.blocks >= 5);
   assert.equal(result.clean, 1);
