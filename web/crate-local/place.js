@@ -13,6 +13,20 @@ export function readPlace(search) {
   return { space, doc: space ? id(params.get('doc')) : undefined };
 }
 
+// Picks the place to reopen: the URL first, then a URL kept across sign-in,
+// then the viewer's own saved place. A place from a link may be someone
+// else's, so it never offers the agent-consent dialog on load.
+export function choosePlace({ search = '', returned = '', stored = {} } = {}) {
+  for (const candidate of [search, returned]) {
+    const place = readPlace(candidate);
+    if (place.space) return { ...place, consent: false };
+  }
+  const space = id(stored.space);
+  if (!space) return {};
+  const doc = id(stored.doc);
+  return { space, doc, consent: !doc };
+}
+
 // Rewrites only crate/doc, leaving any other query parameters as they are.
 export function placeSearch(search, { space, doc } = {}) {
   const params = new URLSearchParams(search);

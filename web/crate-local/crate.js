@@ -2,7 +2,7 @@ import MarkdownIt from '/assets/markdown-it.js';
 import { handleTypeahead } from '/app/handle-typeahead.js';
 import { crateCache } from '/app/crate-cache.js';
 import { resolveLink, headingId } from '/app/doc-links.js';
-import { placeStore, placeSearch, readPlace } from '/app/place.js';
+import { choosePlace, placeStore, placeSearch, readPlace } from '/app/place.js';
 
 const renderer = new MarkdownIt({ html: false });
 renderer.renderer.rules.image = (tokens, index) => renderer.utils.escapeHtml(tokens[index].content);
@@ -828,14 +828,12 @@ async function signedIn(viewer) {
 // Reopens the crate and document from the URL, or failing that the place this
 // viewer last left, dropping anything that's gone or no longer readable.
 async function restorePlace(crates) {
-  let place = readPlace(location.search);
-  if (!place.space) {
-    try {
-      place = readPlace(sessionStorage.getItem('crate.returnPlace') ?? '');
-      sessionStorage.removeItem('crate.returnPlace');
-    } catch {}
-  }
-  if (!place.space) place = places.get(viewerDid);
+  let returned = '';
+  try {
+    returned = sessionStorage.getItem('crate.returnPlace') ?? '';
+    sessionStorage.removeItem('crate.returnPlace');
+  } catch {}
+  const place = choosePlace({ search: location.search, returned, stored: places.get(viewerDid) });
   if (!place.space) return;
   const crate = crates.find(entry => entry.space === place.space);
   if (!crate) {
@@ -843,7 +841,7 @@ async function restorePlace(crates) {
     history.replaceState(null, '', location.pathname + placeSearch(location.search) + location.hash);
     return;
   }
-  const opened = await openCrate(crate, !place.doc, 'replace').catch(error => {
+  const opened = await openCrate(crate, place.consent, 'replace').catch(error => {
     if ([403, 404].includes(error.status)) clearCrate();
     else element('status').textContent = error.message;
     return false;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { placeSearch, placeStore, readPlace } from '../../web/crate-local/place.js';
+import { choosePlace, placeSearch, placeStore, readPlace } from '../../web/crate-local/place.js';
 
 const storage = () => {
   const map = new Map();
@@ -99,4 +99,15 @@ test('sign-out clears every saved place and leaves other preferences alone', () 
 test('signing out clears saved places alongside the cache', () => {
   const script = readFileSync(new URL('../../web/crate-local/crate.js', import.meta.url), 'utf8');
   assert.match(script, /function signedOut\(\) {\n  cache\.clear\(\);\n  places\.clear\(\);/);
+});
+
+test('a place from a link never offers agent consent; only the viewer\'s own saved crate does', () => {
+  const link = '?crate=' + encodeURIComponent(space);
+  assert.deepEqual(choosePlace({ search: link, stored: { space: 'at:other' } }), { space, doc: undefined, consent: false });
+  assert.deepEqual(choosePlace({ returned: link }), { space, doc: undefined, consent: false });
+  assert.deepEqual(choosePlace({ stored: { space } }), { space, doc: undefined, consent: true });
+  assert.deepEqual(choosePlace({ stored: { space, doc } }), { space, doc, consent: false });
+  assert.deepEqual(choosePlace({}), {});
+  const script = readFileSync(new URL('../../web/crate-local/crate.js', import.meta.url), 'utf8');
+  assert.match(script, /await openCrate\(crate, place\.consent, 'replace'\)/);
 });
