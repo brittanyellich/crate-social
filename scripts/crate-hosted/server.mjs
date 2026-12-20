@@ -7,6 +7,7 @@ import { createHostedCrateRouter } from './hosted-router.mjs';
 import { createOAuthStorage, openOAuthStorage, remoteBackend } from './oauth-storage.mjs';
 import { indexSettings, remoteIndex } from './crate-index.mjs';
 import { appSecurityHeaders } from './csp.mjs';
+import { readContainerRevision } from './revision.mjs';
 
 // Cloudflare Containers pass configuration and secrets as environment values and
 // reach the OAuth vault Durable Object through a Worker outbound intercept.
@@ -77,6 +78,11 @@ const cacheFor = req => req.query.v === revision ? 'public, max-age=31536000, im
 const app = express();
 app.disable('x-powered-by');
 app.enable('strict routing');
+const containerRevision = await readContainerRevision();
+app.use((_req, res, next) => {
+  res.set('X-Crate-Container-Revision', containerRevision);
+  next();
+});
 app.use((req, res, next) => req.headers.host === origin.host ? next() : res.sendStatus(421));
 app.use(routes);
 const securityHeaders = appSecurityHeaders(origin.origin);

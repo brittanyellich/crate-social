@@ -57,6 +57,11 @@ test('configured hosted launcher preserves landing bytes and guards private rout
     });
     const root = await request('/');
     assert.equal(root.status, 200);
+    const revisionOf = response => response.headers.get('x-crate-container-revision');
+    assert.equal(revisionOf(root), 'local');
+    assert.equal(revisionOf(await request('/app/')), 'local');
+    assert.equal(revisionOf(await request('/api/session')), 'local');
+    assert.equal(revisionOf(await request('/app/', { headers: { Host: 'other.example' } })), 'local');
     assert.deepEqual(Buffer.from(await root.arrayBuffer()), await readFile('public/index.html'));
     assert.equal(root.headers.get('content-security-policy-report-only'), null);
     const workspace = await request('/app/');
