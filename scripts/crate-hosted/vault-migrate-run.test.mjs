@@ -100,7 +100,7 @@ test('record keys: stable, distinct per doc and block, always a valid record key
 
 test('the plan copies only owner and approved-author docs; hidden, outside and unknown-author docs never appear', () => {
   const p = plan();
-  assert.deepEqual(p.skipped, { hidden: 1, outsideAuthor: 1, unknownAuthor: 1, unconverted: 0 });
+  assert.deepEqual(p.skipped, { hidden: 1, badPath: 0, outsideAuthor: 1, unknownAuthor: 1, unconverted: 0 });
   assert.equal(p.docs.length, 2);
   const text = JSON.stringify(p);
   for (const secret of ['HIDDEN-CONTENT', 'OUTSIDE-CONTENT', 'UNKNOWN-CONTENT']) assert.ok(!text.includes(secret), secret);
@@ -286,7 +286,7 @@ test('a doc skipped for two reasons counts once in the skipped-doc total', () =>
   const docs = [...documents(), doc(5, 'both.md', outsider, 'x', { hidden: true })];
   const p = plan(docs);
   assert.equal(p.skippedDocs, 4);
-  assert.deepEqual(p.skipped, { hidden: 2, outsideAuthor: 2, unknownAuthor: 1, unconverted: 0 });
+  assert.deepEqual(p.skipped, { hidden: 2, badPath: 0, outsideAuthor: 2, unknownAuthor: 1, unconverted: 0 });
 });
 
 // Folders.
@@ -407,4 +407,19 @@ test('a blocked run or one without a grant still reports the revocation’s outc
   assert.deepEqual([none.outcome, none.revoked], ['noGrant', true]);
   const refused = await runWith(pds, { fetchConfig: async () => undefined, grant: { session: async () => undefined, revoke: async () => false } });
   assert.equal(refused.revoked, false);
+});
+
+test('bad folder paths: a doc with an empty, . or .. segment is skipped, never written, and no folder page has an empty title', async () => {
+  const bad = ['a//b.md', '/a.md', 'a/./b.md', 'a/../b.md', '../a.md', 'a/ /b.md', 'a/b/'];
+  for (const path of bad) assert.throws(() => folderPaths(path), path);
+  assert.throws(() => folderPaths(null));
+  assert.deepEqual(folderPaths('a/b/c.md'), ['a', 'a/b']);
+  const docs = [doc(1, 'notes/ok.md', owner, 'GOOD'), ...bad.map((path, i) => doc(10 + i, path, owner, 'BAD-' + i))];
+  const p = await plan(docs);
+  assert.equal(p.skipped.badPath, bad.length);
+  assert.equal(p.docs.length, 1);
+  assert.deepEqual(p.folders.map(f => f.path), ['notes']);
+  assert.ok(p.folders.every(f => f.records[0].value.title.trim() !== ''));
+  assert.doesNotMatch(JSON.stringify([...p.folders, ...p.docs]), /BAD-/);
+  assert.ok(countRows({ ...p, skipped: p.skipped, created: 0, alreadyPresent: 0, failed: 0, notAttempted: 0 }).some(([label, value]) => label === 'Skipped: bad folder path' && value === bad.length));
 });

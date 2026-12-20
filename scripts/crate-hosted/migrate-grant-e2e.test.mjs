@@ -204,7 +204,7 @@ test('grant: a widened grant or another account is revoked at once and nothing i
   ]) {
     await run({ tokenScope, sub }, async ({ page, server, external }) => {
       await page.goto(server.origin + '/oauth/vault-migrate/vault1/callback#code=fixture-code&state=s1');
-      await page.waitForFunction(() => /was revoked and nothing was kept/.test(document.getElementById('migrate-grant-status').textContent));
+      await page.waitForFunction(() => /not the create-only access Crate asked for, so nothing was kept\. Copy access was revoked\./.test(document.getElementById('migrate-grant-status').textContent));
       assert.deepEqual(external, ['POST ' + pds + '/oauth/revoke'], tokenScope);
       assert.deepEqual(await page.evaluate(migrateKeys), [], tokenScope);
     });

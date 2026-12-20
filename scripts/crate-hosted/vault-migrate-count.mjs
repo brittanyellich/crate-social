@@ -67,6 +67,7 @@ export const warningLabels = Object.freeze({
 });
 export const skipLabels = Object.freeze({
   hidden: 'Hidden from members',
+  badPath: 'Folder path with an empty, . or .. segment',
   outsideAuthor: 'By an author outside your org',
   unknownAuthor: 'Author missing or unreadable',
 });
@@ -90,9 +91,14 @@ export function documentAuthor(space, doc) {
 // Fails closed: an invalid or missing author list (authorsValid !== true or
 // not an array of did:plc) leaves only the owner in-org; a missing or
 // unparseable author, or an invalid owner, is always a skip.
+export const validPath = path => typeof path === 'string' && path.split('/').every(s => s.trim() !== '' && s !== '.' && s !== '..');
+
 export function classifyDocument({ space, doc, ownerDid, authors, authorsValid }) {
   const reasons = [];
   if (doc?.hidden !== false && doc?.hidden !== undefined) reasons.push('hidden');
+  // A path with an empty, '.' or '..' segment would give a folder page with
+  // no or a misleading title: the doc is skipped, never placed at the root.
+  if (!validPath(doc?.path)) reasons.push('badPath');
   const author = documentAuthor(space, doc);
   const list = authorsValid === true && Array.isArray(authors) && authors.every(entry => typeof entry === 'string' && didPattern.test(entry)) ? authors : [];
   if (!author || typeof ownerDid !== 'string' || !didPattern.test(ownerDid)) reasons.push('unknownAuthor');
@@ -124,7 +130,7 @@ function scan(md, markdown) {
 // profile operation's answer (agents carry agent.principals). `authors` is the
 // configured in-org list, with authorsValid from migration-config.mjs.
 export function previewCrate({ converter, md, space, ownerDid, documents, authors, authorsValid, profiles = new Map() }) {
-  const skipped = { hidden: 0, outsideAuthor: 0, unknownAuthor: 0 };
+  const skipped = { hidden: 0, badPath: 0, outsideAuthor: 0, unknownAuthor: 0 };
   let skippedDocs = 0;
   const copied = [];
   const rows = [];

@@ -39,7 +39,7 @@ export const pageCollection = 'ink.fieldnotes.page';
 export const blockCollection = 'ink.fieldnotes.block';
 export const writeCollections = Object.freeze([pageCollection, blockCollection]);
 export const createRecordPath = '/xrpc/com.atproto.space.createRecord';
-export const skipReasons = Object.freeze(['hidden', 'outsideAuthor', 'unknownAuthor', 'unconverted']);
+export const skipReasons = Object.freeze(['hidden', 'badPath', 'outsideAuthor', 'unknownAuthor', 'unconverted']);
 
 const alphabet = '234567abcdefghijklmnopqrstuvwxyz';
 const digits = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
@@ -65,7 +65,9 @@ export function pos(i) {
 // The folder paths above a doc path, shallowest first: 'a/b/c.md' gives
 // ['a', 'a/b'].
 export function folderPaths(path) {
-  const parts = String(path).split('/').slice(0, -1);
+  const all = typeof path === 'string' ? path.split('/') : [''];
+  if (all.some(s => s.trim() === '' || s === '.' || s === '..')) throw new Error('path');
+  const parts = all.slice(0, -1);
   return parts.map((_, i) => parts.slice(0, i + 1).join('/'));
 }
 const byTitle = (a, b) => {
@@ -88,7 +90,7 @@ export function vaultRef(ownerDid, skey) {
   return 'at:space/' + ownerDid + '/ink.fieldnotes.vault/' + skey;
 }
 
-// The copy plan for one crate: which docs are skipped and why, and the records
+// The copy plan for one crate (classifyDocument skips bad paths first): which docs are skipped and why, and the records
 // each copied doc becomes, with their final keys. Pure.
 export function copyPlan({ converter, sha256, space, ownerDid, documents, authors, authorsValid, classifyDocument }) {
   if (!didPattern.test(ownerDid ?? '')) throw new TypeError('owner');
@@ -324,7 +326,7 @@ export function countRows(counts) {
   return [
     ['Created', counts.created], ['Already present', counts.alreadyPresent], ['Failed', counts.failed], ['Not attempted', counts.notAttempted],
     ['Skipped: hidden', counts.skipped.hidden], ['Skipped: outside author', counts.skipped.outsideAuthor],
-    ['Skipped: unknown author', counts.skipped.unknownAuthor], ['Skipped: did not convert', counts.skipped.unconverted],
+    ['Skipped: bad folder path', counts.skipped.badPath], ['Skipped: unknown author', counts.skipped.unknownAuthor], ['Skipped: did not convert', counts.skipped.unconverted],
     ['Docs verified', counts.verified], ['Docs mismatched', counts.mismatched], ['Docs unverified', counts.unverified],
     ['Folder pages verified', counts.foldersVerified], ['Folder pages mismatched', counts.foldersMismatched],
     ['Folder pages unverified', counts.foldersUnverified],
