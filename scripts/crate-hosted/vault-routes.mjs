@@ -9,6 +9,7 @@ export const vaultReassemblePath = '/app/vault-reassemble.js';
 export const vaultOAuthClientPath = '/app/vault-oauth-client.js';
 export const vaultPagePath = '/app/vault';
 export const vaultAppPath = '/app/vault-app.js';
+export const vaultFetchPath = '/app/vault-fetch.js';
 
 // Serves the render-only reassembler's own bytes (never imported here) to
 // viewers the vault reader is enabled for; everyone else gets a 404. Any other
@@ -38,6 +39,7 @@ export async function vaultReaderRoutes({ viewerOf, origin, env = process.env })
   // The reader page, its script and the OAuth callback (the same page) carry
   // the enforcing /app CSP, which their markup and script are written for.
   const appJs = await readFile(new URL('./vault-app.mjs', import.meta.url));
+  const fetchJs = await readFile(new URL('./vault-fetch.mjs', import.meta.url));
   const page = Buffer.from(vaultPageHtml);
   const enforcing = { 'Content-Security-Policy': appCspDirectives.join('; '), 'Referrer-Policy': 'no-referrer' };
   const send = (bytes, type) => (_req, res) => {
@@ -50,6 +52,7 @@ export async function vaultReaderRoutes({ viewerOf, origin, env = process.env })
   };
   router.get([vaultPagePath, vaultCallbackPath], requireVaultReader(viewerOf, env), send(page, 'text/html; charset=utf-8'));
   router.get(vaultAppPath, requireVaultReader(viewerOf, env), send(appJs, 'text/javascript; charset=utf-8'));
+  router.get(vaultFetchPath, requireVaultReader(viewerOf, env), send(fetchJs, 'text/javascript; charset=utf-8'));
   router.all(vaultCallbackPath, (_req, res) => res.status(404).end());
   router.use((req, res, next) => isVaultPath(req.path) ? res.sendStatus(404) : next());
   return router;

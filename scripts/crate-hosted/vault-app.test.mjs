@@ -197,7 +197,7 @@ test('library resolvers are explicit', () => {
 });
 
 test('vault modules have no console, eval, HTML sinks or DID literals', async () => {
-  for (const name of ['./vault-app.mjs', './vault-page.mjs', '../../web/crate-local/reader-store.js', './vault-routes.mjs', './vault-app.test.mjs']) {
+  for (const name of ['./vault-app.mjs', './vault-page.mjs', '../../web/crate-local/reader-store.js', './vault-routes.mjs', './vault-fetch.mjs', './vault-app.test.mjs', './vault-fetch.test.mjs', './vault-signout.test.mjs']) {
     const source = await readFile(new URL(name, import.meta.url), 'utf8');
     if (!name.endsWith('.test.mjs')) {
       assert.doesNotMatch(source, /\bconsole\./, name);

@@ -1,0 +1,131 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { IDBFactory } from 'fake-indexeddb';
+import { announceSignOut, endReaderSession, forgetReaderStore, readerChannel, readerDatabase } from '../../web/crate-local/reader-store.js';
+import { channelName, revokeStoredSession, startVaultApp } from './vault-app.mjs';
+
+// Synthetic identifiers only.
+const viewer = 'did:plc:' + 'a'.repeat(24);
+
+test('Crate sign-out tells other tabs, then revokes at the PDS, then clears the store', async () => {
+  const order = [];
+  await endReaderSession({
+    announce: () => order.push('announce'),
+    revoke: async () => order.push('revoke'),
+    forget: async () => order.push('forget'),
+  });
+  assert.deepEqual(order, ['announce', 'revoke', 'forget']);
+});
+
+test('the reader-disabled path tells other tabs before deleting, and never revokes', async () => {
+  const order = [];
+  await endReaderSession({ announce: () => order.push('announce'), forget: async () => order.push('forget') });
+  assert.deepEqual(order, ['announce', 'forget']);
+});
+
+test('a failing or hanging revocation still clears the store', async () => {
+  for (const revoke of [async () => { throw new Error('offline'); }, () => new Promise(() => {})]) {
+    const order = [];
+    await endReaderSession({ announce: () => order.push('announce'), revoke, forget: async () => order.push('forget'), timeoutMs: 5 });
+    assert.deepEqual(order, ['announce', 'forget']);
+  }
+});
+
+test('the broadcast reaches a listening tab before the database is deleted', async () => {
+  const indexedDB = new IDBFactory();
+  await new Promise(resolve => { const open = indexedDB.open(readerDatabase); open.onsuccess = () => { open.result.close(); resolve(); }; });
+  const listener = new BroadcastChannel(readerChannel);
+  const heard = new Promise(resolve => listener.addEventListener('message', async ({ data }) => resolve({ data, databases: (await indexedDB.databases()).map(db => db.name) }), { once: true }));
+  let deleted = false;
+  await endReaderSession({ forget: async () => { await new Promise(resolve => setTimeout(resolve, 20)); deleted = true; await forgetReaderStore({ indexedDB, storage: undefined }); } });
+  const message = await heard;
+  listener.close();
+  assert.deepEqual(message.data, { type: 'signOut' });
+  assert.equal(deleted, true);
+  assert.deepEqual(message.databases, [readerDatabase], 'the store still existed when the message arrived');
+  assert.deepEqual(await indexedDB.databases(), []);
+  assert.equal(readerChannel, channelName);
+  announceSignOut(class { constructor() { throw new Error('unsupported'); } });
+});
+
+test('the main app loads the reader code only for enabled viewers, and revokes before signing out of Crate', async () => {
+  const source = await readFile(new URL('../../web/crate-local/crate.js', import.meta.url), 'utf8');
+  const imports = source.match(/^import .*$/gm).join('\n');
+  assert.doesNotMatch(imports, /vault|oauth-client/, 'no static import of reader code');
+  const mentions = source.match(/[^\n]*(vault-app|vault-oauth-client|vault-fetch)[^\n]*/g);
+  assert.deepEqual(mentions, ["const endVaultReader = () => endReaderSession(vaultReaderEnabled ? { revoke: () => import('/app/vault-app.js').then(app => app.revokeStoredSession()) } : {});"]);
+  assert.match(source, /vaultReaderEnabled = hosted && viewer\.features\?\.vaultReader === true;/);
+  const signOut = source.slice(source.indexOf("element('sign-out').addEventListener"));
+  const handler = signOut.slice(0, signOut.indexOf('}));'));
+  assert.ok(handler.indexOf('await endVaultReader();') !== -1);
+  assert.ok(handler.indexOf('await endVaultReader();') < handler.indexOf("fetch('/oauth/logout'"), 'revoke while the gated reader code can still load');
+  assert.doesNotMatch(source, /forgetReaderStore/, 'every clear goes through endReaderSession, which announces first');
+});
+
+test('revokeStoredSession signs the stored session out at the PDS and closes the library', async () => {
+  const order = [];
+  const client = {
+    initRestore: async refresh => { order.push('restore:' + refresh); return { session: { signOut: async () => order.push('signOut') } }; },
+    dispose: async () => order.push('dispose'),
+  };
+  await revokeStoredSession({ win: {}, load: async () => client });
+  assert.deepEqual(order, ['restore:false', 'signOut', 'dispose']);
+  order.length = 0;
+  client.initRestore = async () => { throw new Error('offline'); };
+  await assert.rejects(revokeStoredSession({ win: {}, load: async () => client }));
+  assert.deepEqual(order, ['dispose']);
+});
+
+function fakePage({ pathname = '/oauth/vault-callback', viewerBody = { did: viewer, features: { vaultReader: true } }, client } = {}) {
+  const elements = new Map();
+  const element = id => {
+    if (!elements.has(id)) elements.set(id, { hidden: false, textContent: '', addEventListener() {}, setAttribute() {} });
+    return elements.get(id);
+  };
+  const replaced = [];
+  const posted = [];
+  const storage = new Map();
+  const win = {
+    location: { pathname, origin: 'https://crate.example' },
+    history: { replaceState: (_s, _t, url) => replaced.push(url) },
+    fetch: async () => ({ ok: Boolean(viewerBody), json: async () => viewerBody }),
+    localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k) },
+    indexedDB: new IDBFactory(),
+    BroadcastChannel: class { postMessage(message) { posted.push(message); } addEventListener() {} },
+  };
+  const forgotten = [];
+  const readerStore = async () => ({ forgetReaderStore: async () => { forgotten.push(posted.length); } });
+  return { doc: { getElementById: element }, win, elements, replaced, posted, forgotten, readerStore, load: async () => client };
+}
+
+const baseClient = overrides => ({
+  initCallback: async () => ({ session: { did: viewer, getTokenInfo: async () => ({ sub: viewer, scope: 'atproto space:ink.fieldnotes.vault?authority=' + viewer + '&action=read' }), signOut: async () => {} } }),
+  initRestore: async () => undefined,
+  dispose: async () => {},
+  signInRedirect: async () => {},
+  ...overrides,
+});
+
+test('every callback outcome replaces the callback URL', async () => {
+  const outcomes = {
+    granted: { client: baseClient() },
+    'scope denied': { client: baseClient({ initCallback: async () => ({ session: { did: viewer, getTokenInfo: async () => ({ sub: viewer, scope: 'atproto transition:generic' }), signOut: async () => {} } }) }) },
+    'callback error': { client: baseClient({ initCallback: async () => { throw new Error('access_denied'); } }) },
+    'not signed in to Crate': { viewerBody: null, client: baseClient() },
+    'library fails to load': { client: null },
+  };
+  for (const [name, options] of Object.entries(outcomes)) {
+    const page = fakePage(options);
+    const load = options.client ? page.load : async () => { throw new Error('load'); };
+    await startVaultApp({ doc: page.doc, win: page.win, load, readerStore: page.readerStore }).catch(() => {});
+    assert.deepEqual(page.replaced, ['/app/vault'], name);
+    if (name === 'scope denied' || name === 'callback error') {
+      assert.deepEqual(page.forgotten, [1], name + ': other tabs told before the store was cleared');
+      assert.deepEqual(page.posted, [{ type: 'signOut' }]);
+    }
+  }
+  const restore = fakePage({ pathname: '/app/vault', client: baseClient() });
+  await startVaultApp({ doc: restore.doc, win: restore.win, load: restore.load, readerStore: restore.readerStore });
+  assert.deepEqual(restore.replaced, [], 'the reader page itself is left alone');
+});
