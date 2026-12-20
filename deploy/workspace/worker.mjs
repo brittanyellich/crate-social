@@ -2,7 +2,8 @@ import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import { holdContainer, keepWarm } from './keep-warm.mjs';
 import { createIndexStore, IndexRequestError } from './crate-index-store.mjs';
 import { containerEnv } from './container-env.mjs';
-import { ContainerLifecycle, workspaceRevision } from './container-lifecycle.mjs';
+import { ContainerLifecycle, errorName, workspaceRevision } from './container-lifecycle.mjs';
+import { proxyWorkspace } from './workspace-proxy.mjs';
 
 const VAULT_HOST = 'oauth-vault.internal';
 const INDEX_HOST = 'crate-index.internal';
@@ -150,7 +151,7 @@ export class CrateWorkspace extends DurableObject {
     if (ctx.container?.running) ctx.waitUntil(holdContainer(ctx.container));
     // Replace a container still running a previous revision (container-lifecycle.mjs).
     ctx.waitUntil(this.lifecycle.ensure().catch(error =>
-      console.warn('CRATE_CONTAINER_ENSURE_FAILED', String(error?.message ?? error))));
+      console.warn('CRATE_CONTAINER_ENSURE_FAILED', { name: errorName(error) })));
   }
 
   async start() {
@@ -192,13 +193,6 @@ export default {
         .fetch(new Request('https://vault' + url.pathname.slice('/__test/vault'.length), request));
     }
     if (!WORKSPACE_PATHS.some(pattern => pattern.test(url.pathname))) return new Response('Not found', { status: 404 });
-    const response = await env.WORKSPACE.getByName('crate').fetch(request);
-    const out = new Response(response.body, response);
-    out.headers.set('X-Crate-Workspace-Revision', env.WORKSPACE_REVISION ?? 'local');
-    out.headers.set('Strict-Transport-Security', 'max-age=31536000');
-    out.headers.set('X-Content-Type-Options', 'nosniff');
-    if (!out.headers.has('Referrer-Policy')) out.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-    if (!out.headers.has('Content-Security-Policy')) out.headers.set('Content-Security-Policy', "frame-ancestors 'none'; base-uri 'self'; object-src 'none'");
-    return out;
+    return proxyWorkspace(request, env);
   },
 };
