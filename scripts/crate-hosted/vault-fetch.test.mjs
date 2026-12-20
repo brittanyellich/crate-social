@@ -50,7 +50,8 @@ async function mockNetwork({ doc = didDoc(), records = {}, getRecordBody, overri
       const response = await override(url, init);
       if (response) return response;
     }
-    if (url.href === plcDirectory + '/' + viewer) return json(doc);
+    // As plc.directory serves it (checked live): application/did+ld+json.
+    if (url.href === plcDirectory + '/' + viewer) return json(doc, { headers: { 'content-type': 'application/did+ld+json; charset=utf-8' } });
     assert.equal(url.origin, pds, 'only the viewer’s PDS is contacted');
     if (url.pathname === '/xrpc/com.atproto.space.authorizeSpaceSync') {
       const body = JSON.parse(init.body);
@@ -348,4 +349,36 @@ test('close() aborts a request under way and refuses every later one', async () 
   await assert.rejects(reader.listRecords(vault, 'ink.fieldnotes.page'), { code: 'closed' });
   await assert.rejects(reader.getRecord(vault, 'ink.fieldnotes.info', 'self'), { code: 'closed' });
   assert.equal(net.log.length, before, 'nothing sent after close');
+});
+
+test('only the DID document read accepts application/did+ld+json', async () => {
+  const ld = body => new Response(body, { headers: { 'content-type': 'application/did+ld+json; charset=utf-8' } });
+  await assert.rejects(readCapped(ld('{}'), JSON.parse), { code: 'bad_response' });
+  assert.equal(readCapped.length, 1, 'callers cannot pass their own type list');
+  for (const type of ['text/html', 'application/ld+json']) {
+    const net = await mockNetwork({ override: url => url.href.startsWith(plcDirectory) ? new Response(JSON.stringify(didDoc()), { headers: { 'content-type': type } }) : undefined });
+    await assert.rejects(getVaultReader({ session: net.session, viewerDid: viewer, space: vault, fetch: net.fetch }), { code: 'bad_response', step: 'host' }, type);
+  }
+  const net = await mockNetwork({ override: url => url.pathname.endsWith('listRecords') ? new Response('{"records":[]}', { headers: { 'content-type': 'application/did+ld+json' } }) : undefined });
+  const reader = await getVaultReader({ session: net.session, viewerDid: viewer, space: vault, fetch: net.fetch });
+  await assert.rejects(reader.listRecords(vault, 'ink.fieldnotes.page'), { code: 'bad_response', step: 'records' });
+});
+
+test('a failure names the step it came from', async () => {
+  const html = () => new Response('<html>', { headers: { 'content-type': 'text/html' } });
+  const host = await mockNetwork({ override: url => url.href.startsWith(plcDirectory) ? html() : undefined });
+  await assert.rejects(getVaultReader({ session: host.session, viewerDid: viewer, space: vault, fetch: host.fetch }), { code: 'bad_response', step: 'host' });
+  const auth = await mockNetwork({ override: url => url.pathname.endsWith('authorizeSpaceSync') ? html() : undefined });
+  const authReader = await getVaultReader({ session: auth.session, viewerDid: viewer, space: vault, fetch: auth.fetch });
+  await assert.rejects(authReader.listRecords(vault, 'ink.fieldnotes.page'), { code: 'bad_response', step: 'authorize' });
+  const bad = await mockNetwork({ override: url => url.pathname.endsWith('authorizeSpaceSync') ? json({ credential: 1 }) : undefined });
+  const badReader = await getVaultReader({ session: bad.session, viewerDid: viewer, space: vault, fetch: bad.fetch });
+  await assert.rejects(badReader.listRecords(vault, 'ink.fieldnotes.page'), { step: 'authorize' });
+  const recs = await mockNetwork({ override: url => url.pathname.endsWith('listRecords') ? json({ records: 'no' }) : undefined });
+  const reader = await getVaultReader({ session: recs.session, viewerDid: viewer, space: vault, fetch: recs.fetch });
+  await assert.rejects(reader.listRecords(vault, 'ink.fieldnotes.page'), { code: 'bad_response', step: 'records' });
+  let n = 0;
+  const endless = await mockNetwork({ override: url => url.pathname.endsWith('listRecords') ? json({ records: [], cursor: 'c' + n++ }) : undefined });
+  const endlessReader = await getVaultReader({ session: endless.session, viewerDid: viewer, space: vault, fetch: endless.fetch });
+  await assert.rejects(endlessReader.listRecords(vault, 'ink.fieldnotes.page'), { code: 'too_many_pages', step: 'records' });
 });

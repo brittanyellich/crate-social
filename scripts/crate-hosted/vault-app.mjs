@@ -234,6 +234,7 @@ const loadModules = async () => {
 
 const maxVaults = 20;
 const pageAnchor = '#vault-page-';
+const stepNames = new Set(['list', 'host', 'delegation', 'authorize', 'records']);
 
 // The vault library: one reader per vault (the choke point), the chosen vault's
 // pages, and one rendered page. Everything read is held in this closure and
@@ -274,7 +275,7 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
     try {
       await fn(at, ...args);
     } catch (error) {
-      if (at === generation && error?.code !== 'closed') status('Could not read your vault (' + (typeof error?.code === 'string' ? error.code : 'error') + ').');
+      if (at === generation && error?.code !== 'closed') status('Could not read your vault (' + (typeof error?.code === 'string' ? error.code : 'error') + (stepNames.has(error?.step) ? ' at ' + error.step : '') + ').');
     }
   };
 
