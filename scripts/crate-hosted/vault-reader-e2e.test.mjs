@@ -2,7 +2,9 @@
 // the PDS, space host and PLC directory mocked here and the OAuth library
 // replaced by a fake that keeps its session in the same IndexedDB database.
 // Skipped unless CRATE_PLAYWRIGHT_MODULE points at playwright's index.mjs
-// (CRATE_PLAYWRIGHT_CHANNEL=chrome uses the installed Chrome).
+// (CRATE_PLAYWRIGHT_CHANNEL=chrome uses the installed Chrome), and failed,
+// not skipped, when CRATE_REQUIRE_BROWSER_TESTS=1. CI pins Playwright in
+// scripts/browser-tests (.github/workflows/vault-e2e.yml).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -16,7 +18,15 @@ import { sessionRoute } from './session-route.mjs';
 import { vaultReaderRoutes } from './vault-routes.mjs';
 
 const playwright = process.env.CRATE_PLAYWRIGHT_MODULE;
-const skip = playwright ? false : 'set CRATE_PLAYWRIGHT_MODULE to run the browser tests';
+// CI sets CRATE_REQUIRE_BROWSER_TESTS=1: there a missing Playwright is a
+// failure, never a skip.
+const required = process.env.CRATE_REQUIRE_BROWSER_TESTS === '1';
+const skip = playwright || required ? false : 'set CRATE_PLAYWRIGHT_MODULE to run the browser tests';
+
+test('browser tests run where they are required', () => {
+  if (!required) return;
+  assert.ok(playwright, 'CRATE_REQUIRE_BROWSER_TESTS=1 but CRATE_PLAYWRIGHT_MODULE is not set');
+});
 
 // Synthetic identifiers only.
 const viewer = 'did:plc:' + 'a'.repeat(24);

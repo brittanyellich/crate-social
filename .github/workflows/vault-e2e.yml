@@ -1,0 +1,52 @@
+name: Vault reader browser tests
+on:
+  pull_request:
+    paths:
+      - .github/workflows/vault-e2e.yml
+      - scripts/browser-tests/**
+      - scripts/crate-hosted/vault-*
+      - scripts/crate-hosted/vault-reader-e2e.test.mjs
+      - scripts/crate-hosted/csp.mjs
+      # What the test harness imports or serves.
+      - scripts/crate-hosted/session-route.mjs
+      - scripts/crate-hosted/vendor/oauth-client-browser.js
+      - scripts/crate-hosted/package.json
+      - scripts/crate-hosted/package-lock.json
+      - scripts/crate-local/package.json
+      - scripts/crate-local/package-lock.json
+      - web/crate-local/crate.js
+      - web/crate-local/reader-store.js
+      - web/crate-local/index.html
+      # The harness serves all of web/crate-local (the main app's modules).
+      - web/crate-local/**
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Fails, rather than skips, the browser tests if Playwright is missing.
+      CRATE_REQUIRE_BROWSER_TESTS: '1'
+      CRATE_PLAYWRIGHT_MODULE: ${{ github.workspace }}/scripts/browser-tests/node_modules/playwright/index.mjs
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright-browsers
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      # No dependency lifecycle scripts run in this job.
+      - run: npm ci --prefix scripts/crate-hosted --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix scripts/crate-local --ignore-scripts --no-audit --no-fund
+      # Playwright is pinned in scripts/browser-tests/package-lock.json, and
+      # its own CLI installs the Chromium build pinned to that version.
+      - run: npm ci --prefix scripts/browser-tests --ignore-scripts --no-audit --no-fund
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .playwright-browsers
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('scripts/browser-tests/package-lock.json') }}
+      - run: npx --no-install playwright install --with-deps chromium
+        working-directory: scripts/browser-tests
+      - run: node --test scripts/crate-hosted/vault-reader-e2e.test.mjs
