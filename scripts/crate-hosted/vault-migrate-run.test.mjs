@@ -72,7 +72,7 @@ function mockPds({ fail = () => undefined } = {}) {
 const grantOf = (session, order = []) => ({
   revoked: 0,
   async session() { order.push('session'); return session; },
-  async revoke() { order.push('revoke'); this.revoked++; },
+  async revoke() { order.push('revoke'); this.revoked++; return true; },
 });
 const runWith = (pds, extra = {}) => copyRun({
   grant: extra.grant ?? grantOf(pds.session), reader: extra.reader ?? pds.reader, ownerDid: owner, skey, crateSpace: space, sha256,
@@ -265,7 +265,7 @@ test('the report is counts and category names only', async () => {
     assert.equal(typeof value, 'number', label);
     assert.match(label, /^[A-Z][a-z :]+$/);
   }
-  assert.deepEqual(Object.keys(counts).sort(), ['alreadyPresent', 'created', 'failed', 'foldersMismatched', 'foldersUnverified', 'foldersVerified', 'mismatched', 'notAttempted', 'outcome', 'skipped', 'unverified', 'verified']);
+  assert.deepEqual(Object.keys(counts).sort(), ['alreadyPresent', 'created', 'failed', 'foldersMismatched', 'foldersUnverified', 'foldersVerified', 'mismatched', 'notAttempted', 'outcome', 'revoked', 'skipped', 'unverified', 'verified']);
 });
 
 test('the run module has no imports, storage, logging, HTML sinks or calls but createRecord', async () => {
@@ -388,4 +388,23 @@ test('folders: the verify hash covers parent and pos, for folder and doc pages',
     if (title === 'b') assert.equal(out.foldersMismatched, 1, field);
     else assert.equal(out.mismatched, 1, field);
   }
+});
+
+test('the report says whether the PDS confirmed the revocation', async () => {
+  const pds = mockPds();
+  assert.equal((await runWith(pds)).revoked, true);
+  for (const revoke of [async () => false, async () => { throw new Error('x'); }, async () => undefined]) {
+    const counts = await runWith(mockPds(), { grant: { session: async () => pds.session, revoke } });
+    assert.equal(counts.revoked, false);
+  }
+});
+
+test('a blocked run or one without a grant still reports the revocation’s outcome', async () => {
+  const pds = mockPds();
+  const blocked = await runWith(pds, { fetchConfig: async () => undefined });
+  assert.deepEqual([blocked.outcome, blocked.revoked], ['blocked', true]);
+  const none = await runWith(pds, { grant: { session: async () => undefined, revoke: async () => true } });
+  assert.deepEqual([none.outcome, none.revoked], ['noGrant', true]);
+  const refused = await runWith(pds, { fetchConfig: async () => undefined, grant: { session: async () => undefined, revoke: async () => false } });
+  assert.equal(refused.revoked, false);
 });

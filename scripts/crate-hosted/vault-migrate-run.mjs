@@ -238,11 +238,18 @@ export async function copyRun({
   let plan;
   try {
     const config = await fetchConfig();
-    if (!migrationReady(config) || !copyAllowed(config, crateSpace)) return { ...counts, outcome: 'blocked' };
+    // counts itself is returned, so the finally's revoked is in it.
+    if (!migrationReady(config) || !copyAllowed(config, crateSpace)) {
+      counts.outcome = 'blocked';
+      return counts;
+    }
     plan = await buildPlan(config);
     counts.skipped = { ...plan.skipped };
     const session = await grant.session();
-    if (!session) return { ...counts, outcome: 'noGrant' };
+    if (!session) {
+      counts.outcome = 'noGrant';
+      return counts;
+    }
     const writes = [...(plan.folders ?? []), ...plan.docs].flatMap(item => item.records);
     counts.notAttempted = writes.length;
     // Sequential: one write in flight; a rate limit waits, then resumes.
@@ -272,7 +279,7 @@ export async function copyRun({
     if (counts.outcome !== 'written') counts.outcome = 'stopped';
   } finally {
     // Whatever happened: the write grant ends here, before any verification.
-    try { await grant.revoke(); } catch {}
+    try { counts.revoked = (await grant.revoke()) === true; } catch { counts.revoked = false; }
   }
   if (!plan || counts.created + counts.alreadyPresent === 0) return counts;
   return { ...counts, ...(await verifyCopy({ reader, plan, sha256, ownerDid, skey })) };

@@ -1,7 +1,7 @@
 import MarkdownIt from '/assets/markdown-it.js';
 import { handleTypeahead } from '/app/handle-typeahead.js';
 import { crateCache } from '/app/crate-cache.js';
-import { endReaderSession } from '/app/reader-store.js';
+import { copyAccessText, endReaderSession } from '/app/reader-store.js';
 import { resolveLink, headingId } from '/app/doc-links.js';
 import { choosePlace, placeStore, placeSearch, readPlace } from '/app/place.js';
 import { taskLists } from '/app/markdown-rules.js';
@@ -951,6 +951,15 @@ document.addEventListener('visibilitychange', refreshOnReturn);
     element('login-error').hidden = false;
     history.replaceState(null, '', location.pathname);
   }
+  let copyAccess;
+  try {
+    copyAccess = sessionStorage.getItem('crate.copyAccess');
+    sessionStorage.removeItem('crate.copyAccess');
+  } catch {}
+  if (Object.hasOwn(copyAccessText, copyAccess ?? '')) {
+    element('login-error').textContent = copyAccessText[copyAccess];
+    element('login-error').hidden = false;
+  }
 }
 element('identifier').addEventListener('input', event => {
   if (event.target.value.startsWith('@')) event.target.value = event.target.value.slice(1);
@@ -1437,7 +1446,9 @@ async function showInvite(token) {
 element('sign-out').addEventListener('click', action(async () => {
   if (!discardChanges()) return;
   // Before signing out of Crate, which closes the gated reader code to us.
-  await endVaultReader();
+  const copyAccess = await endVaultReader();
+  // Shown on the sign-in page after the reload.
+  if (Object.hasOwn(copyAccessText, copyAccess ?? '')) try { sessionStorage.setItem('crate.copyAccess', copyAccess); } catch {}
   if (hosted) {
     const response = await fetch('/oauth/logout', { method: 'POST' });
     if (!response.ok) throw new Error('Could not sign out.');

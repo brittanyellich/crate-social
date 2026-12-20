@@ -153,3 +153,25 @@ test('if the reader’s library fails to load, the migration grants are still re
   await assert.rejects(revokeStoredSession({ viewerDid: viewer, win: {}, load: async () => { throw new Error('offline'); }, migrate }), /offline/);
   assert.equal(done, true);
 });
+
+test('Crate sign-out reports whether the PDS confirmed the copy grants revoked, and the sign-in page says so', async () => {
+  const quiet = { announce: () => {}, forget: async () => {} };
+  const outcome = migrate => endReaderSession({ ...quiet, revoke: async () => ({ migrate }) });
+  assert.equal(await outcome({ ended: 2, failed: 0 }), 'revoked');
+  assert.equal(await outcome({ ended: 2, failed: 1 }), 'failed');
+  assert.equal(await outcome({ ended: 0, failed: 0 }), undefined, 'none held: nothing to say');
+  assert.equal(await outcome(undefined), 'failed', 'could not revoke at all');
+  assert.equal(await endReaderSession({ ...quiet, revoke: async () => { throw new Error('offline'); } }), 'failed');
+  assert.equal(await endReaderSession({ ...quiet, revoke: () => new Promise(() => {}), timeoutMs: 5 }), 'failed', 'a timeout is not a confirmation');
+  assert.equal(await endReaderSession(quiet), undefined, 'reader disabled');
+
+  const client = { restore: async () => undefined, dispose: async () => {} };
+  const ended = result => async () => ({ lib: {}, grant: { revokeMigrateGrants: async () => result } });
+  assert.deepEqual(await revokeStoredSession({ viewerDid: viewer, win: {}, load: async () => client, migrate: ended({ ended: 1, failed: 1 }) }), { migrate: { ended: 1, failed: 1 } });
+  assert.deepEqual(await revokeStoredSession({ viewerDid: viewer, win: {}, load: async () => client, migrate: async () => { throw new Error('x'); } }), { migrate: undefined });
+
+  const source = await readFile(new URL('../../web/crate-local/crate.js', import.meta.url), 'utf8');
+  const signOut = source.slice(source.indexOf("element('sign-out').addEventListener"));
+  assert.match(signOut.slice(0, signOut.indexOf('}));')), /const copyAccess = await endVaultReader\(\);\n.*\n  if \(Object\.hasOwn\(copyAccessText, copyAccess \?\? ''\)\) try \{ sessionStorage\.setItem\('crate\.copyAccess', copyAccess\); \} catch \{\}/);
+  assert.match(source, /element\('login-error'\)\.textContent = copyAccessText\[copyAccess\];/);
+});
