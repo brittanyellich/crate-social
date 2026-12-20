@@ -186,7 +186,7 @@ export function frontmatter(markdown, warnings) {
       for (const v of values) {
         // Quoted values keep their spaces; plain ones were trimmed when read.
         const text = v;
-        if (!text.trim() || !text.isWellFormed() || /[\x00-\x1f\x7f]/.test(text) || bytes(text) > 1000 ||
+        if (!text.trim() || !text.isWellFormed() || /[\x00-\x1f\x7f-\x9f]/.test(text) || bytes(text) > 1000 ||
             [...new Intl.Segmenter().segment(text)].length > 100 || aliases.length >= 16) {
           warnings.add('alias dropped');
         } else if (!aliases.includes(text)) aliases.push(text);
