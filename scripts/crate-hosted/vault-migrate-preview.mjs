@@ -21,6 +21,13 @@ const loadModules = async () => {
   };
 };
 
+// The write grant (M2): its client code and the OAuth library. Copying
+// itself is M3; nothing here writes a record.
+const loadGrant = async () => {
+  const [grant, lib] = await Promise.all([import('/app/vault-migrate-grant.js'), import('/app/vault-oauth-client.js')]);
+  return { grant, lib };
+};
+
 function readMapping(storage) {
   try {
     const value = JSON.parse(storage?.getItem(mappingKey) ?? '{}');
@@ -30,7 +37,7 @@ function readMapping(storage) {
   }
 }
 
-export function migratePreview({ doc, win, viewer, omitDids, modules = loadModules }) {
+export function migratePreview({ doc, win, viewer, omitDids, modules = loadModules, grantModules = loadGrant }) {
   const storage = win.localStorage;
   const el = id => doc.getElementById(id);
   const make = (tag, text) => {
@@ -192,20 +199,122 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       if (config.authorsValid && !config.authors.length) notes.append(make('li', 'No approved-author list is set, so every doc by someone else counts as skipped.'));
       if (!config.authorsValid) notes.append(make('li', 'The approved-author list is missing or invalid, so every doc by someone else counts as skipped.'));
       if (!config.exclusionsValid) notes.append(make('li', 'The crate exclusion list is invalid, so no crate is excluded from this preview.'));
-      if (!modulesLoaded.migrationReady(config)) notes.append(make('li', 'Copy is blocked until the exclusion list is set and valid.'));
+      if (!modulesLoaded.migrationReady(config)) notes.append(make('li', 'Copy is blocked until the exclusion and author lists are set and valid.'));
+      el('migrate-grant-allow').disabled = !modulesLoaded.migrationReady(config) || !grantVault();
       el('migrate-preview').hidden = false;
+      await finishGrant();
     } catch {
       status('The migration preview is unavailable.');
     }
   };
   el('migrate-run').addEventListener('click', run);
 
+  // The write grant, one per vault. Only vaults listVaults returned, with the
+  // viewer as authority, can be chosen; the button stays disabled unless the
+  // configuration, fetched again at the click, is ready.
+  let grantLoaded;
+  const grants = new Map();
+  const grantStatus = text => { el('migrate-grant-status').textContent = text; };
+  const grantFor = async skey => {
+    grantLoaded ??= await (typeof grantModules === 'function' ? grantModules() : grantModules);
+    const { grant, lib } = grantLoaded;
+    if (!grants.has(skey)) {
+      grants.set(skey, grant.migrateGrantFor({ win, lib, ownerDid: viewer.did, skey }));
+    }
+    return grants.get(skey);
+  };
+  const vaultKey = ref => {
+    if (typeof ref !== 'string' || !ref.startsWith('at:space/' + viewer.did + '/ink.fieldnotes.vault/')) return undefined;
+    return ref.slice(('at:space/' + viewer.did + '/ink.fieldnotes.vault/').length);
+  };
+  function grantVault() {
+    const select = el('migrate-grant-vault');
+    const vault = /^\d+$/.test(select.value) ? grantVaults()[Number(select.value)] : undefined;
+    return vault && { ...vault, skey: vaultKey(vault.ref) };
+  }
+  const grantVaults = () => vaults.filter(vault => vaultKey(vault.ref) !== undefined);
+  function fillGrantVaults() {
+    const select = el('migrate-grant-vault');
+    const before = grantVault()?.ref;
+    const placeholder = make('option', 'Choose a vault');
+    placeholder.value = '';
+    const owned = grantVaults();
+    select.replaceChildren(placeholder, ...owned.map((vault, index) => {
+      const option = make('option', vault.name);
+      option.value = String(index);
+      return option;
+    }));
+    const index = owned.findIndex(vault => vault.ref === before);
+    select.value = index >= 0 ? String(index) : '';
+    showGrantTarget();
+  }
+  function showGrantTarget() {
+    const vault = grantVault();
+    el('migrate-grant-target').textContent = vault ? omitDids('Target vault: ' + vault.name) : '';
+    el('migrate-grant-allow').disabled = !vault || !config || !modulesLoaded?.migrationReady(config);
+  }
+  el('migrate-grant-vault').addEventListener('change', showGrantTarget);
+  el('migrate-grant-allow').addEventListener('click', async () => {
+    const allow = el('migrate-grant-allow');
+    allow.disabled = true;
+    try {
+      const response = await win.fetch('/app/vault-migration-config', { credentials: 'same-origin', cache: 'no-store' });
+      const fresh = response.ok ? await response.json() : undefined;
+      if (fresh) config = fresh;
+      if (!fresh || !modulesLoaded.migrationReady(fresh)) {
+        return grantStatus('Copy is blocked until the exclusion and author lists are set and valid.');
+      }
+      const vault = grantVault();
+      if (!vault?.skey) return grantStatus('Choose a vault first.');
+      grantStatus('Opening FieldNotes to ask for access to ' + vault.name + '…');
+      const grant = await grantFor(vault.skey);
+      await grant.begin();
+    } catch {
+      grantStatus('Could not reach your account’s server. Try again.');
+    } finally {
+      showGrantTarget();
+    }
+  });
+  el('migrate-grant-revoke').addEventListener('click', async () => {
+    const vault = grantVault();
+    const ending = [...grants.values()];
+    if (vault?.skey && !grants.has(vault.skey)) {
+      try { ending.push(await grantFor(vault.skey)); } catch {}
+    }
+    grants.clear();
+    grantStatus('Revoking copy access…');
+    await Promise.all(ending.map(grant => grant.revoke()));
+    grantStatus('Copy access was revoked.');
+  });
+
+  // Back from FieldNotes at /oauth/vault-migrate/<skey>/callback: the code
+  // and the URL are dropped at once, the session kept only if it checks out.
+  const callback = /^\/oauth\/vault-migrate\/([^/]+)\/callback$/.exec(win.location?.pathname ?? '');
+  const callbackParams = callback && new URLSearchParams(win.location.hash.slice(1));
+  if (callback) win.history.replaceState(null, '', '/app/vault');
+  async function finishGrant() {
+    if (!callback) return;
+    const match = callback;
+    const params = callbackParams;
+    try {
+      const grant = await grantFor(match[1]);
+      const result = await grant.complete(params);
+      grantStatus(result.ok
+        ? 'Copy access granted for this vault. Nothing has been copied yet.'
+        : 'The access granted was not the create-only access Crate asked for, so it was revoked and nothing was kept.');
+    } catch {
+      grantStatus('Copy access was not granted.');
+    }
+  }
+
   return {
     open,
     setVaults(named) {
       vaults = Array.isArray(named) ? named.filter(vault => typeof vault?.ref === 'string') : [];
       for (const { select, crate } of selects) fillVaultSelect(select, crate);
+      fillGrantVaults();
     },
+    grant: skey => grants.get(skey),
     drop() {
       generation++;
       selects.length = 0;

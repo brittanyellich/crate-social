@@ -354,7 +354,7 @@ test('preview notices: unset, empty or invalid exclusions say copy is blocked; a
     await migratePreview({ doc: page, win, viewer: { did: owner }, omitDids, modules: { ...count, md, converter } }).open();
     return page.getElementById('migrate-notes').textContent;
   };
-  const blocked = /Copy is blocked until the exclusion list is set and valid\./;
+  const blocked = /Copy is blocked until the exclusion and author lists are set and valid\./;
   for (const env of [{}, { CRATE_MIGRATION_EXCLUDED_CRATES: '' }, { CRATE_MIGRATION_EXCLUDED_CRATES: migrationInvalidMarker }]) {
     assert.match(await notesFor({ CRATE_MIGRATION_AUTHORS: agent, ...env }), blocked, JSON.stringify(env));
   }

@@ -5,6 +5,7 @@ import { vaultCallbackPath } from './vault-oauth.mjs';
 import { vaultPageHtml } from './vault-page.mjs';
 import { requireVaultReader } from './vault-reader-flag.mjs';
 import { migrationConfig } from './migration-config.mjs';
+import { isMigrateSkey, migrateCallbackPattern } from './vault-migrate-grant.mjs';
 
 export const vaultReassemblePath = '/app/vault-reassemble.js';
 export const vaultOAuthClientPath = '/app/vault-oauth-client.js';
@@ -19,6 +20,9 @@ export const vaultConverterPath = '/app/vault-fieldnotes.js';
 export const vaultMigrateCountPath = '/app/vault-migrate-count.js';
 export const vaultMigratePreviewPath = '/app/vault-migrate-preview.js';
 export const vaultMigrationConfigPath = '/app/vault-migration-config';
+// The migration's write grant (M2): its client code. Its callback is the
+// reader page again, at /oauth/vault-migrate/<skey>/callback.
+export const vaultMigrateGrantPath = '/app/vault-migrate-grant.js';
 // The same policy as the rest of /app: one Trusted Types policy,
 // crate-markdown (here, the vault renderer's), and no default policy.
 export const vaultCspDirectives = appCspDirectives;
@@ -73,6 +77,11 @@ export async function vaultReaderRoutes({ viewerOf, origin, env = process.env })
   router.get(vaultConverterPath, requireVaultReader(viewerOf, env), send(converterJs, 'text/javascript; charset=utf-8'));
   router.get(vaultMigrateCountPath, requireVaultReader(viewerOf, env), send(countJs, 'text/javascript; charset=utf-8'));
   router.get(vaultMigratePreviewPath, requireVaultReader(viewerOf, env), send(previewJs, 'text/javascript; charset=utf-8'));
+  const grantJs = await readFile(new URL('./vault-migrate-grant.mjs', import.meta.url));
+  router.get(vaultMigrateGrantPath, requireVaultReader(viewerOf, env), send(grantJs, 'text/javascript; charset=utf-8'));
+  const migrateCallback = (req, _res, next) => isMigrateSkey(migrateCallbackPattern.exec(req.path)?.[1]) ? next() : next('route');
+  router.get(migrateCallbackPattern, migrateCallback, requireVaultReader(viewerOf, env), send(page, 'text/html; charset=utf-8'));
+  router.all(migrateCallbackPattern, (_req, res) => res.status(404).end());
   // Only to a viewer the vault reader is enabled for (an allowlisted owner).
   router.get(vaultMigrationConfigPath, requireVaultReader(viewerOf, env), (_req, res) => {
     const body = Buffer.from(JSON.stringify(migrationConfig(env)));
