@@ -71,6 +71,20 @@ as invalid rather than unset. Invalid authors leave only the owner in-org.
 exclusion list is set, valid and non-empty and the author list is valid; the
 preview then says copy is blocked.
 
+`CRATE_MIGRATION_RICH_BLOCKS`, off unless exactly `true`, lets the converter
+write the block kinds FieldNotes added at montoulieu/fieldnotes d44d6d5: a GFM
+pipe table becomes a `table` block, a `[^label]: body` line (with the indented
+or blank lines under it) a `footnoteDefinition` block, both holding their
+Markdown exactly as written with no facets, and a one-paragraph quote whose
+first line is `[!TYPE]` (fold and title optional) a `callout` keeping that
+line. A table FieldNotes cannot lay out (over 64 columns, 1,000 rows or
+10,000 cells, or a row longer than the header) is still a `table` block: its
+text is the same Markdown FieldNotes then shows, and the kind keeps it a
+table when edited. A table in a fence stays `code`. Front matter is unchanged
+either way: `aliases` is read and anything else stays a `yaml` code block.
+Off, the output is byte for byte what it was. The preview shows which state
+is on and the blocks by kind.
+
 ## Folders
 
 Crate stores folders only as path segments of docs. The copy run

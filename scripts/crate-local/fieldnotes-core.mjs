@@ -27,8 +27,52 @@ function joinPath(current, name) {
   return out;
 }
 
+// `[^label]: body` at the start of a line, as FieldNotes reads it: a label of
+// 1 to 64 characters with no blanks, brackets, carets or backslashes. One pass.
+export function footnoteStart(line) {
+  if (!line.startsWith('[^')) return -1;
+  let at = 2;
+  for (; at < line.length && at - 2 <= 64; at++) {
+    const c = line[at];
+    if (c === ']') break;
+    if ('[^\\ \t\r\n'.includes(c)) return -1;
+  }
+  if (at === 2 || at - 2 > 64 || line[at] !== ']' || line[at + 1] !== ':') return -1;
+  return at + 2;
+}
+
+// A callout's first line, `[!TYPE]`, then `+` or `-`, then a title.
+export const calloutHeader = line => /^\[![A-Za-z0-9_-]{1,32}\][+-]?(?:[ \t].*)?$/.test(line);
+
+// A block rule that keeps a footnote definition, with the blank or indented
+// lines under it, as one token holding its source lines. It runs before
+// link reference definitions, so `[^1]: word` is never taken as one, and it
+// may end a paragraph, as in FieldNotes.
+function footnoteRule(md) {
+  md.block.ruler.before('reference', 'footnote_definition', (state, start, end, silent) => {
+    const from = state.bMarks[start];
+    if (state.sCount[start] !== 0 || state.tShift[start] !== 0) return false;
+    if (footnoteStart(state.src.slice(from, state.eMarks[start])) < 0) return false;
+    if (silent) return true;
+    let last = start + 1;
+    while (last < end && (state.isEmpty(last) || ' \t'.includes(state.src[state.bMarks[last]] ?? 'x'))) last++;
+    while (last > start + 1 && state.isEmpty(last - 1)) last--;
+    const token = state.push('footnote_definition', '', 0);
+    token.map = [start, last];
+    token.block = true;
+    state.line = last;
+    return true;
+  }, { alt: ['paragraph', 'reference', 'blockquote', 'list'] });
+  return md;
+}
+
 export function fieldnotesConverter({ MarkdownIt, headingId, sha256 }) {
   const md = new MarkdownIt({ html: false });
+  // With richBlocks, tables, footnote definitions and typed callouts become
+  // FieldNotes' own kinds (montoulieu/fieldnotes d44d6d5, docs/data-model.md).
+  // Off by default; off, this parser is never built and the output is as before.
+  let richMd;
+  const richParser = () => richMd ??= footnoteRule(new MarkdownIt({ html: false }));
   const page = 'ink.fieldnotes.page', block = 'ink.fieldnotes.block';
   const alphabet = '234567abcdefghijklmnopqrstuvwxyz';
   const digits = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
@@ -255,9 +299,9 @@ export function fieldnotesConverter({ MarkdownIt, headingId, sha256 }) {
     fail();
   }
 
-  function drafts(doc, ids, warnings) {
+  function drafts(doc, ids, warnings, richBlocks) {
     const lines = doc.markdown.split(/(?<=\r\n|\r(?!\n)|\n)/);
-    const tokens = md.parse(doc.markdown, {});
+    const tokens = (richBlocks ? richParser() : md).parse(doc.markdown, {});
     const out = [];
     let title;
     // Heading ids for every heading in document order, as the app assigns them
@@ -361,7 +405,16 @@ export function fieldnotesConverter({ MarkdownIt, headingId, sha256 }) {
           acc.push({ kind: 'quote', ...r });
           j = closing(tokens, j);
         }
+        // A one-paragraph quote whose first line names a type is a callout,
+        // that line kept as written.
+        if (ok && richBlocks && acc.length === 1 && calloutHeader(acc[0].text.split('\n')[0])) acc[0].kind = 'callout';
         if (ok && acc.length) out.push(...acc); else literal(token, 'quote kept as Markdown');
+      } else if (token.type === 'table_open' && richBlocks) {
+        // Kept exactly as written. A table FieldNotes cannot lay out (too big,
+        // or a row longer than the header) it shows as this same Markdown.
+        out.push({ kind: 'table', text: source(token) });
+      } else if (token.type === 'footnote_definition') {
+        out.push({ kind: 'footnoteDefinition', text: source(token) });
       } else if (token.type === 'table_open') {
         literal(token, 'table kept as Markdown');
       } else literal(token);
@@ -370,7 +423,8 @@ export function fieldnotesConverter({ MarkdownIt, headingId, sha256 }) {
     return { title, blocks: out, heads };
   }
 
-  function plan({ space, documents }) {
+  function plan({ space, documents, richBlocks = false }) {
+    if (typeof richBlocks !== 'boolean') fail();
     if (typeof space !== 'string' || !/^at:space\/did:plc:[a-z2-7]{24}\/social\.crate\.experimental\.documents\/[\w-]{1,128}$/.test(space) ||
         !Array.isArray(documents) || !documents.length) fail();
     const paths = new Set(), ids = new Map(), keys = new Set();
@@ -400,7 +454,7 @@ export function fieldnotesConverter({ MarkdownIt, headingId, sha256 }) {
     const blockKey = (uri, cid, j) => key(uri + '/' + cid + '/' + j);
     const layout = ({ markdown, path }, anchors, warnings) => {
       const front = frontmatter(markdown, warnings);
-      const result = drafts({ markdown: front.body, path, anchors }, ids, warnings);
+      const result = drafts({ markdown: front.body, path, anchors }, ids, warnings, richBlocks);
       if (front.literal) result.blocks.unshift(...front.literal);
       return { ...result, front, shift: front.literal?.length ?? 0 };
     };
