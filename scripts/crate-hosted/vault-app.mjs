@@ -343,7 +343,7 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
     if (at !== generation) return;
     const named = [];
     for (const ref of refs) {
-      const reader = await m.getVaultReader({ session, viewerDid: viewer.did, space: ref, parse: parseRecord(viewer.did) });
+      const reader = await m.getVaultReader({ session, viewerDid: viewer.did, space: ref, parse: parseRecord(viewer.did), signal: discovery.signal });
       if (at !== generation) return reader.close();
       readers.set(ref, reader);
       const info = await reader.getRecord(ref, 'ink.fieldnotes.info', 'self').catch(() => null);
@@ -430,23 +430,13 @@ export async function startVaultApp({ doc = document, win = window, load = loadC
 
 async function runVaultApp({ doc, win, load, readerStore, modules }) {
   const storage = win.localStorage;
-  const viewer = await win.fetch('/api/session', { credentials: 'same-origin' }).then(res => res.ok ? res.json() : undefined, () => undefined);
-  if (!viewer?.features?.vaultReader || typeof viewer.did !== 'string') return say(doc, 'Sign in to Crate to use the vault reader.');
-  const viewerDid = viewer.did;
-  const { forgetReaderStore } = await readerStore();
-  const channel = new win.BroadcastChannel(channelName);
-  const forgetHere = () => forgetReaderStore({ indexedDB: win.indexedDB, storage });
-  // Other tabs are told before anything is deleted, so they let go of it.
-  const forget = () => {
-    channel.postMessage({ type: 'signOut' });
-    return forgetHere();
-  };
   let client;
   let session;
   let library;
-  // Set by a sign-out from any tab, at any point: even while the library is
-  // still loading or a callback or restore is under way (checked when it
-  // returns). Nothing read before it is kept or shown after it.
+  // Set by a sign-out from any tab, at any point: even before this page knows
+  // who is signed in, while the library is still loading, or while a callback
+  // or restore is under way (checked when each returns). Nothing read before
+  // it is kept or shown after it.
   let signedOut = false;
   const leave = text => {
     signedOut = true;
@@ -457,11 +447,25 @@ async function runVaultApp({ doc, win, load, readerStore, modules }) {
     render(doc, 'consent');
     say(doc, text);
   };
+  // Listening starts first, so no broadcast is missed while this page loads.
+  const channel = new win.BroadcastChannel(channelName);
   channel.addEventListener('message', ({ data }) => {
     if (data?.type !== 'signOut') return;
     leave('Signed out of FieldNotes in another tab.');
     client?.dispose().catch(() => {});
   });
+  const viewer = await win.fetch('/api/session', { credentials: 'same-origin' }).then(res => res.ok ? res.json() : undefined, () => undefined);
+  if (signedOut) return;
+  if (!viewer?.features?.vaultReader || typeof viewer.did !== 'string') return say(doc, 'Sign in to Crate to use the vault reader.');
+  const viewerDid = viewer.did;
+  const { forgetReaderStore } = await readerStore();
+  if (signedOut) return;
+  const forgetHere = () => forgetReaderStore({ indexedDB: win.indexedDB, storage });
+  // Other tabs are told before anything is deleted, so they let go of it.
+  const forget = () => {
+    channel.postMessage({ type: 'signOut' });
+    return forgetHere();
+  };
   client = await load(win);
   if (signedOut) {
     await client.dispose().catch(() => {});

@@ -130,9 +130,9 @@ const isObject = value => value !== null && typeof value === 'object' && !Array.
 // The viewer's PDS from their DID document. It must be the PDS the OAuth
 // session talks to (the token's audience), on https, with nothing but an
 // origin: no custom or second host is ever contacted.
-export async function resolvePds({ did, sessionPds, fetch, parseJson }) {
+export async function resolvePds({ did, sessionPds, fetch, parseJson, signal }) {
   if (!didPlc.test(did)) fail('host');
-  const doc = await readCapped(await call(() => fetch(plcDirectory + '/' + did, cors('GET'))), parseJson);
+  const doc = await readCapped(await call(() => fetch(plcDirectory + '/' + did, { ...cors('GET'), ...(signal && { signal }) })), parseJson);
   if (!isObject(doc) || doc.id !== did || !Array.isArray(doc.service)) fail('host');
   const services = doc.service.filter(s => isObject(s) && (s.id === '#atproto_pds' || s.id === did + '#atproto_pds'));
   if (services.length !== 1 || services[0].type !== 'AtprotoPersonalDataServer' || typeof services[0].serviceEndpoint !== 'string') fail('host');
@@ -260,6 +260,7 @@ export async function getVaultReader({
   parse = record => record,
   parseJson = JSON.parse,
   now = () => Date.now(),
+  signal,
 }) {
   const enabled = parseVaultSpace(space);
   if (!enabled || enabled.did !== viewerDid) fail('space');
@@ -271,13 +272,17 @@ export async function getVaultReader({
     fail('session');
   }
   if (tokenInfo?.sub !== viewerDid) fail('did');
-  const pds = await resolvePds({ did: viewerDid, sessionPds: tokenInfo.aud, fetch, parseJson });
+  if (signal?.aborted) fail('closed');
+  const pds = await resolvePds({ did: viewerDid, sessionPds: tokenInfo.aud, fetch, parseJson, signal });
+  if (signal?.aborted) fail('closed');
 
   let credential;
   let closed = false;
   // After close() (sign-out), nothing more is sent, and a request already
   // under way is aborted: each step checks before it goes to the network.
   const abort = new AbortController();
+  // The caller's signal (sign-out) closes this reader too.
+  signal?.addEventListener('abort', () => { closed = true; credential = undefined; abort.abort(); }, { once: true });
   const stillOpen = () => {
     if (closed) fail('closed');
   };

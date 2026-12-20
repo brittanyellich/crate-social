@@ -272,8 +272,9 @@ test('signOut while the OAuth library is still loading: init never runs', async 
   const loading = deferred();
   const events = [];
   const client = { initRestore: async () => { events.push('initRestore'); }, dispose: async () => events.push('dispose') };
-  const running = startVaultApp({ doc: page.doc, win: page.win, load: () => loading.promise, readerStore: page.readerStore });
-  while (!page.channels.length) await new Promise(r => setImmediate(r));
+  let asked = false;
+  const running = startVaultApp({ doc: page.doc, win: page.win, load: () => { asked = true; return loading.promise; }, readerStore: page.readerStore });
+  while (!asked) await new Promise(r => setImmediate(r));
   page.deliver({ type: 'signOut' });
   loading.resolve(client);
   await running;
@@ -323,4 +324,17 @@ test('sign-out aborts vault discovery', async () => {
   await opening;
   assert.equal(signal.aborted, true);
   assert.equal(doc.getElementById('vault-status').textContent, '');
+});
+
+test('a sign-out broadcast while the page is still asking who is signed in is not missed', async () => {
+  const page = racePage('/app/vault');
+  const session = deferred();
+  page.win.fetch = () => session.promise;
+  let loaded = false;
+  const running = startVaultApp({ doc: page.doc, win: page.win, load: async () => { loaded = true; return {}; }, readerStore: page.readerStore });
+  while (!page.channels.length) await new Promise(r => setImmediate(r));
+  page.deliver({ type: 'signOut' });
+  session.resolve({ ok: true, json: async () => ({ did: viewer, handle: 'me.example', features: { vaultReader: true } }) });
+  await running;
+  assert.equal(loaded, false, 'the OAuth library is never loaded');
 });
