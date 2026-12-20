@@ -27,6 +27,17 @@ function pos(i) {
 const headingKind = { h1: 'heading1', h2: 'heading1', h3: 'heading2', h4: 'heading3', h5: 'heading3', h6: 'heading3' };
 const feature = kind => ({ $type: 'ink.fieldnotes.facet#' + kind });
 
+// Same rule as the app's link resolution (web/crate-local/doc-links.js):
+// percent-decode the file part, and treat schemes, malformed escapes, "?",
+// backslashes and absolute paths as unresolvable.
+export function localPath(current, file) {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(file) || file.startsWith('//')) return undefined;
+  let name;
+  try { name = decodeURIComponent(file); } catch { return undefined; }
+  if (/[?\\]/.test(name) || name.startsWith('/')) return undefined;
+  return posix.join(posix.dirname(current), name);
+}
+
 // Rich text for one inline run, or null when it needs the exact source.
 // Links that cannot become facets keep their words and show the target.
 function richText(inline, doc, ids, warnings) {
@@ -54,7 +65,7 @@ function richText(inline, doc, ids, warnings) {
       if (/^https?:\/\//i.test(href) && bytes(href) <= 2000) { open({ ...feature('link'), uri: href }); continue; }
       const [file, anchor] = href.split(/#(.*)/s);
       const target = !file ? anchor !== undefined && ids.get(doc.path)
-        : !/[:?%\\]/.test(file) && !file.startsWith('/') && ids.get(posix.join(posix.dirname(doc.path), file));
+        : ids.get(localPath(doc.path, file));
       if (target) {
         stack.push({ feature: { ...feature('pageLink'), page: target }, byteStart: offset,
           ...(anchor !== undefined ? { suffix: href } : {}) });

@@ -13,7 +13,7 @@ function join(dir, file) {
 }
 
 function decode(value) {
-  try { return decodeURIComponent(value); } catch { return value; }
+  try { return decodeURIComponent(value); } catch { return undefined; }
 }
 
 // Returns { kind: 'external' } | { kind: 'anchor', anchor }
@@ -22,10 +22,12 @@ export function resolveLink(href, currentPath, paths) {
   if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('//')) return { kind: 'external' };
   const index = href.indexOf('#');
   const file = index < 0 ? href : href.slice(0, index);
-  const anchor = index < 0 ? undefined : decode(href.slice(index + 1));
+  const anchor = index < 0 ? undefined : decode(href.slice(index + 1)) ?? href.slice(index + 1);
   if (!file) return anchor ? { kind: 'anchor', anchor } : { kind: 'missing' };
   // markdown-it percent-encodes spaces and non-ASCII, so decode before matching.
+  // A malformed escape never resolves, matching the converter.
   const name = decode(file);
+  if (name === undefined) return { kind: 'missing' };
   if (/[?\\]/.test(name) || name.startsWith('/')) return { kind: 'missing', path: name };
   const dir = currentPath?.includes('/') ? currentPath.slice(0, currentPath.lastIndexOf('/')) : '';
   const path = join(dir, name);

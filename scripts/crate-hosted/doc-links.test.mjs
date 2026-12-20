@@ -46,3 +46,16 @@ test('heading ids are stable, prefixed and unique', () => {
   assert.equal(headingId('!!!', used), 'h-section');
   assert.equal(slug('  Ünïcode Title  '), 'ünïcode-title');
 });
+
+// The Field Notes converter applies the same rule (scripts/crate-local/fieldnotes.test.mjs).
+test('percent-encoded links: decoded once, malformed or escaping ones never resolve', () => {
+  assert.deepEqual(resolveLink('My%20Doc.md', 'notes/a.md', paths), { kind: 'doc', path: 'notes/My Doc.md' });
+  assert.deepEqual(resolveLink('caf%C3%A9.md', 'notes/a.md', paths), { kind: 'doc', path: 'notes/café.md' });
+  assert.deepEqual(resolveLink('%2e%2e/projects/foo.md', 'notes/a.md', paths), { kind: 'doc', path: 'projects/foo.md' });
+  assert.equal(resolveLink('%2e%2e/%2e%2e/x.md', 'notes/a.md', paths).kind, 'missing');
+  assert.equal(resolveLink('%2Fnotes/b.md', 'index.md', paths).kind, 'missing');
+  assert.equal(resolveLink('b.md%3Fx', 'notes/a.md', paths).kind, 'missing');
+  assert.equal(resolveLink('%5Cb.md', 'notes/a.md', paths).kind, 'missing');
+  assert.deepEqual(resolveLink('%zz.md', 'notes/a.md', new Set(['notes/%zz.md'])), { kind: 'missing' });
+  assert.deepEqual(resolveLink('b.md#%zz', 'notes/a.md', paths), { kind: 'doc', path: 'notes/b.md', anchor: '%zz' });
+});
