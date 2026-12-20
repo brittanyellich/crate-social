@@ -25,14 +25,27 @@ export function unavailable(env) {
   }), env);
 }
 
-export async function proxyWorkspace(request, env, log = console) {
-  let response;
-  try {
-    response = await env.WORKSPACE.getByName('crate').fetch(request);
-  } catch (error) {
-    // Only the error name and a fixed code: never the message or request data.
-    log.warn?.(UNAVAILABLE_CODE, { name: errorName(error) });
-    return unavailable(env);
+export const STUB_RETRY_MS = 300;
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// One more attempt only for a bodiless GET/HEAD and a transient, non-overload
+// Durable Object error (.retryable / .overloaded, Cloudflare's DO error
+// properties: developers.cloudflare.com/durable-objects/best-practices/error-handling/).
+// A fresh stub is used per attempt, as those docs advise.
+const canRetry = request => (request.method === 'GET' || request.method === 'HEAD') && request.body === null;
+const transient = error => error?.retryable === true && error?.overloaded !== true;
+
+export async function proxyWorkspace(request, env, log = console, wait = delay) {
+  const retry = canRetry(request);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await env.WORKSPACE.getByName('crate').fetch(retry && attempt === 0 ? request.clone() : request);
+      return secure(response, env);
+    } catch (error) {
+      // Only the error name, two booleans and a fixed code: never the message or request data.
+      log.warn?.(UNAVAILABLE_CODE, { name: errorName(error), retryable: error?.retryable === true, overloaded: error?.overloaded === true });
+      if (attempt >= 1 || !retry || !transient(error)) return unavailable(env);
+    }
+    await wait(STUB_RETRY_MS);
   }
-  return secure(response, env);
 }
