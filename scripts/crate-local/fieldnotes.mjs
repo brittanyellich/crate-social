@@ -85,6 +85,129 @@ function richText(inline, doc, ids, warnings) {
   return { text, ...(facets.length ? { facets } : {}) };
 }
 
+// Leading frontmatter is untrusted YAML. Rather than run a YAML engine on it,
+// this reads only `aliases` as a flow list, a block list or one scalar, with
+// plain, single- or double-quoted (no escapes) items. Anchors, aliases, tags
+// and nesting are never interpreted; anything outside that grammar, any other
+// key or a block over the size cap keeps the frontmatter as a yaml code block.
+const FRONTMATTER_MAX = 8192, BLOCK_MAX = 100000;
+// Plain scalars a YAML loader might not read as strings: the core schema plus
+// looser number and date forms. Erring towards rejection only keeps the YAML.
+const notString = /^(?:~|null|Null|NULL|true|True|TRUE|false|False|FALSE|[-+]?(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:[eE][-+]?\d+)?|[-+]?0[xX][\da-fA-F_]+|[-+]?0[oO][0-7_]+|[-+]?0[bB][01_]+|\d{4}-\d\d?-\d\d?(?:[Tt ].*)?|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$/;
+
+// One scalar from the start of s. Returns [value, rest] or null.
+function scalar(s, flow) {
+  if (s[0] === '"') {
+    const m = /^"([^"\\]*)"/.exec(s);
+    return m && [m[1], s.slice(m[0].length)];
+  }
+  if (s[0] === "'") {
+    const m = /^'([^']*)'/.exec(s);
+    return m && [m[1], s.slice(m[0].length)];
+  }
+  if (/^[-?:](?:[ \t,\[\]{}]|$)/.test(s) || /^[&*!|>%@`#,\[\]{}]/.test(s)) return null;
+  const raw = (flow ? /^[^,\[\]{}]*/ : /^.*/).exec(s)[0];
+  const comment = /[ \t]#/.exec(raw);
+  const head = comment ? raw.slice(0, comment.index) : raw;
+  const value = head.trim();
+  if (!value || /:(?:[ \t]|$)/.test(value) || notString.test(value)) return null;
+  return [value, s.slice(head.length)];
+}
+const end = s => /^[ \t]*(?:#.*)?$/.test(s);
+
+// The alias strings, or null when the value is outside the grammar.
+function aliasValues(inline, rest) {
+  inline = inline.trim();
+  if (inline[0] === '[') {
+    if (rest.some(l => !end(l))) return null;
+    const out = [];
+    let s = inline.slice(1).trimStart();
+    if (s[0] === ']') return end(s.slice(1)) ? out : null;
+    for (;;) {
+      const r = scalar(s, true);
+      if (!r) return null;
+      out.push(r[0]);
+      s = r[1].trimStart();
+      if (s[0] === ']') return end(s.slice(1)) ? out : null;
+      if (s[0] !== ',') return null;
+      s = s.slice(1).trimStart();
+    }
+  }
+  if (!end(inline)) {
+    const r = scalar(inline, false);
+    return r && end(r[1]) && rest.every(end) ? [r[0]] : null;
+  }
+  // Every item at one indent: a deeper "- x" would continue the item above.
+  // A bare `aliases:` is null in YAML, not a list.
+  const out = [];
+  let indent;
+  for (const line of rest) {
+    if (end(line)) continue;
+    const m = /^( *)- +(.*)$/.exec(line);
+    const r = m && (indent ??= m[1]) === m[1] && scalar(m[2], false);
+    if (!r || !end(r[1])) return null;
+    out.push(r[0]);
+  }
+  return out.length ? out : null;
+}
+
+// Splits a leading frontmatter block off the source. Returns the remaining
+// Markdown, page aliases (if any) and a yaml code block (if any is unconverted).
+// A block whose first line is not a `key:` line is left to Markdown, so a page
+// that starts with a rule and a setext heading still reads as before.
+const keyLine = /^([^\s#:'"\-?&*!|>%@`,\[\]{}][^:]*):(?:[ \t]+(.*))?$/;
+export function frontmatter(markdown, warnings) {
+  const open = /^---[ \t]*(?:\r\n|\r|\n)/.exec(markdown);
+  if (!open || !keyLine.test(/^.*/.exec(markdown.slice(open[0].length))[0])) return { body: markdown };
+  const close = /(?:^|\r\n|\r|\n)(?:---|\.\.\.)[ \t]*(?:\r\n|\r|\n|$)/.exec(markdown.slice(open[0].length));
+  if (!close) return { body: markdown };
+  const inner = markdown.slice(open[0].length, open[0].length + close.index);
+  const body = markdown.slice(open[0].length + close.index + close[0].length);
+  // Kept verbatim, split into as many code blocks as the block size limit needs.
+  const keep = () => {
+    warnings.add('frontmatter not converted');
+    const parts = [];
+    let part = '', size = 0;
+    for (const ch of inner) {
+      const n = bytes(ch);
+      if (size + n > BLOCK_MAX) { parts.push(part); part = ''; size = 0; }
+      part += ch;
+      size += n;
+    }
+    parts.push(part);
+    return parts.map(text => ({ kind: 'code', text, lang: 'yaml' }));
+  };
+  if (bytes(open[0]) + bytes(inner) + bytes(close[0]) > FRONTMATTER_MAX) return { body, literal: keep() };
+  const lines = inner.split(/\r\n|\r|\n/);
+  const keys = [];
+  for (const line of lines) {
+    if (end(line)) continue;
+    const m = keyLine.exec(line);
+    if (m) keys.push({ key: m[1].trimEnd(), inline: m[2] ?? '', rest: [] });
+    else if (keys.length && /^(?:[ \t]|- )/.test(line)) keys.at(-1).rest.push(line);
+    else return { body, literal: keep() };
+  }
+  const found = keys.filter(k => k.key === 'aliases');
+  let aliases, convertedAll = found.length === keys.length && found.length <= 1;
+  if (found.length === 1) {
+    const values = aliasValues(found[0].inline, found[0].rest);
+    if (!values) convertedAll = false;
+    else {
+      aliases = [];
+      for (const v of values) {
+        // Quoted values keep their spaces; plain ones were trimmed when read.
+        const text = v;
+        if (aliases.includes(text)) continue;
+        if (!text.trim() || !text.isWellFormed() || /[\x00-\x1f\x7f-\x9f]/.test(text) || bytes(text) > 1000 ||
+            [...new Intl.Segmenter().segment(text)].length > 100 || aliases.length >= 16) {
+          warnings.add('alias dropped');
+        } else aliases.push(text);
+      }
+    }
+  }
+  return { body, ...(aliases?.length ? { aliases } : {}), ...(convertedAll ? {} : { literal: keep() }) };
+}
+
 // Index of the token closing the one opened at i.
 function closing(tokens, i) {
   let depth = 0;
@@ -222,11 +345,13 @@ export function plan({ space, documents }) {
     const warnings = new Set();
     const add = (collection, rkey, fields) => records.push({ repo: authorDid, collection, rkey,
       value: { $type: collection, ...fields, clock: 1, updatedAt: createdAt } });
-    const { title, blocks } = drafts({ markdown, path }, ids, warnings);
-    add(page, id, { title: title ?? path, pos: pos(i), createdAt });
+    const front = frontmatter(markdown, warnings);
+    const { title, blocks } = drafts({ markdown: front.body, path }, ids, warnings);
+    if (front.literal) blocks.unshift(...front.literal);
+    add(page, id, { title: title ?? path, pos: pos(i), createdAt, ...(front.aliases ? { aliases: front.aliases } : {}) });
     if (markdown && !blocks.length) warnings.add('source only');
     blocks.forEach((draft, j) => {
-      if (bytes(draft.text) > 100000 || draft.facets?.length > 2000) fail();
+      if (bytes(draft.text) > BLOCK_MAX || draft.facets?.length > 2000) fail();
       add(block, allocate(uri + '/' + cid + '/' + j), { ...draft, page: id, pos: pos(j) });
     });
     return { uri, cid, authorDid, markdown, path, createdAt, page: id, warnings: [...warnings] };
