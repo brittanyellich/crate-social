@@ -33,7 +33,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 // properties: developers.cloudflare.com/durable-objects/best-practices/error-handling/).
 // A fresh stub is used per attempt, as those docs advise.
 const canRetry = request => (request.method === 'GET' || request.method === 'HEAD') && request.body === null;
-const transient = error => error?.retryable === true && error?.overloaded !== true;
+const transient = error => error?.retryable === true && !error?.overloaded;
 
 export async function proxyWorkspace(request, env, log = console, wait = delay) {
   const retry = canRetry(request);

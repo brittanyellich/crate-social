@@ -144,7 +144,7 @@ test('POST and other non-idempotent methods are never retried', async () => {
 });
 
 test('an overloaded or non-retryable GET is not retried', async () => {
-  for (const flags of [{ retryable: true, overloaded: true }, { overloaded: true }, { retryable: false }, {}, { retryable: 'true' }, { retryable: 1 }]) {
+  for (const flags of [{ retryable: true, overloaded: true }, { retryable: true, overloaded: 'yes' }, { retryable: true, overloaded: 1 }, { overloaded: true }, { retryable: false }, {}, { retryable: 'true' }, { retryable: 1 }]) {
     const h = stubHarness([doError(flags), undefined]);
     await assertUnavailable(await h.send(), h.warnings);
     assert.equal(h.attempts.length, 1, JSON.stringify(flags));
