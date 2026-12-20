@@ -784,6 +784,8 @@ async function signedIn(viewer) {
   vaultReaderEnabled = hosted && viewer.features?.vaultReader === true;
   vaultReaderDid = vaultReaderEnabled ? viewer.did : undefined;
   if (hosted && !vaultReaderEnabled) endVaultReader();
+  // A plain link: the reader's code is only ever loaded on its own page.
+  element('vault-link').hidden = !vaultReaderEnabled;
   element('login').hidden = true;
   element('workspace').hidden = false;
   element('account').hidden = false;
