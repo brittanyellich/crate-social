@@ -29,6 +29,7 @@ jobs:
         working-directory: deploy/workspace
         run: |
           ln -sf ../../scripts/crate-hosted/node_modules node_modules
+          git rev-parse --short HEAD > ../../scripts/crate-hosted/REVISION
           npx --yes wrangler@4.173.1 deploy --var WORKSPACE_REVISION:$(git rev-parse --short HEAD)
       - name: Deploy landing
         run: |
