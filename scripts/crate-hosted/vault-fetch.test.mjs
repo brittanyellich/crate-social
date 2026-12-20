@@ -239,12 +239,15 @@ test('a session for another account, or a credential not bound to this key or sp
   await assert.rejects(getVaultReader({ session: { ...net.session, did: other }, viewerDid: viewer, space: vault, fetch: net.fetch }), { code: 'did' });
   await assert.rejects(getVaultReader({ session: { ...net.session, getTokenInfo: async () => ({ sub: other, aud: pds }) }, viewerDid: viewer, space: vault, fetch: net.fetch }), { code: 'did' });
   const authority = await Secp256k1Keypair.create();
-  for (const claims of [{ keyId: 'did:key:zDnaeWrongKeyxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' }, { sub: 'at:space/' + viewer + '/ink.fieldnotes.vault/other' }, { iss: other }, { expiresInSec: -10 }]) {
+  for (const claims of [{ keyId: 'did:key:zDnaeWrongKeyxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' }, { sub: 'at:space/' + viewer + '/ink.fieldnotes.vault/other' }, { iss: other }, ...[[1, 2], [Math.floor(Date.now() / 1000) + 100, Math.floor(Date.now() / 1000) + 50], [Math.floor(Date.now() / 1000) - 10, Math.floor(Date.now() / 1000) + 7200], [Math.floor(Date.now() / 1000) + 60, Math.floor(Date.now() / 1000) + 600], [Math.floor(Date.now() / 1000) - 600, Math.floor(Date.now() / 1000) - 1], [Math.floor(Date.now() / 1000), 'x']].map(([iat, exp]) => ({ times: { iat, exp } }))]) {
     const bad = await mockNetwork({
       override: async (url, init) => {
         if (!url.pathname.endsWith('authorizeSpaceSync')) return undefined;
         const body = JSON.parse(init.body);
-        if (claims.expiresInSec) return json({ credential: 'e30.' + Buffer.from(JSON.stringify({ iss: viewer, sub: vault, cnf: { kid: body.credentialKey }, iat: 1, exp: 2 })).toString('base64url') + '.x' });
+        if (claims.times) {
+          const header = Buffer.from(JSON.stringify({ typ: 'atproto-space-credential+jwt' })).toString('base64url');
+          return json({ credential: header + '.' + Buffer.from(JSON.stringify({ iss: viewer, sub: vault, cnf: { kid: body.credentialKey }, ...claims.times })).toString('base64url') + '.x' });
+        }
         return json({ credential: await createSpaceCredential({ iss: claims.iss ?? viewer, sub: claims.sub ?? vault, keyId: claims.keyId ?? body.credentialKey, keypair: authority }) });
       },
     });

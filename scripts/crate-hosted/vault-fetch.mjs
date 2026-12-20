@@ -26,6 +26,8 @@ export const plcDirectory = 'https://plc.directory';
 const pageLimit = 100;
 const maxPages = 100;
 const renewalMarginSeconds = 60;
+const maxCredentialSeconds = 3600;
+const clockSkewSeconds = 5;
 
 export class VaultFetchError extends Error {
   constructor(code, status) {
@@ -239,7 +241,10 @@ export function readCredential(token, { space, keyDid, now }) {
   const seconds = now / 1000;
   if (!isObject(header) || header.typ !== 'atproto-space-credential+jwt' || !isObject(payload)) fail('credential');
   if (payload.iss !== space.did || payload.sub !== space.ref || payload.cnf?.kid !== keyDid) fail('credential');
-  if (typeof payload.exp !== 'number' || typeof payload.iat !== 'number' || payload.exp <= seconds) fail('credential');
+  // As @atproto/space credential.ts: a lifetime of at most an hour, issued no
+  // later than the clock-skew allowance, and not yet expired.
+  const { iat, exp } = payload;
+  if (!Number.isFinite(iat) || !Number.isFinite(exp) || iat >= exp || exp - iat > maxCredentialSeconds || iat > seconds + clockSkewSeconds || exp <= seconds) fail('credential');
   return { token, renewAt: payload.exp - Math.min(renewalMarginSeconds, (payload.exp - payload.iat) / 2) };
 }
 
