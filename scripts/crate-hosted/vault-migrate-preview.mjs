@@ -207,7 +207,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
         previewed = crate;
         previewedRef = ref;
       }
-      status('Preview only. Nothing was copied or changed.');
+      status('Preview only. Nothing was copied or changed. ' + modulesLoaded.converterText(config));
       showGrantTarget();
       showCopyReview();
     } catch {
@@ -523,20 +523,22 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
     const grant = grants.get(vault.skey);
     grants.delete(vault.skey);
     copyStatus('Copying in this browser…');
-    let counts;
+    let counts, usedConfig;
     try {
       counts = await run.copyRun({
         grant: grant ?? { session: async () => undefined, revoke: async () => true },
         reader: readerOf(vault.ref), ownerDid: viewer.did, skey: vault.skey, crateSpace: crate.space, sha256: modulesLoaded.sha256,
         fetchConfig: freshConfig, migrationReady: modulesLoaded.migrationReady,
-        plan: using => planCrate(crate, using, run),
+        plan: using => { usedConfig = using; return planCrate(crate, using, run); },
         onProgress: ({ created, alreadyPresent, total }) => copyStatus('Copying in this browser… ' + (created + alreadyPresent) + ' of ' + total + ' records'),
       });
     } finally {
       copying = false;
       el('migrate-copy-review').disabled = !copyCrate();
     }
-    copyStatus(run.outcomeText(counts.outcome) + ' ' + grantText(counts.revoked ? 'revoked' : 'failed'));
+    // The converter build goes in the visible text, so it survives being
+    // copied into a log; nothing else records it.
+    copyStatus(run.outcomeText(counts.outcome) + ' ' + grantText(counts.revoked ? 'revoked' : 'failed') + ' ' + modulesLoaded.converterText(usedConfig));
     done = crate.name + ': ' + run.outcomeText(counts.outcome);
     showNext();
     const list = el('migrate-copy-counts');

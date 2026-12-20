@@ -5,6 +5,7 @@ import { vaultCallbackPath } from './vault-oauth.mjs';
 import { vaultPageHtml } from './vault-page.mjs';
 import { requireVaultReader } from './vault-reader-flag.mjs';
 import { migrationConfig } from './migration-config.mjs';
+import { readContainerRevision } from './revision.mjs';
 import { isMigrateSkey, migrateCallbackPattern } from './vault-migrate-grant.mjs';
 
 export const vaultReassemblePath = '/app/vault-reassemble.js';
@@ -31,7 +32,8 @@ export const vaultCspDirectives = appCspDirectives;
 // Serves the render-only reassembler's own bytes (never imported here) to
 // viewers the vault reader is enabled for; everyone else gets a 404. Any other
 // /app/vault-* path is refused outright, so no static handler can serve one.
-export async function vaultReaderRoutes({ viewerOf, origin, env = process.env }) {
+export async function vaultReaderRoutes({ viewerOf, origin, env = process.env, revision }) {
+  const converterRevision = revision ?? await readContainerRevision();
   const source = await readFile(new URL('./vault-reassemble.mjs', import.meta.url));
   const oauthClient = await readFile(new URL('./vendor/oauth-client-browser.js', import.meta.url));
   const securityHeaders = appSecurityHeaders(origin);
@@ -87,7 +89,7 @@ export async function vaultReaderRoutes({ viewerOf, origin, env = process.env })
   router.all(migrateCallbackPattern, (_req, res) => res.status(404).end());
   // Only to a viewer the vault reader is enabled for (an allowlisted owner).
   router.get(vaultMigrationConfigPath, requireVaultReader(viewerOf, env), (_req, res) => {
-    const body = Buffer.from(JSON.stringify(migrationConfig(env)));
+    const body = Buffer.from(JSON.stringify(migrationConfig(env, converterRevision)));
     res.status(200).set(enforcing).set({
       'Content-Type': 'application/json; charset=utf-8',
       'Content-Length': String(body.length),

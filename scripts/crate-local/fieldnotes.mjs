@@ -7,7 +7,7 @@ import { headingId } from '../../web/crate-local/doc-links.js';
 import { fieldnotesConverter } from './fieldnotes-core.mjs';
 
 const fail = () => { throw new Error('Invalid or ambiguous snapshot'); };
-export const { plan, localPath, frontmatter } = fieldnotesConverter({
+export const { plan, localPath } = fieldnotesConverter({
   MarkdownIt, headingId, sha256: seed => createHash('sha256').update(seed).digest(),
 });
 

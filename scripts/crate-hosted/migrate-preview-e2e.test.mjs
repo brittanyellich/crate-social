@@ -189,6 +189,7 @@ test('migration preview with rich blocks on: the state is shown and the table co
     await page.selectOption('#migrate-crate', { label: 'Demo' });
     await page.click('#migrate-run');
     await page.waitForFunction(() => document.getElementById('migrate-status').textContent.startsWith('Preview only'));
+    assert.equal(await page.textContent('#migrate-status'), 'Preview only. Nothing was copied or changed. Converter local.');
     const text = await page.textContent('#migrate-results');
     assert.match(text, /\d+ blocks: [^(]*\b1 table\b[^(]*\(rich blocks on\)/);
     assert.doesNotMatch(text, /\d code/);

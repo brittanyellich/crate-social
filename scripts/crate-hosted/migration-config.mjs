@@ -10,6 +10,7 @@
 // owner in-org; invalid, unset or empty exclusions block the copy
 // (migrationReady). Values are never logged.
 import { migrationReady } from './vault-migrate-count.mjs';
+import { containerRevision } from './revision.mjs';
 
 export { migrationReady };
 // Fixed text, never derived from a value, and never a valid entry.
@@ -32,12 +33,14 @@ export const migrationExclusions = value => strictList(value, spacePattern);
 // table, footnoteDefinition and typed callout blocks. Not a secret.
 export const migrationRichBlocks = value => value === 'true';
 
-export function migrationConfig(env = process.env) {
+// `converter` is the deploy's short commit (REVISION, revision.mjs), the
+// build the browser loads the converter from; "local" when not deployed.
+export function migrationConfig(env = process.env, converter = 'local') {
   const authors = migrationAuthors(env.CRATE_MIGRATION_AUTHORS);
   const excluded = migrationExclusions(env.CRATE_MIGRATION_EXCLUDED_CRATES);
   const config = { authors: authors.list, authorsValid: authors.valid, excludedCrates: excluded.list, exclusionsValid: excluded.valid };
   // Off unless exactly "true". Only present when on, so the served
   // configuration is unchanged while it is off.
   const rich = migrationRichBlocks(env.CRATE_MIGRATION_RICH_BLOCKS) ? { richBlocks: true } : {};
-  return { ...config, ...rich, ready: migrationReady(config) };
+  return { ...config, ...rich, ready: migrationReady(config), converter: containerRevision(converter) };
 }

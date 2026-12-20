@@ -42,6 +42,12 @@ export function footnoteStart(line) {
 }
 
 // A callout's first line, `[!TYPE]`, then `+` or `-`, then a title.
+// Unicode format characters (bidi overrides and isolates, zero-width spaces,
+// the BOM and so on) can make a title read as something else. Zero-width
+// joiner and non-joiner are kept: emoji sequences and some scripts need them.
+const formatChars = /(?![\u200c\u200d])\p{Cf}/gu;
+export const hasFormat = text => /(?![\u200c\u200d])\p{Cf}/u.test(text);
+
 export const calloutHeader = line => /^\[![A-Za-z0-9_-]{1,32}\][+-]?(?:[ \t].*)?$/.test(line);
 
 // A block rule that keeps a footnote definition, with the blank or indented
@@ -235,14 +241,8 @@ export function fieldnotesConverter({ MarkdownIt, headingId, sha256 }) {
   // A block whose lines are not all YAML-shaped is left to Markdown, so a page
   // that starts with a rule and a setext heading or prose still reads as before.
   const keyLine = /^([^\s#:'"\-?&*!|>%@`,\[\]{}][^:]*):(?:[ \t]+(.*))?$/;
-  function frontmatter(markdown, warnings) {
-    return splitFront(markdown, warnings).front;
-  }
-  // The frontmatter result, plus its keys when it is YAML-shaped and within
+  // Returns { front, keys }: keys only when the block is YAML-shaped and within
   // the cap (only those are ever read).
-  function splitFront(markdown, warnings) {
-    return readFront(markdown, warnings);
-  }
   function readFront(markdown, warnings) {
     const open = /^---[ \t]*(?:\r\n|\r|\n)/.exec(markdown);
     if (!open || !keyLine.test(/^.*/.exec(markdown.slice(open[0].length))[0])) return { front: { body: markdown } };
@@ -298,10 +298,10 @@ export function fieldnotesConverter({ MarkdownIt, headingId, sha256 }) {
   }
 
   // A page title as plain text, or undefined when it is empty, has control
-  // characters or is over the caps a leading H1 title has.
+  // or format characters, or is over the caps a leading H1 title has.
   const plainTitle = text => {
     const t = typeof text === 'string' ? text.trim() : '';
-    return t && t.isWellFormed() && !/[\x00-\x1f\x7f-\x9f]/.test(t) && bytes(t) <= 3000 && [...new Intl.Segmenter().segment(t)].length <= 300 ? t : undefined;
+    return t && t.isWellFormed() && !/[\x00-\x1f\x7f-\x9f]/.test(t) && !hasFormat(t) && bytes(t) <= 3000 && [...new Intl.Segmenter().segment(t)].length <= 300 ? t : undefined;
   };
   // Frontmatter `title`, else `name`: one plain or quoted scalar on its own
   // line, read with the alias grammar and used as text. A repeated key, a
@@ -316,10 +316,15 @@ export function fieldnotesConverter({ MarkdownIt, headingId, sha256 }) {
     }
     return undefined;
   }
-  // The last path segment without a .md extension.
+  // The last path segment without a .md extension. It is the last source, so
+  // rather than fall through it drops control and format characters, and a
+  // name left with nothing is "Untitled": a title is never empty.
   const fileTitle = path => {
-    const name = path.split('/').at(-1);
-    return /\.md$/i.test(name) && name.length > 3 ? name.slice(0, -3) : name;
+    const segment = path.split('/').at(-1);
+    const name = /\.md$/i.test(segment) && segment.length > 3 ? segment.slice(0, -3) : segment;
+    if (plainTitle(name) === name) return name;
+    const kept = name.toWellFormed().replace(/[\x00-\x1f\x7f-\x9f]/g, '').replace(formatChars, '');
+    return plainTitle(kept) ?? 'Untitled';
   };
 
   // Index of the token closing the one opened at i.
@@ -413,7 +418,9 @@ export function fieldnotesConverter({ MarkdownIt, headingId, sha256 }) {
         // the page layout the same whatever the other pages contain.
         const r = token.tag === 'h1' && title === undefined && !out.length &&
           richText(inline, { ...doc, anchors: undefined }, ids, titleWarnings);
-        if (r && r.text.trim() && !/[\x00-\x1f]/.test(r.text) && bytes(r.text) <= 3000 &&
+        // A heading with a format character is not a title; it stays a
+        // heading block and the title comes from the next source.
+        if (r && r.text.trim() && !/[\x00-\x1f]/.test(r.text) && !hasFormat(r.text) && bytes(r.text) <= 3000 &&
             [...new Intl.Segmenter().segment(r.text)].length <= 300) {
           title = r.text.trim();
           head(token, null);
@@ -438,16 +445,23 @@ export function fieldnotesConverter({ MarkdownIt, headingId, sha256 }) {
           acc.push({ kind: 'quote', ...r });
           j = closing(tokens, j);
         }
-        // A one-paragraph quote whose first line names a type is a callout,
-        // that line kept as written.
-        if (ok && richBlocks && acc.length === 1 && calloutHeader(acc[0].text.split('\n')[0])) acc[0].kind = 'callout';
+        // A one-paragraph quote whose first line names a type is a callout.
+        // The header is checked on the source line, so an escaped `\[!NOTE]`
+        // is not one. Its text keeps inline facets: FieldNotes callouts are
+        // rich text (fromMarkdown at montoulieu/fieldnotes d44d6d5 runs the
+        // body through inline()); unlike there, the header line is rich text
+        // here too, as the quote path reads it.
+        const firstLine = ok && richBlocks && acc.length === 1 && tokens[i + 1].map &&
+          lines[tokens[i + 1].map[0]].replace(/^[ \t]{0,3}>[ \t]?/, '').replace(/(?:\r\n?|\n)$/, '');
+        if (firstLine !== false && calloutHeader(firstLine) && calloutHeader(acc[0].text.split('\n')[0])) acc[0].kind = 'callout';
         if (ok && acc.length) out.push(...acc); else literal(token, 'quote kept as Markdown');
       } else if (token.type === 'table_open' && richBlocks) {
         // Kept exactly as written. A table FieldNotes cannot lay out (too big,
         // or a row longer than the header) it shows as this same Markdown.
-        out.push({ kind: 'table', text: source(token) });
+        // Line ends become \n, as fromMarkdown at d44d6d5 does.
+        out.push({ kind: 'table', text: source(token).replace(/\r\n?/g, '\n') });
       } else if (token.type === 'footnote_definition') {
-        out.push({ kind: 'footnoteDefinition', text: source(token) });
+        out.push({ kind: 'footnoteDefinition', text: source(token).replace(/\r\n?/g, '\n') });
       } else if (token.type === 'table_open') {
         literal(token, 'table kept as Markdown');
       } else literal(token);
@@ -486,7 +500,7 @@ export function fieldnotesConverter({ MarkdownIt, headingId, sha256 }) {
     // change the layout, so block positions agree between the passes.
     const blockKey = (uri, cid, j) => key(uri + '/' + cid + '/' + j);
     const layout = ({ markdown, path }, anchors, warnings) => {
-      const { front, keys } = splitFront(markdown, warnings);
+      const { front, keys } = readFront(markdown, warnings);
       const result = drafts({ markdown: front.body, path, anchors }, ids, warnings, richBlocks);
       if (front.literal) result.blocks.unshift(...front.literal);
       return { ...result, front, keys, shift: front.literal?.length ?? 0 };
@@ -514,5 +528,5 @@ export function fieldnotesConverter({ MarkdownIt, headingId, sha256 }) {
     });
     return { space, sources, records };
   }
-  return { plan, localPath, frontmatter };
+  return { plan, localPath };
 }
