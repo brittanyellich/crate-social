@@ -92,7 +92,7 @@ export function vaultRef(ownerDid, skey) {
 
 // The copy plan for one crate (classifyDocument skips bad paths first): which docs are skipped and why, and the records
 // each copied doc becomes, with their final keys. Pure.
-export function copyPlan({ converter, sha256, space, ownerDid, documents, authors, authorsValid, classifyDocument }) {
+export function copyPlan({ converter, sha256, space, ownerDid, documents, authors, authorsValid, classifyDocument, attributionBlocks }) {
   if (!didPattern.test(ownerDid ?? '')) throw new TypeError('owner');
   const skipped = Object.fromEntries(skipReasons.map(reason => [reason, 0]));
   const copied = [];
@@ -124,8 +124,8 @@ export function copyPlan({ converter, sha256, space, ownerDid, documents, author
       if (!page || page.rkey !== pageKey(sha256, doc.uri)) throw new Error('page key');
       const drafts = plan.records.filter(r => r.collection === blockCollection && r.value.page === source.page)
         .sort((a, b) => (a.value.pos < b.value.pos ? -1 : 1));
-      const attributed = doc.authorDid !== ownerDid;
-      const shift = attributed ? 1 : 0;
+      const shift = attributionBlocks(doc, ownerDid);
+      const attributed = shift > 0;
       drafts.forEach((draft, j) => renamed.set(draft.rkey, blockKey(sha256, doc.uri, j + shift)));
       perDoc.push({ doc, page, drafts, attributed });
     }

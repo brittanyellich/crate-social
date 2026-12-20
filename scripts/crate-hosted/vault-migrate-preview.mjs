@@ -119,7 +119,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       return section;
     }
     section.append(make('p', result.docs + ' docs · ' + result.toCopy + ' to copy · ' + result.skippedDocs + ' will be skipped · ' +
-      result.clean + ' convert cleanly · ' + result.pages + ' pages, ' + result.blocks + ' blocks · ' + result.folderPages + ' folder pages'), mapping);
+      result.clean + ' convert cleanly · ' + result.pages + ' pages (' + result.folderPages + ' folder pages), ' + result.blocks + ' blocks'), mapping);
     section.append(make('p', "Folders whose documents are all skipped aren't created."));
     section.append(make('h4', 'Will skip'));
     const skips = make('ul');
@@ -462,7 +462,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       if (at !== generation) throw new Error('interrupted');
       return run.copyPlan({
         converter: modulesLoaded.converter, sha256: modulesLoaded.sha256, space: crate.space, ownerDid: viewer.did,
-        documents, authors: using.authors, authorsValid: using.authorsValid, classifyDocument: modulesLoaded.classifyDocument,
+        documents, authors: using.authors, authorsValid: using.authorsValid, classifyDocument: modulesLoaded.classifyDocument, attributionBlocks: modulesLoaded.attributionBlocks,
       });
     } finally {
       config = before ?? using;
