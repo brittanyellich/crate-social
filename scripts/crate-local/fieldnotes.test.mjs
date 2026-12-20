@@ -193,6 +193,9 @@ test('frontmatter: aliases outside the lexicon limits are dropped with a warning
     '\n  - ' + 'x'.repeat(1001) + '\n  - "a\tb"\n  - ' + 'é'.repeat(100) + '\n---\nx\n');
   assert.deepEqual(long.page.aliases, ['é'.repeat(100)]);
   assert.deepEqual(long.warnings, ['alias dropped']);
+  const lone = convert('---\naliases: ["\ud800", "x\udc00", "👩‍👩‍👧"]\n---\nx\n');
+  assert.deepEqual(lone.page.aliases, ['👩‍👩‍👧']);
+  assert.deepEqual(lone.warnings, ['alias dropped']);
 });
 
 test('frontmatter: other keys, malformed or hostile YAML stay a yaml code block with a warning', () => {
