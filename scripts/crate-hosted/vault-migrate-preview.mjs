@@ -105,7 +105,10 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       // No vault chosen is kept too, so the default does not come back.
       map[crate.space] = chosen ?? '';
       try { storage?.setItem(mappingKey, JSON.stringify(map)); } catch {}
-      // A changed target undoes any review.
+      if (crate === previewed) previewedRef = chosen;
+      // A changed target undoes any review and changes the vault to allow.
+      done = '';
+      showGrantTarget();
       showCopyReview();
     });
     selects.push({ select, crate });
@@ -161,11 +164,21 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
     return { documents, profiles };
   }
 
+  // The one crate whose preview is showing: the crate the next steps use.
+  // Its target, as shown in this page: storage written elsewhere never
+  // changes it.
+  let previewed;
+  let previewedRef;
   const run = async () => {
     const at = ++generation;
     const results = el('migrate-results');
     results.replaceChildren();
     selects.length = 0;
+    previewed = undefined;
+    previewedRef = undefined;
+    done = '';
+    showGrantTarget();
+    showCopyReview();
     const value = el('migrate-crate').value;
     const chosen = value === 'all' ? crates : /^\d+$/.test(value) ? [crates[Number(value)]].filter(Boolean) : [];
     if (!chosen.length) return status('Choose a crate, or all crates.');
@@ -180,7 +193,21 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
         });
         results.append(renderCrate(crate, result));
       }
+      if (chosen.length === 1) {
+        // The target shown is stored, so the steps below use what is shown.
+        const crate = chosen[0];
+        const ref = shownVaultRef(crate);
+        const map = readMapping(storage);
+        if (ref && map[crate.space] !== ref) {
+          map[crate.space] = ref;
+          try { storage?.setItem(mappingKey, JSON.stringify(map)); } catch {}
+        }
+        previewed = crate;
+        previewedRef = ref;
+      }
       status('Preview only. Nothing was copied or changed.');
+      showGrantTarget();
+      showCopyReview();
     } catch {
       if (at === generation) status('Could not read a crate for the preview.');
     }
@@ -215,16 +242,8 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       if (!config.authorsValid) notes.append(make('li', 'The approved-author list is missing or invalid, so every doc by someone else counts as skipped.'));
       if (!config.exclusionsValid) notes.append(make('li', 'The crate exclusion list is invalid, so no crate is excluded from this preview.'));
       if (!modulesLoaded.migrationReady(config)) notes.append(make('li', 'Copy is blocked until the exclusion and author lists are set and valid.'));
-      const copyChoice = el('migrate-copy-crate');
-      const copyPlaceholder = make('option', 'Choose a crate…');
-      copyPlaceholder.value = '';
-      copyChoice.replaceChildren(copyPlaceholder, ...crates.map((crate, index) => {
-        const option = make('option', crate.name);
-        option.value = String(index);
-        return option;
-      }));
+      showGrantTarget();
       showCopyReview();
-      el('migrate-grant-allow').disabled = !modulesLoaded.migrationReady(config) || !grantVault();
       el('migrate-preview').hidden = false;
       await dropStaleGrants();
       await finishGrant();
@@ -234,6 +253,18 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
     }
   };
   el('migrate-run').addEventListener('click', run);
+  // A different crate needs its own preview before the steps below.
+  el('migrate-crate').addEventListener('change', () => {
+    // A preview still reading for the old crate is dropped.
+    generation++;
+    done = '';
+    el('migrate-results').replaceChildren();
+    selects.length = 0;
+    previewed = undefined;
+    status('');
+    showGrantTarget();
+    showCopyReview();
+  });
 
   // The write grant, one per vault. Only vaults listVaults returned, with the
   // viewer as authority, can be chosen; the button stays disabled unless the
@@ -255,33 +286,16 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
     if (typeof ref !== 'string' || !ref.startsWith('at:space/' + viewer.did + '/ink.fieldnotes.vault/')) return undefined;
     return ref.slice(('at:space/' + viewer.did + '/ink.fieldnotes.vault/').length);
   };
-  function grantVault() {
-    const select = el('migrate-grant-vault');
-    const vault = /^\d+$/.test(select.value) ? grantVaults()[Number(select.value)] : undefined;
-    return vault && { ...vault, skey: vaultKey(vault.ref) };
-  }
+  // The vault to allow is the previewed crate's target, one of the owner's.
+  const grantVault = () => mappedVault(copyCrate());
   const grantVaults = () => vaults.filter(vault => vaultKey(vault.ref) !== undefined);
-  function fillGrantVaults() {
-    const select = el('migrate-grant-vault');
-    const before = grantVault()?.ref;
-    const placeholder = make('option', 'Choose a vault');
-    placeholder.value = '';
-    const owned = grantVaults();
-    select.replaceChildren(placeholder, ...owned.map((vault, index) => {
-      const option = make('option', vault.name);
-      option.value = String(index);
-      return option;
-    }));
-    const index = owned.findIndex(vault => vault.ref === before);
-    select.value = index >= 0 ? String(index) : '';
-    showGrantTarget();
-  }
   function showGrantTarget() {
     const vault = grantVault();
     el('migrate-grant-target').textContent = vault ? omitDids('Target vault: ' + vault.name) : '';
+    el('migrate-grant-allow').textContent = omitDids(vault ? 'Allow copying to ' + vault.name : 'Allow copying');
     el('migrate-grant-allow').disabled = !vault || !config || !modulesLoaded?.migrationReady(config);
+    showNext();
   }
-  el('migrate-grant-vault').addEventListener('change', showGrantTarget);
   el('migrate-grant-allow').addEventListener('click', async () => {
     const allow = el('migrate-grant-allow');
     allow.disabled = true;
@@ -310,6 +324,10 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       try { ending.push(await grantFor(vault.skey)); } catch {}
     }
     grants.clear();
+    grantedSkey = undefined;
+    done = '';
+    showGrantTarget();
+    showCopyReview();
     grantStatus('Revoking copy access…');
     const revoked = await Promise.all(ending.map(grant => grant.revoke().then(ok => ok === true, () => false)));
     grantStatus(grantText(revoked.every(Boolean) ? 'revoked' : 'failed'));
@@ -351,6 +369,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
         const result = await grant.complete(callbackParams);
         if (result.ok) {
           grantedSkey = skey;
+          showNext();
           return grantStatus('Copy access granted for this vault. Nothing has been copied yet.');
         }
         const ended = result.revoked === undefined ? '' : ' ' + grantText(result.revoked ? 'revoked' : 'failed');
@@ -380,14 +399,10 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       const ok = grant ? await grant.revoke().then(done => done === true, () => false) : true;
       return grantStatus('That vault is not one of yours, so its copy access was not kept. ' + grantText(ok ? 'revoked' : 'failed'));
     }
-    el('migrate-grant-vault').value = String(at);
-    showGrantTarget();
     const matching = crates.map((crate, index) => [crate, index]).filter(([crate]) => shownVaultRef(crate) === owned[at].ref);
     if (matching.length !== 1) return;
     const index = String(matching[0][1]);
     el('migrate-crate').value = index;
-    el('migrate-copy-crate').value = index;
-    showCopyReview();
     await run();
   }
 
@@ -397,14 +412,31 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
   let copying = false;
   const copyStatus = text => { el('migrate-copy-status').textContent = text; };
   const copyCrate = () => {
-    const value = el('migrate-copy-crate').value;
-    return /^\d+$/.test(value) ? crates[Number(value)] : undefined;
+    const value = el('migrate-crate').value;
+    const crate = /^\d+$/.test(value) ? crates[Number(value)] : undefined;
+    return crate && crate === previewed ? crate : undefined;
   };
+  // What to do next, in plain words, from what this page knows.
+  let done = '';
+  function showNext() {
+    const value = el('migrate-crate').value;
+    const crate = /^\d+$/.test(value) ? crates[Number(value)] : undefined;
+    const vault = grantVault();
+    el('migrate-next').textContent = omitDids(
+      done ? 'Done: ' + done
+      : !config || !modulesLoaded?.migrationReady(config) ? 'Next: copy is blocked until the exclusion and author lists are set and valid.'
+      : !crate ? (value === 'all' ? 'Next: choose one crate to copy.' : 'Next: choose a crate.')
+      : !copyCrate() ? 'Next: preview ' + crate.name + '.'
+      : !vault ? 'Next: choose a target vault for ' + crate.name + '.'
+      : !(grantedSkey === vault.skey && grants.has(vault.skey)) ? 'Next: allow copying to ' + vault.name + '.'
+      : reviewed ? 'Next: copy now.'
+      : 'Next: review the copy.');
+  }
   // The target is the vault shown for the crate (stored or default), only
   // if it is one of the owner's listed vaults; Review then needs this load's
   // grant for exactly that vault's skey.
   const mappedVault = crate => {
-    const ref = shownVaultRef(crate);
+    const ref = crate && crate === previewed ? previewedRef : undefined;
     const vault = ref && grantVaults().find(v => v.ref === ref);
     return vault && { ...vault, skey: vaultKey(vault.ref) };
   };
@@ -413,8 +445,8 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
     el('migrate-copy-confirm').textContent = '';
     el('migrate-copy-start').disabled = true;
     el('migrate-copy-review').disabled = copying || !copyCrate() || !config || !modulesLoaded?.migrationReady(config);
+    showNext();
   }
-  el('migrate-copy-crate').addEventListener('change', showCopyReview);
   const freshConfig = async () => {
     const response = await win.fetch('/app/vault-migration-config', { credentials: 'same-origin', cache: 'no-store' });
     return response.ok ? response.json() : undefined;
@@ -438,6 +470,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
   };
   el('migrate-copy-review').addEventListener('click', async () => {
     const crate = copyCrate();
+    done = '';
     showCopyReview();
     const vault = mappedVault(crate);
     if (!crate) return;
@@ -445,9 +478,13 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
     el('migrate-copy-review').disabled = true;
     try {
       const fresh = await freshConfig();
+      if (fresh) config = fresh;
       if (!fresh || !modulesLoaded.migrationReady(fresh)) return copyStatus('Copy is blocked until the exclusion and author lists are set and valid.');
       const run = await (typeof runModules === 'function' ? runModules() : runModules);
-      if (!run.copyAllowed(fresh, crate.space)) return copyStatus('This crate is excluded by configuration.');
+      if (!run.copyAllowed(fresh, crate.space)) {
+        copyStatus('This crate is excluded by configuration.');
+        return void (el('migrate-next').textContent = 'Blocked: this crate is excluded by configuration.');
+      }
       const plan = await planCrate(crate, fresh, run);
       const grant = grants.get(vault.skey);
       const session = grant && await grant.session();
@@ -456,13 +493,17 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
         plan.docs.length + ' docs as ' + plan.pages + ' pages (' + plan.folderPages + ' folder pages) and ' + plan.blocks + ' blocks; ' + skipped + ' docs skipped.');
       if (!session) return copyStatus('Allow copying to this vault first. FieldNotes asks once per vault.');
       if (!plan.docs.length) return copyStatus('Nothing to copy.');
+      // The crate or target changed while this review was reading.
+      if (crate !== copyCrate() || mappedVault(crate)?.ref !== vault.ref) return;
       reviewed = { crate, vault, run };
       el('migrate-copy-start').disabled = false;
       copyStatus('');
+      showNext();
     } catch {
       copyStatus('Could not read this crate.');
     } finally {
       el('migrate-copy-review').disabled = copying || !copyCrate();
+      if (!/^Blocked/.test(el('migrate-next').textContent)) showNext();
     }
   });
   el('migrate-copy-start').addEventListener('click', async () => {
@@ -490,6 +531,8 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       el('migrate-copy-review').disabled = !copyCrate();
     }
     copyStatus(run.outcomeText(counts.outcome) + ' ' + grantText(counts.revoked ? 'revoked' : 'failed'));
+    done = crate.name + ': ' + run.outcomeText(counts.outcome);
+    showNext();
     const list = el('migrate-copy-counts');
     list.replaceChildren();
     for (const [label, value] of run.countRows(counts)) row(list, label, value);
@@ -504,7 +547,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       if (typeof reader === 'function') vaultsListed = true;
       if (typeof reader === 'function') readerOf = reader;
       for (const { select, crate } of selects) fillVaultSelect(select, crate);
-      fillGrantVaults();
+      showGrantTarget();
       showCopyReview();
       afterGrant().catch(() => {});
     },

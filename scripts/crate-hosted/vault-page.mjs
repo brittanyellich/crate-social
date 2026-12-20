@@ -48,24 +48,25 @@ ${vaultConsentText.map(line => '        <li>' + escape(line) + '</li>').join('\n
       <h2>Copy crates to FieldNotes: preview</h2>
       <p>Nothing is copied. This runs in this browser, reads your crates and writes nothing.</p>
       <ul id="migrate-notes"></ul>
+      <p id="migrate-next" role="status"></p>
+      <h3>1. Choose a crate</h3>
       <label>Crate <select id="migrate-crate"></select></label>
+      <h3>2. Preview it and check its target vault</h3>
       <button type="button" id="migrate-run">Preview</button>
       <p id="migrate-status" role="status"></p>
       <div id="migrate-results"></div>
       <section id="migrate-grant" class="vault-migrate-grant">
-        <h3>Allow copying to a vault</h3>
+        <h3>3. Allow copying to its vault</h3>
         <p>Crate will add copies of your Crate documents to your FieldNotes vault as new pages. It can't change or delete anything already in your vault. Your Crate originals stay. Crate's server never sees the content.</p>
         <p>FieldNotes asks once per vault.</p>
-        <label>Vault <select id="migrate-grant-vault"></select></label>
         <p id="migrate-grant-target"></p>
-        <button type="button" id="migrate-grant-allow" disabled>Allow copying to this vault</button>
+        <button type="button" id="migrate-grant-allow" disabled>Allow copying</button>
         <button type="button" id="migrate-grant-revoke">Cancel / revoke</button>
         <p id="migrate-grant-status" role="status"></p>
       </section>
       <section id="migrate-copy" class="vault-migrate-copy">
-        <h3>Copy one crate</h3>
-        <p>One crate per run, into the vault chosen for it above, after copy access for that vault is granted. Copy access is revoked when the run ends.</p>
-        <label>Crate <select id="migrate-copy-crate"></select></label>
+        <h3>4. Review, then copy</h3>
+        <p>The crate chosen above, into its target vault. Copy access is revoked when the run ends.</p>
         <button type="button" id="migrate-copy-review" disabled>Review copy</button>
         <p id="migrate-copy-confirm"></p>
         <button type="button" id="migrate-copy-start" disabled>Copy now</button>

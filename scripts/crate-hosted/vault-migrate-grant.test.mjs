@@ -291,22 +291,26 @@ test('the consent button stays disabled unless the configuration, fetched again 
   let config = notReady;
   const begun = [];
   const grantModules = { grant: { migrateGrantFor: ({ skey: k }) => ({ begin: async () => begun.push(k), revoke: async () => {} }) }, lib: {} };
+  const crateSpace = 'at:space/' + owner + '/social.crate.experimental.documents/notes';
+  const stored = new Map();
   const win = {
     location: { pathname: '/app/vault', origin: app },
-    localStorage: { getItem: () => null, setItem() {} },
-    fetch: async url => ({ ok: true, json: async () => (url === '/app/vault-migration-config' ? config : { crates: [] }) }),
+    localStorage: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) },
+    fetch: async url => ({ ok: true, json: async () => (url === '/app/vault-migration-config' ? config
+      : url.endsWith('/list_crates') ? { crates: [{ space: crateSpace, name: 'Notes', mode: 'owned', kind: 'invite', write: true }] } : { documents: [] }) }),
   };
   const page = fakeDoc();
   const preview = migratePreview({ doc: page, win, viewer: { did: owner }, omitDids, modules: { ...count }, grantModules });
   await preview.open();
   preview.setVaults([{ ref: 'at:space/' + owner + '/ink.fieldnotes.vault/vault1', name: 'Notes' }, { ref: 'at:space/' + other + '/ink.fieldnotes.vault/x', name: 'Not mine' }]);
-  const select = page.getElementById('migrate-grant-vault');
-  assert.deepEqual(select.children.map(o => o.textContent), ['Choose a vault', 'Notes'], 'only the owner’s vaults');
-  select.value = '1';
-  select.value = '0';
-  select.listeners.change[0]();
-  assert.match(page.getElementById('migrate-grant-target').textContent, /Target vault: Notes/);
   const allow = page.getElementById('migrate-grant-allow');
+  assert.equal(page.getElementById('migrate-grant-target').textContent, '', 'no crate previewed yet');
+  // The one crate picker: preview the crate; its target (by name) is shown and stored.
+  page.getElementById('migrate-crate').value = '0';
+  await page.getElementById('migrate-run').listeners.click[0]();
+  assert.match(page.getElementById('migrate-grant-target').textContent, /Target vault: Notes/);
+  assert.equal(allow.textContent, 'Allow copying to Notes');
+  assert.deepEqual(JSON.parse(stored.get('crate-migrate-vaults')), { [crateSpace]: 'at:space/' + owner + '/ink.fieldnotes.vault/vault1' });
   assert.equal(allow.disabled, true, 'not ready');
   assert.match(page.getElementById('migrate-notes').textContent, /Copy is blocked until the exclusion and author lists are set and valid\./);
   // Even if the button were clicked, the re-fetched configuration decides.

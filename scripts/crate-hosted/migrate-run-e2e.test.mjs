@@ -253,9 +253,8 @@ async function copyRun({ revokeStatus = 200, expected = revokedText } = {}) {
     // Back from consent for this vault.
     await page.goto(server.origin + '/oauth/vault-migrate/' + skey + '/callback#code=fixture-code&state=s1');
     await page.waitForFunction(() => /Copy access granted/.test(document.getElementById('migrate-grant-status').textContent));
-    await page.waitForFunction(() => document.querySelectorAll('#migrate-grant-vault option').length === 2);
-
-    await page.selectOption('#migrate-copy-crate', { label: 'Demo' });
+    // The one crate mapped to the granted vault is previewed again.
+    await page.waitForFunction(() => /Next: review the copy\./.test(document.getElementById('migrate-next').textContent));
     await page.click('#migrate-copy-review');
     await page.waitForFunction(() => !document.getElementById('migrate-copy-start').disabled);
     assert.match(await page.textContent('#migrate-copy-confirm'), /^Copy “Demo” into the vault “Field journal”: 2 docs as 4 pages \(2 folder pages\) and \d+ blocks; 2 docs skipped\.$/);
@@ -388,13 +387,25 @@ test('real flow: preview, allow, back from consent, review and copy with no extr
     page.on('pageerror', error => problems.push('pageerror: ' + error));
     page.on('console', message => { if (/content security policy|trusted ?type|refused to/i.test(message.text())) problems.push('console: ' + message.text()); });
 
+    const next = () => page.textContent('#migrate-next');
+    const waitNext = text => page.waitForFunction(t => document.getElementById('migrate-next').textContent === t, text);
     await page.goto(server.origin + '/app/vault');
     await page.waitForSelector('#migrate-preview:not([hidden])');
+    // One crate picker, for the preview and the copy.
+    assert.equal(await page.locator('#migrate-preview select').count(), 1);
+    assert.equal(await page.locator('#migrate-copy-crate, #migrate-grant-vault').count(), 0);
+    await waitNext('Next: choose a crate.');
     await page.selectOption('#migrate-crate', { label: 'Demo' });
+    await waitNext('Next: preview Demo.');
+    assert.equal(await page.isDisabled('#migrate-grant-allow'), true);
+    assert.equal(await page.isDisabled('#migrate-copy-review'), true);
     await page.click('#migrate-run');
     await page.waitForFunction(() => /Preview only/.test(document.getElementById('migrate-status').textContent));
-    await page.waitForFunction(() => document.querySelectorAll('#migrate-grant-vault option').length === 2);
-    await page.selectOption('#migrate-grant-vault', { label: 'Demo' });
+    // The target is shown and stored; the next step names it.
+    await waitNext('Next: allow copying to Demo.');
+    assert.equal(await page.textContent('#migrate-grant-allow'), 'Allow copying to Demo');
+    assert.equal(await page.locator('#migrate-results select option:checked').textContent(), 'Demo');
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('crate-migrate-vaults'))), { [space]: vault });
     await Promise.all([page.waitForURL('**/app/vault'), page.click('#migrate-grant-allow')]);
 
     // Back from consent: the grant is kept, the preview list is back and the
@@ -402,8 +413,8 @@ test('real flow: preview, allow, back from consent, review and copy with no extr
     await page.waitForFunction(() => /Copy access granted/.test(document.getElementById('migrate-grant-status').textContent));
     await page.waitForFunction(() => /Preview only/.test(document.getElementById('migrate-status').textContent));
     assert.ok(await page.locator('#migrate-results select').count() >= 1, 'the preview list with its target vault is shown');
-    assert.equal(await page.inputValue('#migrate-grant-vault'), '0');
-    assert.equal(await page.locator('#migrate-copy-crate option:checked').textContent(), 'Demo');
+    assert.equal(await page.locator('#migrate-crate option:checked').textContent(), 'Demo');
+    await waitNext('Next: review the copy.');
 
     // Preview again: the code is not redeemed twice and the grant survives.
     await page.click('#migrate-run');
@@ -422,13 +433,16 @@ test('real flow: preview, allow, back from consent, review and copy with no extr
     assert.equal(await page.isDisabled('#migrate-copy-start'), true);
     await page.selectOption('#migrate-results select', { label: 'Demo' });
 
+    await waitNext('Next: review the copy.');
     await page.click('#migrate-copy-review');
     await page.waitForFunction(() => !document.getElementById('migrate-copy-start').disabled);
+    assert.equal(await next(), 'Next: copy now.');
     assert.match(await page.textContent('#migrate-copy-confirm'), /^Copy “Demo” into the vault “Demo”: 2 docs as 4 pages/);
     assert.equal(network.stored.size, 0);
     await page.click('#migrate-copy-start');
     await page.waitForFunction(() => !/^Copying/.test(document.getElementById('migrate-copy-status').textContent));
     assert.equal(await page.textContent('#migrate-copy-status'), 'Copy finished. ' + revokedText);
+    assert.equal(await next(), 'Done: Demo: Copy finished.');
 
     const writes = network.events.filter(e => e.includes('createRecord'));
     assert.ok(writes.length > 0);
