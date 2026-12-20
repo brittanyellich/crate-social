@@ -56,10 +56,13 @@ test('exports are present and DPoP keys it generates are non-extractable', () =>
   assert.equal(out.exported, false, 'the private key cannot be exported');
 });
 
-test('nothing in the browser app references the bundle', async () => {
+test('nothing in the main browser app loads the bundle', async () => {
   const web = new URL('../../web/crate-local/', import.meta.url);
   for (const name of await readdir(web, { recursive: true })) {
     if (!/\.(m?js|html|css)$/.test(name)) continue;
-    assert.doesNotMatch(await readFile(new URL(name, web), 'utf8'), /oauth-client-browser|vault-oauth-client/, name);
+    const source = await readFile(new URL(name, web), 'utf8');
+    assert.doesNotMatch(source, /vault-oauth-client/, name);
+    // reader-store.js names the library's storage keys so it can clear them.
+    if (name !== 'reader-store.js') assert.doesNotMatch(source, /oauth-client-browser/, name);
   }
 });
