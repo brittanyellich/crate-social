@@ -19,16 +19,20 @@ export function workspaceRevision(env) {
   return typeof value === 'string' && value ? value : 'local';
 }
 
-// GET and HEAD keep the original start-up retry. Anything else is retried only
+// GET and HEAD keep the original start-up retry, and also retry a connection
+// dropped while the old container stops ("Network connection lost." is the
+// workerd error; @cloudflare/containers 0.3.7 lib/container.js treats it as
+// "Container suddenly disconnected, try again"). Anything else is retried only
 // when the error says the connection was never made, so a POST that reached
 // the server (e.g. /api/operations) is never sent twice.
 const STARTING = /not listening|connect|refused/i;
+const DROPPED = /network connection lost|disconnected|connection reset|reset by peer|ECONNRESET/i;
 const BEFORE_CONNECT = /not listening|connection refused|ECONNREFUSED|failed to connect|unable to connect/i;
 const AFTER_CONNECT = /reset|closed|lost|abort|EPIPE|timed? ?out|disconnect/i;
 
 export function retryable(method, error) {
   const message = String(error?.message ?? '');
-  if (method === 'GET' || method === 'HEAD') return STARTING.test(message);
+  if (method === 'GET' || method === 'HEAD') return STARTING.test(message) || DROPPED.test(message);
   return BEFORE_CONNECT.test(message) && !AFTER_CONNECT.test(message);
 }
 
@@ -105,11 +109,11 @@ export class ContainerLifecycle {
     await this.ensure();
     this.inflight++;
     try {
-      const port = this.container.getTcpPort(this.port);
       // Buffer the body so a retry during container start can resend it.
       const body = ['GET', 'HEAD'].includes(request.method) ? undefined : await request.arrayBuffer();
       for (let attempt = 0; ; attempt++) {
         try {
+          const port = this.container.getTcpPort(this.port);
           const response = await port.fetch(new Request(request.url.replace(/^https:/, 'http:'),
             { method: request.method, headers: request.headers, body, redirect: 'manual' }));
           this.check(response);

@@ -53,7 +53,7 @@ test('the theme script applies the saved or system theme before first paint', ()
 // have none, so on /app ours replaces it. Ours must cover all three of its
 // directives at least as strictly.
 test('the Worker keeps an existing CSP, and the app policy covers its fallback', () => {
-  const worker = readFileSync(new URL('../../deploy/workspace/worker.mjs', import.meta.url), 'utf8');
+  const worker = readFileSync(new URL('../../deploy/workspace/workspace-proxy.mjs', import.meta.url), 'utf8');
   const sets = [...worker.matchAll(/headers\.set\('Content-Security-Policy'/g)];
   assert.equal(sets.length, 1);
   assert.match(worker, /if \(!out\.headers\.has\('Content-Security-Policy'\)\) out\.headers\.set\('Content-Security-Policy', "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"\);/);
