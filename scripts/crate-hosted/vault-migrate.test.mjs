@@ -92,6 +92,12 @@ test('migrationReady: copy is blocked unless the exclusion list is set, valid an
   assert.equal(migrationReady(migrationConfig({ ...authors, CRATE_MIGRATION_EXCLUDED_CRATES: space })), true, 'valid');
   assert.equal(migrationReady(migrationConfig({ CRATE_MIGRATION_EXCLUDED_CRATES: space })), true, 'no author list is valid: owner only');
   assert.equal(migrationReady(migrationConfig({ CRATE_MIGRATION_AUTHORS: migrationInvalidMarker, CRATE_MIGRATION_EXCLUDED_CRATES: space })), false, 'invalid authors');
+  const flagged = { exclusionsValid: true, authorsValid: true, authors: [agent], excludedCrates: [space] };
+  assert.equal(migrationReady(flagged), true);
+  for (const bad of [
+    { ...flagged, excludedCrates: ['not-a-space-ref'] }, { ...flagged, excludedCrates: [space, 42] },
+    { ...flagged, authors: ['did:web:x.example'] }, { ...flagged, authors: undefined }, { ...flagged, authors: agent },
+  ]) assert.equal(migrationReady(bad), false, JSON.stringify(bad));
   for (const bad of [undefined, null, {}, { exclusionsValid: true, excludedCrates: [space] }, { exclusionsValid: 'true', excludedCrates: [space], authorsValid: true }]) {
     assert.equal(migrationReady(bad), false, JSON.stringify(bad));
   }
