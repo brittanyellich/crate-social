@@ -166,7 +166,7 @@ const convert = markdown => {
 
 test('frontmatter: aliases become page aliases, the title still comes from the first heading', () => {
   const forms = {
-    '---\naliases: [One, "Two", \'It\'\'s\']\n---\n# Title\n\nBody\n': ['One', 'Two', "It's"],
+    '---\naliases: [One, "Two", \'Three\', It\'s]\n---\n# Title\n\nBody\n': ['One', 'Two', 'Three', "It's"],
     '---\r\naliases:\r\n  - One # note\r\n  - "Two: 2"\r\n---\r\n# Title\r\n\r\nBody\r\n': ['One', 'Two: 2'],
     '---\naliases:\n- One\n\n- One\n...\n# Title\n\nBody\n': ['One'],
     '---\naliases: Single alias\n---\n# Title\n\nBody\n': ['Single alias'],
@@ -215,6 +215,7 @@ test('frontmatter: other keys, malformed or hostile YAML stay a yaml code block 
   keep('aliases:\n  - A\n  B', undefined);
   keep('aliases: [true, 1, null, ~, 0x1F]', undefined);
   keep('aliases: ["a\\nb"]', undefined);
+  keep("aliases: ['a''b']", undefined);
   keep('aliases: [x: y]', undefined);
   keep('aliases: not: here', undefined);
   keep('aliases: [a] trailing', undefined);

@@ -100,8 +100,8 @@ function scalar(s, flow) {
     return m && [m[1], s.slice(m[0].length)];
   }
   if (s[0] === "'") {
-    const m = /^'((?:[^']|'')*)'/.exec(s);
-    return m && [m[1].replace(/''/g, "'"), s.slice(m[0].length)];
+    const m = /^'([^']*)'/.exec(s);
+    return m && [m[1], s.slice(m[0].length)];
   }
   if (/^[-?:](?:[ \t,\[\]{}]|$)/.test(s) || /^[&*!|>%@`#,\[\]{}]/.test(s)) return null;
   const raw = (flow ? /^[^,\[\]{}]*/ : /^.*/).exec(s)[0];
