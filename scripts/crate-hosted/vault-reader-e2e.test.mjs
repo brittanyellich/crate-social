@@ -43,7 +43,7 @@ const records = {
   'ink.fieldnotes.info': [{ collection: 'ink.fieldnotes.info', rkey: 'self', cid: 'bafyinfo', value: { $type: 'ink.fieldnotes.info', name: 'Field journal', createdAt: '2026-12-01T00:00:00Z' } }],
   'ink.fieldnotes.page': [
     { collection: 'ink.fieldnotes.page', rkey: 'garden', cid: 'bafyp1', value: { $type: 'ink.fieldnotes.page', title: 'Garden plan' } },
-    { collection: 'ink.fieldnotes.page', rkey: 'didtitle', cid: 'bafyp3', value: { $type: 'ink.fieldnotes.page', title: 'About ' + friend } },
+    { collection: 'ink.fieldnotes.page', rkey: friend, cid: 'bafyp3', value: { $type: 'ink.fieldnotes.page', title: 'About ' + friend } },
     { collection: 'ink.fieldnotes.page', rkey: 'corpus', cid: 'bafyp2', value: { $type: 'ink.fieldnotes.page', title: '<img src=x onerror="window.__xss=10">Corpus' } },
     { collection: 'ink.fieldnotes.page', rkey: 'chat', cid: 'bafym', value: { $type: 'ink.fieldnotes.message', text: 'a chat message ' + marker } },
   ],
@@ -54,6 +54,8 @@ const records = {
       facet(mentions, stranger, { type: 'mention', did: stranger }),
     ] }),
     block('typeddid', 'garden', 'bb', { text: 'typed ' + friend + ' plainly' }),
+    block('linkdid', 'garden', 'bd', { text: 'about them', facets: [facet('about them', 'them', { type: 'pageLink', page: friend, block: friend })] }),
+    block(friend, friend, 'a', { text: 'a page whose key looks like an identity' }),
     block('codedid', 'garden', 'bc', { kind: 'code', text: 'x = "' + stranger + '"' }),
     block(blockKeys[2], 'garden', 'c', { text: 'see corpus', facets: [facet('see corpus', 'corpus', { type: 'pageLink', page: 'corpus' })] }),
     block(blockKeys[3], 'corpus', 'a', { kind: 'code', lang: '"><svg onload=window.__xss=11>', text: '</code><script>window.__xss=12</script>' }),

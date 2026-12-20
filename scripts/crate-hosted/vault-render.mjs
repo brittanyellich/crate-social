@@ -57,7 +57,10 @@ export function renderVaultPage({ root, markdown, md, mentionPrefix, isPageLink 
       link.replaceWith(mark);
     } else if (!safeHref(href, isPageLink)) {
       link.replaceWith(doc.createTextNode(link.textContent));
-    } else if (!isPageLink(href)) {
+    } else if (isPageLink(href)) {
+      // In-page links keep only the page; block anchors are not shown.
+      link.setAttribute('href', '#' + href.split('#')[1]);
+    } else {
       link.setAttribute('rel', 'noopener noreferrer');
       link.setAttribute('referrerpolicy', 'no-referrer');
       link.setAttribute('target', '_blank');

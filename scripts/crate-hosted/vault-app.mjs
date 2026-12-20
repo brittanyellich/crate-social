@@ -241,6 +241,9 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
   let generation = 0;
   let readers = new Map();
   let pages = [];
+  // Page links and buttons name pages by their index here, never by record
+  // key (an author picks those, and one could be DID-shaped).
+  let pageKeys = [];
   // The <select> holds indexes, not space refs: no DID is ever in the DOM.
   let choices = [];
   const status = text => { doc.getElementById('vault-status').textContent = text; };
@@ -253,6 +256,7 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
     for (const reader of readers.values()) reader.close();
     readers = new Map();
     pages = [];
+    pageKeys = [];
     choices = [];
     clearLibrary(doc);
   }
@@ -275,10 +279,10 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
     if (at !== generation) return;
     const result = m.reassemble({
       pages, blocks, page: rkey, handles: knownHandles(viewer),
-      pageHref: id => pageAnchor + encodeURIComponent(id), mentionHref: handle => mentionPrefix + handle,
+      pageHref: id => (pageKeys.includes(id) ? pageAnchor + pageKeys.indexOf(id) : undefined), mentionHref: handle => mentionPrefix + handle,
     });
     for (const button of doc.getElementById('vault-pages').querySelectorAll('button')) {
-      if (button.dataset.page === rkey) button.setAttribute('aria-current', 'page');
+      if (pageKeys[Number(button.dataset.page)] === rkey) button.setAttribute('aria-current', 'page');
       else button.removeAttribute('aria-current');
     }
     const warnings = doc.getElementById('vault-warnings');
@@ -309,10 +313,11 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
     const shown = [...m.resolve(listed).values()].filter(page => page.value.deleted !== true)
       .map(page => ({ rkey: page.rkey, title: typeof page.value.title === 'string' && page.value.title.trim() ? omitDids(page.value.title.trim()) : 'Untitled page' }))
       .sort((a, b) => a.title.localeCompare(b.title));
-    doc.getElementById('vault-pages').replaceChildren(...shown.map(page => {
+    pageKeys = shown.map(page => page.rkey);
+    doc.getElementById('vault-pages').replaceChildren(...shown.map((page, index) => {
       const button = doc.createElement('button');
       button.type = 'button';
-      button.dataset.page = page.rkey;
+      button.dataset.page = String(index);
       button.textContent = page.title;
       button.addEventListener('click', () => showPage(ref, page.rkey));
       return button;
@@ -369,13 +374,9 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
     if (!href.startsWith(pageAnchor)) return;
     event.preventDefault();
     const ref = chosen();
-    let rkey;
-    try {
-      rkey = decodeURIComponent(href.slice(pageAnchor.length).split('#')[0]);
-    } catch {
-      return;
-    }
-    if (ref) showPage(ref, rkey);
+    const index = href.slice(pageAnchor.length);
+    const rkey = /^\d+$/.test(index) ? pageKeys[Number(index)] : undefined;
+    if (ref && rkey) showPage(ref, rkey);
   };
 
   return { open, drop, showVault, showPage };

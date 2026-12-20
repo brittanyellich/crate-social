@@ -275,8 +275,9 @@ export async function getVaultReader({
 
   let credential;
   let closed = false;
-  // After close() (sign-out), nothing more is sent, even by a call already
-  // under way: each step checks before it goes to the network.
+  // After close() (sign-out), nothing more is sent, and a request already
+  // under way is aborted: each step checks before it goes to the network.
+  const abort = new AbortController();
   const stillOpen = () => {
     if (closed) fail('closed');
   };
@@ -286,14 +287,14 @@ export async function getVaultReader({
     credential = undefined;
     const delegation = await readCapped(await call(() => session.fetchHandler(
       '/xrpc/com.atproto.space.getDelegationToken?space=' + encodeURIComponent(enabled.ref),
-      { method: 'GET', cache: 'no-store' },
+      { method: 'GET', cache: 'no-store', signal: abort.signal },
     )), parseJson);
     if (!isObject(delegation) || typeof delegation.token !== 'string') fail('delegation');
     const key = await credentialKey(subtle);
     stillOpen();
     const body = JSON.stringify({ space: enabled.ref, credentialKey: key.did, delegationToken: delegation.token });
     const granted = await readCapped(await call(() => fetch(pds + '/xrpc/com.atproto.space.authorizeSpaceSync',
-      cors('POST', { 'content-type': 'application/json' }, body))), parseJson);
+      { ...cors('POST', { 'content-type': 'application/json' }, body), signal: abort.signal })), parseJson);
     if (!isObject(granted)) fail('credential');
     const read = readCredential(granted.credential, { space: enabled, keyDid: key.did, now: now() });
     const signed = { ...read, headers: await credentialHeaders({ token: read.token, audience: viewerDid, key }) };
@@ -313,7 +314,7 @@ export async function getVaultReader({
       const { headers } = await getCredential(renew);
       stillOpen();
       try {
-        return await readCapped(await call(() => fetch(url, cors('GET', headers))), parseJson);
+        return await readCapped(await call(() => fetch(url, { ...cors('GET', headers), signal: abort.signal })), parseJson);
       } catch (error) {
         if (renew || error.code !== 'http' || error.status !== 401) throw error;
       }
@@ -328,6 +329,7 @@ export async function getVaultReader({
     close() {
       closed = true;
       credential = undefined;
+      abort.abort();
     },
     // Every record of one allowed collection in the viewer's repo. Records of
     // any other collection are dropped before `parse` sees them.
