@@ -21,13 +21,15 @@ const enc = new TextEncoder(), dec = new TextDecoder();
 const ascii = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const repoOf = r => (typeof r?.repo === 'string' ? r.repo : String(r?.uri ?? '').replace(/^at:\/\//, '').split('/')[0]);
 
-// Highest clock, then later updatedAt, then the repo whose DID sorts last.
+// Matches FieldNotes' version-resolution rule (ink.fieldnotes.block): highest valid clock, then the
+// updatedAt string that sorts last, then the repo whose DID sorts last.
+const clockOf = v => (Number.isInteger(v?.clock) && v.clock >= 0 ? v.clock : -1);
+const editedAt = v => (typeof v?.updatedAt === 'string' ? v.updatedAt : '');
 function newer(a, b) {
-  const ca = Number.isInteger(a.value?.clock) ? a.value.clock : -1;
-  const cb = Number.isInteger(b.value?.clock) ? b.value.clock : -1;
+  const ca = clockOf(a.value), cb = clockOf(b.value);
   if (ca !== cb) return ca > cb;
-  const ta = Date.parse(a.value?.updatedAt), tb = Date.parse(b.value?.updatedAt);
-  if ((ta || 0) !== (tb || 0)) return (ta || 0) > (tb || 0);
+  const ta = editedAt(a.value), tb = editedAt(b.value);
+  if (ta !== tb) return ta > tb;
   return ascii(repoOf(a), repoOf(b)) > 0;
 }
 

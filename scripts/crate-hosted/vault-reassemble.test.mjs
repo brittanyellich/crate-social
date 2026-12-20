@@ -25,6 +25,48 @@ test('version resolution: clock, then updatedAt, then DID sorting last', () => {
     v(A, 1, T, 'a')]).get('pg').value.title, 'uri');
 });
 
+test('version resolution compares updatedAt as strings and ignores invalid clocks, like FieldNotes', () => {
+  const v = (repo, value, title) => ({ repo, rkey: 'pg', value: { title, ...value } });
+  const shown = rs => resolve(rs).get('pg').value.title;
+  // Same instant, different offsets: string order decides, not the parsed time.
+  assert.equal(shown([v(B, { clock: 1, updatedAt: '2026-01-01T00:00:00Z' }, 'b'),
+    v(A, { clock: 1, updatedAt: '2026-01-01T01:00:00+01:00' }, 'a')]), 'a');
+  // An unparseable updatedAt still beats a missing one.
+  assert.equal(shown([v(B, { clock: 1 }, 'none'), v(A, { clock: 1, updatedAt: 'garbage' }, 'garbage')]), 'garbage');
+  for (const [first, second] of [[A, B], [B, A]]) {
+    assert.equal(shown([v(first, { clock: 1, updatedAt: '2026-01-01T00:00:00.000Z' }, 'ms'),
+      v(second, { clock: 1, updatedAt: '2026-01-01T00:00:00Z' }, 'plain')]), 'plain');
+  }
+  // A negative clock counts as no clock.
+  assert.equal(shown([v(B, { clock: -5, updatedAt: T2 }, 'neg'), v(A, { updatedAt: T }, 'none')]), 'neg');
+  assert.equal(shown([v(B, { clock: -5, updatedAt: T }, 'neg'), v(A, { clock: 0, updatedAt: T }, 'zero')]), 'zero');
+});
+
+// Our own vectors covering the scenarios of FieldNotes' version-resolution rule.
+// [name, [repo, clock, updatedAt, deleted?][], shown repo, deleted]
+const X = 'did:plc:' + 'x'.repeat(24), Y = 'did:plc:' + 'y'.repeat(24), Z = 'did:web:z.test';
+const VERSION_VECTORS = [
+  ['single version', [[Y, 5, '2025-06-10T08:00:00.000Z']], Y, false],
+  ['higher clock wins over a later edit', [[Y, 6, '2025-09-01T00:00:00.000Z'], [X, 7, '2025-06-01T00:00:00.000Z']], X, false],
+  ['same clock: later updatedAt wins', [[X, 3, '2025-06-01T12:00:00.000Z'], [Y, 3, '2025-06-01T11:59:59.000Z']], X, false],
+  ['same clock and time: DID sorting last wins', [[Y, 4, '2025-06-01T00:00:00.000Z'], [X, 4, '2025-06-01T00:00:00.000Z']], Y, false],
+  ['tombstone with the highest clock wins and hides', [[Y, 2, '2025-06-03T00:00:00.000Z'], [X, 8, '2025-06-01T00:00:00.000Z', true]], X, true],
+  ['tombstone outranked by a newer write', [[X, 10, '2025-07-01T00:00:00.000Z', true], [Y, 11, '2025-06-01T00:00:00.000Z']], Y, false],
+  ['three writers', [[Z, 2, '2025-06-01T00:00:00.000Z'], [Y, 2, '2025-06-01T00:00:00.000Z'], [X, 5, '2025-06-01T00:00:00.000Z']], X, false],
+];
+
+test('version resolution passes the FieldNotes version-resolution vectors', () => {
+  for (const [name, versions, shownRepo, deleted] of VERSION_VECTORS) {
+    const recs = versions.map(([repo, clock, updatedAt, del]) =>
+      ({ repo, rkey: 'x', value: { clock, updatedAt, ...(del ? { deleted: true } : {}) } }));
+    for (const order of [recs, [...recs].reverse()]) {
+      const won = resolve(order).get('x');
+      assert.equal(won.repo, shownRepo, name);
+      assert.equal(won.value.deleted === true, deleted, name);
+    }
+  }
+});
+
 test('deleted page hides it and its blocks; deleted block is hidden', () => {
   const blocks = [blk({ text: 'secret' })];
   assert.equal(reassemble({ pages: [pageRec(A), pageRec(B, { clock: 2, deleted: true })], blocks, page: 'pg' }), null);
