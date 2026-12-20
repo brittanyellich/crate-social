@@ -138,6 +138,7 @@ function aliasValues(inline, rest) {
     return r && end(r[1]) && rest.every(end) ? [r[0]] : null;
   }
   // Every item at one indent: a deeper "- x" would continue the item above.
+  // A bare `aliases:` is null in YAML, not a list.
   const out = [];
   let indent;
   for (const line of rest) {
@@ -147,7 +148,7 @@ function aliasValues(inline, rest) {
     if (!r || !end(r[1])) return null;
     out.push(r[0]);
   }
-  return out;
+  return out.length ? out : null;
 }
 
 // Splits a leading frontmatter block off the source. Returns the remaining

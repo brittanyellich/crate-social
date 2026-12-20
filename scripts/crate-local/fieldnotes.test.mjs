@@ -213,6 +213,8 @@ test('frontmatter: other keys, malformed or hostile YAML stay a yaml code block 
   keep('aliases: [A]\ntags: [x]', ['A']);
   keep('title: Other', undefined);
   keep('aliases: [A\n  B', undefined);
+  keep('aliases:', undefined);
+  keep('aliases:\n  # none', undefined);
   keep('aliases: [A, [B]]', undefined);
   keep('aliases: {a: b}', undefined);
   keep('aliases: |\n  A', undefined);
