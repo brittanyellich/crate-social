@@ -236,10 +236,18 @@ export function fieldnotesConverter({ MarkdownIt, headingId, sha256 }) {
   // that starts with a rule and a setext heading or prose still reads as before.
   const keyLine = /^([^\s#:'"\-?&*!|>%@`,\[\]{}][^:]*):(?:[ \t]+(.*))?$/;
   function frontmatter(markdown, warnings) {
+    return splitFront(markdown, warnings).front;
+  }
+  // The frontmatter result, plus its keys when it is YAML-shaped and within
+  // the cap (only those are ever read).
+  function splitFront(markdown, warnings) {
+    return readFront(markdown, warnings);
+  }
+  function readFront(markdown, warnings) {
     const open = /^---[ \t]*(?:\r\n|\r|\n)/.exec(markdown);
-    if (!open || !keyLine.test(/^.*/.exec(markdown.slice(open[0].length))[0])) return { body: markdown };
+    if (!open || !keyLine.test(/^.*/.exec(markdown.slice(open[0].length))[0])) return { front: { body: markdown } };
     const close = /(?:^|\r\n|\r|\n)(?:---|\.\.\.)[ \t]*(?:\r\n|\r|\n|$)/.exec(markdown.slice(open[0].length));
-    if (!close) return { body: markdown };
+    if (!close) return { front: { body: markdown } };
     const inner = markdown.slice(open[0].length, open[0].length + close.index);
     const body = markdown.slice(open[0].length + close.index + close[0].length);
     // Kept verbatim, split into as many code blocks as the block size limit needs.
@@ -265,9 +273,9 @@ export function fieldnotesConverter({ MarkdownIt, headingId, sha256 }) {
       const m = keyLine.exec(line);
       if (m) keys.push({ key: m[1].trimEnd(), inline: m[2] ?? '', rest: [] });
       else if (keys.length && /^(?:[ \t]|- )/.test(line)) keys.at(-1).rest.push(line);
-      else return { body: markdown };
+      else return { front: { body: markdown } };
     }
-    if (bytes(open[0]) + bytes(inner) + bytes(close[0]) > FRONTMATTER_MAX) return { body, literal: keep() };
+    if (bytes(open[0]) + bytes(inner) + bytes(close[0]) > FRONTMATTER_MAX) return { front: { body, literal: keep() } };
     const found = keys.filter(k => k.key === 'aliases');
     let aliases, convertedAll = found.length === keys.length && found.length <= 1;
     if (found.length === 1) {
@@ -286,8 +294,33 @@ export function fieldnotesConverter({ MarkdownIt, headingId, sha256 }) {
         }
       }
     }
-    return { body, ...(aliases?.length ? { aliases } : {}), ...(convertedAll ? {} : { literal: keep() }) };
+    return { front: { body, ...(aliases?.length ? { aliases } : {}), ...(convertedAll ? {} : { literal: keep() }) }, keys };
   }
+
+  // A page title as plain text, or undefined when it is empty, has control
+  // characters or is over the caps a leading H1 title has.
+  const plainTitle = text => {
+    const t = typeof text === 'string' ? text.trim() : '';
+    return t && !/[\x00-\x1f\x7f]/.test(t) && bytes(t) <= 3000 && [...new Intl.Segmenter().segment(t)].length <= 300 ? t : undefined;
+  };
+  // Frontmatter `title`, else `name`: one plain or quoted scalar on its own
+  // line, read with the alias grammar and used as text. A repeated key, a
+  // block value, or a number, date or other non-string is skipped.
+  function frontTitle(keys) {
+    for (const name of ['title', 'name']) {
+      const found = (keys ?? []).filter(k => k.key === name);
+      if (found.length !== 1 || !found[0].rest.every(end)) continue;
+      const r = scalar(found[0].inline.trim(), false);
+      const value = r && end(r[1]) ? plainTitle(r[0]) : undefined;
+      if (value !== undefined) return value;
+    }
+    return undefined;
+  }
+  // The last path segment without a .md extension.
+  const fileTitle = path => {
+    const name = path.split('/').at(-1);
+    return /\.md$/i.test(name) && name.length > 3 ? name.slice(0, -3) : name;
+  };
 
   // Index of the token closing the one opened at i.
   function closing(tokens, i) {
@@ -453,10 +486,10 @@ export function fieldnotesConverter({ MarkdownIt, headingId, sha256 }) {
     // change the layout, so block positions agree between the passes.
     const blockKey = (uri, cid, j) => key(uri + '/' + cid + '/' + j);
     const layout = ({ markdown, path }, anchors, warnings) => {
-      const front = frontmatter(markdown, warnings);
+      const { front, keys } = splitFront(markdown, warnings);
       const result = drafts({ markdown: front.body, path, anchors }, ids, warnings, richBlocks);
       if (front.literal) result.blocks.unshift(...front.literal);
-      return { ...result, front, shift: front.literal?.length ?? 0 };
+      return { ...result, front, keys, shift: front.literal?.length ?? 0 };
     };
     const anchors = new Map();
     for (const d of documents) {
@@ -469,9 +502,9 @@ export function fieldnotesConverter({ MarkdownIt, headingId, sha256 }) {
       const warnings = new Set();
       const add = (collection, rkey, fields) => records.push({ repo: authorDid, collection, rkey,
         value: { $type: collection, ...fields, clock: 1, updatedAt: createdAt } });
-      const { title, blocks, front, heads, shift } = layout({ markdown, path }, anchors, warnings);
+      const { title, blocks, front, keys, heads, shift } = layout({ markdown, path }, anchors, warnings);
       for (const [h, j] of heads) if (anchors.get(path).get(h) !== (j === null ? null : blockKey(uri, cid, j + shift))) fail();
-      add(page, id, { title: title ?? path, pos: pos(i), createdAt, ...(front.aliases ? { aliases: front.aliases } : {}) });
+      add(page, id, { title: title ?? frontTitle(keys) ?? fileTitle(path), pos: pos(i), createdAt, ...(front.aliases ? { aliases: front.aliases } : {}) });
       if (markdown && !blocks.length) warnings.add('source only');
       blocks.forEach((draft, j) => {
         if (bytes(draft.text) > BLOCK_MAX || draft.facets?.length > 2000) fail();

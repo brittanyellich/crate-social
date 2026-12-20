@@ -50,8 +50,8 @@ test('off: the output is byte-identical to the converter before the option (pinn
   const plan = richBlocks => converter.plan({ space, documents: [doc(rich), doc('| a |\n| - |\n| 1 |', 1)], ...richBlocks });
   const before = plan({});
   assert.deepEqual(plan({ richBlocks: false }), before);
-  // Taken with origin/main's fieldnotes-core.mjs before this change.
-  assert.equal(hash(before.records), 'a2e77b02327ac870191eb400e914480930bf95115e84906bfe195929bc6b95f0');
+  // Pinned from main before the option; changed only by the .md-less file-name title fallback.
+  assert.equal(hash(before.records), '4b61f9d9dc7ea4762da2fb6cd65fd3991a9fdb6c287bc0aa0d7a82bc27446f4f');
   assert.ok(!before.records.some(r => ['table', 'footnoteDefinition', 'callout'].includes(r.value.kind)));
 });
 

@@ -70,8 +70,41 @@ export function folderPaths(path) {
   const parts = all.slice(0, -1);
   return parts.map((_, i) => parts.slice(0, i + 1).join('/'));
 }
-const byTitle = (a, b) => {
+// Digit runs compare as numbers, so "2" sorts before "10": by length with
+// leading zeros dropped, then digit by digit, so no run can overflow. One pass,
+// no regex and no locale. Equal under this, the order below decides.
+export function naturalCompare(x, y) {
+  const digit = c => c >= 48 && c <= 57;
+  let i = 0, j = 0;
+  while (i < x.length && j < y.length) {
+    const a = x.charCodeAt(i), b = y.charCodeAt(j);
+    if (digit(a) && digit(b)) {
+      let si = i, sj = j;
+      while (si < x.length && x.charCodeAt(si) === 48) si++;
+      while (sj < y.length && y.charCodeAt(sj) === 48) sj++;
+      let ei = si, ej = sj;
+      while (ei < x.length && digit(x.charCodeAt(ei))) ei++;
+      while (ej < y.length && digit(y.charCodeAt(ej))) ej++;
+      if (ei - si !== ej - sj) return ei - si < ej - sj ? -1 : 1;
+      for (let k = 0; k < ei - si; k++) {
+        const d = x.charCodeAt(si + k) - y.charCodeAt(sj + k);
+        if (d) return d < 0 ? -1 : 1;
+      }
+      i = ei;
+      j = ej;
+    } else {
+      if (a !== b) return a < b ? -1 : 1;
+      i++;
+      j++;
+    }
+  }
+  return i < x.length ? 1 : j < y.length ? -1 : 0;
+}
+
+export const byTitle = (a, b) => {
   const x = a.title.toLowerCase(), y = b.title.toLowerCase();
+  const n = naturalCompare(x, y);
+  if (n) return n;
   if (x !== y) return x < y ? -1 : 1;
   if (a.title !== b.title) return a.title < b.title ? -1 : 1;
   return a.rkey < b.rkey ? -1 : a.rkey > b.rkey ? 1 : 0;
