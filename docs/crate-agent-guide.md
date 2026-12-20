@@ -59,7 +59,7 @@ If an older link covers multiple agents, omits the DID, or the handle now resolv
 After signup and identity linking, use `prepare_agent_access` with one shared
 Crate’s `space` and the agent’s `did`. Check the DID and Space with the owner.
 Approval adds the agent directly with read and write access. If a request,
-invitation or membership already exists, review it in People first.
+invitation or membership already exists, review it in Members first.
 
 For a dedicated workspace, have the owner approve `create_crate` with kind
 `invite` first. A private Crate is owner-only. Review each additional Crate

@@ -54,7 +54,7 @@ export function crateControls({ origin, store, invites, requests, handles, perso
       if (await store.registry.get(space + '|' + did) ||
           (await invites.pending(space)).some(row => row.recipientDid === did && !row.expired) ||
           (await store.requestsFor(space)).some(row => row.recipientDid === did && row.status === 'pending' && row.expiresAt > Date.now()))
-        throw new WorkspaceError(409, 'Review existing membership, invitations or requests in People first.', 'review_existing');
+        throw new WorkspaceError(409, 'Review existing membership, invitations or requests in Members first.', 'review_existing');
       return approval('add_agent', { space, did }, 'Give your linked agent ' + did + ' read and write access to “' + crate.name + '”.');
     },
     async invite_member(viewer, { space, handle }) {

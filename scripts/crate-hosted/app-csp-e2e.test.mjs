@@ -42,6 +42,14 @@ const tableDoc = [
   '```js',
   'const code = true;',
   '```',
+  '',
+  '- [ ] open task',
+  '- [x] done task',
+  '- plain item',
+  '',
+  '| File | What it holds in this crate, at some length so the column is squeezed |',
+  '|------|------|',
+  '| `README.md` | The overview of everything else in the crate, written out in full |',
 ].join('\n');
 const documents = [
   { uri: uri('plan'), path: 'plan.md', cid: 'bafyplan' },
@@ -52,7 +60,12 @@ const records = {
   [uri('notes')]: { uri: uri('notes'), path: 'notes.md', cid: 'bafynotes', markdown: '# Notes\n\nPlain *notes*.', authorDid: viewer, authorHandle: 'me.example', canEdit: true },
 };
 const operations = {
-  list_crates: () => ({ crates: [{ space, name: 'Test Crate', mode: 'owned', kind: 'group', write: true }] }),
+  list_crates: () => ({ crates: [
+    { space, name: 'Test Crate', mode: 'owned', kind: 'invite', write: true },
+    { space: space + '-shared', name: 'Shared Crate', mode: 'invited', kind: 'invite', write: true },
+  ] }),
+  list_members: () => ({ members: [] }),
+  list_invite_requests: () => ({ requests: [], membersCanInvite: true, agentsAllowed: false, autoApproveAgents: false }),
   list_documents: () => ({ documents, canWrite: true }),
   get_record: ({ uri: wanted }) => records[wanted],
   can_create: () => ({ community: false }),
@@ -129,6 +142,51 @@ test('main app under the enforced CSP: crates, documents, tables, links, theme a
     assert.equal(raw.tags, 0);
     assert.match(raw.text, /<script>/, 'raw HTML is shown as text');
 
+    // Task lists: read-only checkboxes with the right state, no inline style.
+    const boxes = await page.$$eval('#markdown input[type=checkbox]', inputs => inputs.map(input => {
+      input.click();
+      return { checked: input.checked, disabled: input.disabled, styled: input.hasAttribute('style'), item: input.closest('li').className };
+    }));
+    assert.deepEqual(boxes, [
+      { checked: false, disabled: true, styled: false, item: 'task-list-item' },
+      { checked: true, disabled: true, styled: false, item: 'task-list-item' },
+    ]);
+    // A real mouse click and the keyboard change nothing either.
+    for (const nth of [0, 1]) {
+      await page.click('#markdown .task-checkbox >> nth=' + nth, { force: true });
+      await page.focus('#markdown .task-checkbox >> nth=' + nth).catch(() => {});
+      await page.keyboard.press('Space');
+    }
+    assert.deepEqual(await page.$$eval('#markdown .task-checkbox', inputs => inputs.map(input => input.checked)), [false, true]);
+    const bullets = await page.$$eval('#markdown li', items => Object.fromEntries(items.filter(item => /task|plain item/.test(item.textContent)).map(item => [item.textContent.trim(), getComputedStyle(item).listStyleType])));
+    assert.deepEqual(bullets, { 'open task': 'none', 'done task': 'none', 'plain item': 'disc' });
+
+    // Members: in the file-tree header next to the crate name, not the document toolbar.
+    assert.equal(await page.$eval('#manage-people', button => button.closest('.files-heading') !== null && button.closest('#document-toolbar') === null && !button.hidden), true);
+    assert.equal((await page.textContent('#manage-people')).trim(), 'Members');
+    await page.click('#manage-people');
+    await page.waitForSelector('#members-dialog[open]');
+    assert.equal(await page.textContent('#members-title'), 'Members of this crate');
+    if (process.env.CRATE_E2E_SCREENSHOTS) await page.screenshot({ path: resolve(process.env.CRATE_E2E_SCREENSHOTS, 'members-dialog.png'), caret: 'initial' });
+    assert.equal(await page.textContent('#members-note'), 'Members of this crate can read everything in it, except documents hidden from members, and add documents.');
+    await page.click('#members-dialog [data-close]');
+
+    // Narrow screen: inline code in a table cell stays on one line, and the
+    // table scrolls sideways instead.
+    await page.setViewportSize({ width: 360, height: 760 });
+    await page.waitForTimeout(100);
+    const narrow = await page.evaluate(() => {
+      const code = [...document.querySelectorAll('#markdown td code')].find(node => node.textContent === 'README.md');
+      code.scrollIntoView();
+      const table = code.closest('table');
+      return { lines: code.getClientRects().length, height: code.getBoundingClientRect().height, line: parseFloat(getComputedStyle(code).lineHeight) || 24, overflow: getComputedStyle(table).overflowX };
+    });
+    assert.equal(narrow.lines, 1);
+    assert.ok(narrow.height < narrow.line * 1.5, 'README.md wrapped: ' + JSON.stringify(narrow));
+    assert.equal(narrow.overflow, 'auto');
+    if (process.env.CRATE_E2E_SCREENSHOTS) await page.screenshot({ path: resolve(process.env.CRATE_E2E_SCREENSHOTS, 'narrow.png'), fullPage: true, caret: 'initial' });
+    await page.setViewportSize({ width: 1280, height: 800 });
+
     // Links: an in-crate link opens the other document; a heading link stays.
     const hrefs = await page.$$eval('#markdown a[href]', links => links.map(link => link.getAttribute('href')));
     assert.ok(hrefs.some(href => href.startsWith('https://example.com')));
@@ -144,6 +202,20 @@ test('main app under the enforced CSP: crates, documents, tables, links, theme a
     await page.check('input[name=theme][value=light]');
     assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
     await page.click('#account summary');
+
+    // A member sees "Members of <crate>" and the same note.
+    await page.click('#crates button:has-text("Shared Crate")');
+    await page.waitForFunction(() => document.getElementById('space-title').textContent === 'Shared Crate');
+    await page.waitForSelector('#manage-people:not([hidden])');
+    await page.click('#manage-people');
+    await page.waitForSelector('#members-dialog[open]');
+    assert.equal(await page.textContent('#members-title'), 'Members of Shared Crate');
+    assert.equal(await page.isVisible('#members-note'), true);
+    await page.click('#members-dialog [data-close]');
+    await page.click('#crates button:has-text("Test Crate")');
+    await page.waitForSelector('#tree [data-uri="' + uri('plan') + '"]');
+    await page.click('#tree [data-uri="' + uri('plan') + '"]');
+    await page.waitForSelector('#markdown table');
 
     // Editor: the live preview goes through the same sink.
     await page.click('#edit-document');

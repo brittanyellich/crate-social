@@ -150,6 +150,9 @@ span.shared { border: 1px solid var(--rule); border-radius: 999px; color: var(--
 .storage strong { color: var(--ink); }
 .files { padding: 19px 16px; background: var(--files); }
 .files h2 { font-size: 16px; font-weight: 700; }
+.files-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.files-heading h2 { min-width: 0; overflow-wrap: anywhere; }
+.files-heading button { flex: none; }
 .file-count { margin: 1px 0 14px; color: var(--muted); font-size: 12px; }
 #tree { margin: 14px 0; font-size: 13px; }
 #tree ul { list-style: none; margin: 0; padding: 0; }
@@ -200,8 +203,15 @@ span.shared { border: 1px solid var(--rule); border-radius: 999px; color: var(--
 .markdown .align-right { text-align: right; }
 .markdown code { padding: .08rem .25rem; }
 .markdown blockquote { border-left: 3px solid var(--accent); color: var(--muted); margin-left: 0; padding-left: 1rem; }
-.markdown table { border-collapse: collapse; }
 .markdown :is(td, th) { border: 1px solid var(--rule); padding: .3rem .6rem; }
+/* Narrow screens: tables scroll sideways rather than split words or code
+   (.reader's overflow-wrap: anywhere would break "README.md" mid-token). */
+.markdown table { border-collapse: collapse; display: block; max-width: 100%; overflow-x: auto; margin: 0 0 .8em; }
+.markdown :is(td, th) { overflow-wrap: break-word; word-break: normal; }
+.markdown :is(td, th) code { overflow-wrap: normal; white-space: nowrap; }
+/* Task lists: a disabled checkbox replaces the item's bullet. */
+.markdown .task-list-item { list-style: none; }
+.markdown .task-list-item .task-checkbox { margin: 0 .4em 0 -1.2em; vertical-align: -.1em; }
 .editor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
 .editor-grid label, .editor-grid h3, #new-path-label { display: block; margin: 0 0 .4rem; font-size: 13px; font-weight: 650; }
 .editor-grid textarea, #edit-preview { width: 100%; min-height: 16rem; padding: .75rem; border: 1px solid var(--border); border-radius: 8px; }

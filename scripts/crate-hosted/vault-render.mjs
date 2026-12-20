@@ -23,8 +23,11 @@ export function markdownPolicy(trustedTypes = globalThis.trustedTypes) {
   return policy;
 }
 
-export function vaultRenderer(MarkdownIt) {
+// rules: markdown-it plugins from /app/markdown-rules.js (task lists), passed
+// in so this module keeps no imports.
+export function vaultRenderer(MarkdownIt, rules = []) {
   const md = new MarkdownIt({ html: false });
+  for (const rule of rules) rule(md);
   md.renderer.rules.image = (tokens, index) => md.utils.escapeHtml(tokens[index].content);
   md.core.ruler.push('vault_align_classes', state => {
     for (const token of state.tokens) {
