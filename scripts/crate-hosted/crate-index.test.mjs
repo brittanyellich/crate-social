@@ -41,9 +41,9 @@ test('flag on without a key fails closed and logs', () => {
   assert.equal(indexSettings({ CRATE_INDEX_ENABLED: 'true', CRATE_INDEX_KEY: key.toString('base64'), CRATE_INDEX_URL: 'http://x' }).enabled, true);
 });
 
-test('wrangler config: index off by default, new class added by migration', async () => {
+test('wrangler config: index flag on, new class added by migration', async () => {
   const config = await readFile(new URL('../../deploy/workspace/wrangler.jsonc', import.meta.url), 'utf8');
-  assert.match(config, /"CRATE_INDEX_ENABLED": "false"/);
+  assert.match(config, /"CRATE_INDEX_ENABLED": "true"/);
   assert.match(config, /"tag": "v2", "new_sqlite_classes": \["CrateIndex"\]/);
   assert.match(config, /"tag": "v1", "new_sqlite_classes": \["CrateWorkspace", "OAuthVault"\]/);
   assert.doesNotMatch(config, /"CRATE_INDEX_KEY"/);

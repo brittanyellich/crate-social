@@ -32,5 +32,5 @@
   ],
   // Server-side crate index (docs/design/crate-index.md). Off unless "true";
   // also needs the CRATE_INDEX_KEY secret, or it stays off.
-  "vars": { "CRATE_INDEX_ENABLED": "false" }
+  "vars": { "CRATE_INDEX_ENABLED": "true" }
 }
