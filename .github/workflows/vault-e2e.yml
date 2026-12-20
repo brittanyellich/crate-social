@@ -7,6 +7,10 @@ on:
       - scripts/crate-hosted/vault-*
       - scripts/crate-hosted/vault-reader-e2e.test.mjs
       - scripts/crate-hosted/app-csp-e2e.test.mjs
+      # The migration preview (M1) and what it serves.
+      - scripts/crate-hosted/migrate-preview-e2e.test.mjs
+      - scripts/crate-hosted/migration-config.mjs
+      - scripts/crate-local/fieldnotes-core.mjs
       - scripts/crate-hosted/csp.mjs
       # What the test harness imports or serves.
       - scripts/crate-hosted/session-route.mjs
@@ -53,4 +57,4 @@ jobs:
           key: playwright-chromium-${{ runner.os }}-${{ hashFiles('scripts/browser-tests/package-lock.json') }}
       - run: npx --no-install playwright install --with-deps chromium
         working-directory: scripts/browser-tests
-      - run: node --test scripts/crate-hosted/vault-reader-e2e.test.mjs scripts/crate-hosted/app-csp-e2e.test.mjs
+      - run: node --test scripts/crate-hosted/vault-reader-e2e.test.mjs scripts/crate-hosted/app-csp-e2e.test.mjs scripts/crate-hosted/migrate-preview-e2e.test.mjs

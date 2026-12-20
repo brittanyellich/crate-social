@@ -33,6 +33,8 @@
   // Server-side crate index (docs/design/crate-index.md). Off unless "true";
   // also needs the CRATE_INDEX_KEY secret, or it stays off.
   // Vault reader: also needs the CRATE_VAULT_READER_OWNERS secret (did:plc
-  // only), or it stays off.
+  // only), or it stays off. Its migration preview reads two optional secrets,
+  // CRATE_MIGRATION_AUTHORS (did:plc list) and CRATE_MIGRATION_EXCLUDED_CRATES
+  // (crate space refs); never put their values in this file.
   "vars": { "CRATE_INDEX_ENABLED": "true", "CRATE_VAULT_READER": "1" }
 }

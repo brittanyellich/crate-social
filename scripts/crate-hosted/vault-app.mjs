@@ -257,7 +257,7 @@ export function emptyVaultStatus(tally, deleted) {
 // The vault library: one reader per vault (the choke point), the chosen vault's
 // pages, and one rendered page. Everything read is held in this closure and
 // the DOM only; drop() closes the readers and clears both.
-export function vaultLibrary({ doc, session, viewer, storage, modules = loadModules, random = () => crypto.randomUUID() }) {
+export function vaultLibrary({ doc, session, viewer, storage, modules = loadModules, random = () => crypto.randomUUID(), onVaults = () => {} }) {
   let generation = 0;
   let discovery = new AbortController();
   // The vault on show; a later choice wins over an earlier one still loading.
@@ -285,6 +285,7 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
     pageKeys = [];
     choices = [];
     clearLibrary(doc);
+    onVaults([]);
   }
 
   // Runs one step; a sign-out while it waits makes it quietly do nothing.
@@ -385,6 +386,7 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
     placeholder.value = '';
     placeholder.textContent = named.length ? 'Choose a vault…' : 'No vaults';
     choices = named.map(({ ref }) => ref);
+    onVaults(named);
     choice.replaceChildren(placeholder, ...named.map(({ name }, index) => {
       const option = doc.createElement('option');
       option.value = String(index);
@@ -447,21 +449,24 @@ export async function revokeStoredSession({ viewerDid, win = window, load = load
 }
 
 const loadReaderStore = () => import('/app/reader-store.js');
+const loadPreview = () => import('/app/vault-migrate-preview.js');
 
-export async function startVaultApp({ doc = document, win = window, load = loadClient, readerStore = loadReaderStore, modules = loadModules } = {}) {
+export async function startVaultApp({ doc = document, win = window, load = loadClient, readerStore = loadReaderStore, modules = loadModules, preview = loadPreview } = {}) {
   try {
-    return await runVaultApp({ doc, win, load, readerStore, modules });
+    return await runVaultApp({ doc, win, load, readerStore, modules, preview });
   } finally {
     // Whatever happened, the callback URL and its code are not left behind.
     if (win.location.pathname === '/oauth/vault-callback') win.history.replaceState(null, '', '/app/vault');
   }
 }
 
-async function runVaultApp({ doc, win, load, readerStore, modules }) {
+async function runVaultApp({ doc, win, load, readerStore, modules, preview }) {
   const storage = win.localStorage;
   let client;
   let session;
   let library;
+  // The migration preview (M1): reads crates, writes nothing.
+  let migrate;
   // Set by a sign-out from any tab, at any point: even before this page knows
   // who is signed in, while the library is still loading, or while a callback
   // or restore is under way (checked when each returns). Nothing read before
@@ -471,6 +476,7 @@ async function runVaultApp({ doc, win, load, readerStore, modules }) {
     signedOut = true;
     library?.drop();
     library = undefined;
+    migrate?.drop();
     session = undefined;
     clearLibrary(doc);
     render(doc, 'consent');
@@ -487,6 +493,15 @@ async function runVaultApp({ doc, win, load, readerStore, modules }) {
   if (signedOut) return;
   if (!viewer?.features?.vaultReader || typeof viewer.did !== 'string') return say(doc, 'Sign in to Crate to use the vault reader.');
   const viewerDid = viewer.did;
+  if (preview) {
+    try {
+      const { migratePreview } = await preview();
+      if (!signedOut) {
+        migrate = migratePreview({ doc, win, viewer, omitDids });
+        migrate.open();
+      }
+    } catch {}
+  }
   const { forgetReaderStore } = await readerStore();
   if (signedOut) return;
   const forgetHere = () => forgetReaderStore({ indexedDB: win.indexedDB, storage });
@@ -536,7 +551,7 @@ async function runVaultApp({ doc, win, load, readerStore, modules }) {
   session = started;
   render(doc, 'connected', result.expiresAt);
   if (expiresSoon(result.expiresAt)) say(doc, 'FieldNotes access ends soon. Reconnect to keep reading.');
-  library = vaultLibrary({ doc, session, viewer, storage, modules });
+  library = vaultLibrary({ doc, session, viewer, storage, modules, onVaults: named => migrate?.setVaults(named) });
   await library.open();
 }
 

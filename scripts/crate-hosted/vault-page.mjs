@@ -44,6 +44,15 @@ ${vaultConsentText.map(line => '        <li>' + escape(line) + '</li>').join('\n
       </div>
     </section>
     <p id="vault-status" role="status"></p>
+    <section id="migrate-preview" class="vault-migrate" hidden>
+      <h2>Copy crates to FieldNotes: preview</h2>
+      <p>Nothing is copied. This runs in this browser, reads your crates and writes nothing.</p>
+      <ul id="migrate-notes"></ul>
+      <label>Crate <select id="migrate-crate"></select></label>
+      <button type="button" id="migrate-run">Preview</button>
+      <p id="migrate-status" role="status"></p>
+      <div id="migrate-results"></div>
+    </section>
   </main>
 </body>
 </html>

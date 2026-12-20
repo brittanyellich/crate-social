@@ -81,3 +81,18 @@ test('the vault reader and the index flags are independent', () => {
   assert.equal(logs.length, 1);
   assertQuiet(logs[0], owners);
 });
+
+test('migration lists pass only with the vault reader on, each dropped whole on any bad entry, never logged', () => {
+  const space = 'at:space/' + plcOwner + '/social.crate.experimental.documents/demo';
+  const on = { CRATE_VAULT_READER: '1', CRATE_VAULT_READER_OWNERS: plcOwner };
+  const lists = { CRATE_MIGRATION_AUTHORS: plcOther, CRATE_MIGRATION_EXCLUDED_CRATES: space };
+  assert.deepEqual(run(lists).out, today);
+  assert.deepEqual(run({ ...on, ...lists }).out, { ...today, ...on, ...lists });
+  const bad = run({ ...on, CRATE_MIGRATION_AUTHORS: plcOther + ',' + webOwner, CRATE_MIGRATION_EXCLUDED_CRATES: space + ',Secret crate' });
+  assert.deepEqual(bad.out, { ...today, ...on });
+  assert.equal(bad.logs.length, 2);
+  for (const line of bad.logs) {
+    assertQuiet(line, plcOther + ',' + webOwner);
+    assert.ok(!line.includes('Secret crate') && !line.includes('demo'));
+  }
+});
