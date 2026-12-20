@@ -72,6 +72,7 @@ export const skipLabels = Object.freeze({
 });
 
 const didPattern = /^did:plc:[a-z2-7]{24}$/;
+const spacePattern = /^at:space\/did:plc:[a-z2-7]{24}\/social\.crate\.experimental\.documents\/[\w-]{1,128}$/;
 
 // The document's own author, from its record URI (the repo it lives in),
 // which must agree with the authorDid it was listed with. Undefined when
@@ -190,6 +191,16 @@ export function previewCrate({ converter, md, space, ownerDid, documents, author
     showPaths: spaceAuthority(space) === ownerDid,
     rows,
   };
+}
+
+// The guard the copy step (M3) must pass before it writes anything: true only
+// when the exclusion list is set, valid and non-empty, and the author list is
+// valid. Unset, empty or invalid exclusions block the copy, so a crate meant
+// to be excluded can never be migrated by a bad or missing secret.
+export function migrationReady(config) {
+  const all = (list, pattern) => Array.isArray(list) && list.every(entry => typeof entry === 'string' && pattern.test(entry));
+  return config?.exclusionsValid === true && config.authorsValid === true &&
+    all(config.excludedCrates, spacePattern) && config.excludedCrates.length > 0 && all(config.authors, didPattern);
 }
 
 // Which crates the preview covers: every crate the viewer can write (owned,
