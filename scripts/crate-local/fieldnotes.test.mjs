@@ -188,6 +188,9 @@ test('frontmatter: aliases outside the lexicon limits are dropped with a warning
   const r = convert('---\naliases: [' + many.join(', ') + ']\n---\n# T\n\nx\n');
   assert.deepEqual(r.page.aliases, many.slice(0, 16));
   assert.deepEqual(r.warnings, ['alias dropped']);
+  const repeated = convert('---\naliases: [' + many.slice(0, 16).join(', ') + ', a0, a15]\n---\nx\n');
+  assert.deepEqual(repeated.page.aliases, many.slice(0, 16));
+  assert.deepEqual(repeated.warnings, []);
   // 101 graphemes; 100 graphemes but 1800 bytes; 1001 bytes; C0 and C1 controls; 100 graphemes in 200 bytes.
   const long = convert('---\naliases:\n  - ' + 'é'.repeat(101) + '\n  - ' + '👩‍👩‍👧'.repeat(100) +
     '\n  - ' + 'x'.repeat(1001) + '\n  - "a\tb"\n  - "a\u0085b"\n  - ' + 'é'.repeat(100) + '\n---\nx\n');
