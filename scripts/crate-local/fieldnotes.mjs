@@ -91,7 +91,9 @@ function richText(inline, doc, ids, warnings) {
 // and nesting are never interpreted; anything outside that grammar, any other
 // key or a block over the size cap keeps the frontmatter as a yaml code block.
 const FRONTMATTER_MAX = 8192;
-const notString = /^(?:~|null|Null|NULL|true|True|TRUE|false|False|FALSE|[-+]?(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:[eE][-+]?\d+)?|0x[\da-fA-F_]+|0o[0-7_]+|0b[01_]+|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$/;
+// Plain scalars a YAML loader might not read as strings: the core schema plus
+// looser number and date forms. Erring towards rejection only keeps the YAML.
+const notString = /^(?:~|null|Null|NULL|true|True|TRUE|false|False|FALSE|[-+]?(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:[eE][-+]?\d+)?|[-+]?0[xX][\da-fA-F_]+|[-+]?0[oO][0-7_]+|[-+]?0[bB][01_]+|\d{4}-\d\d?-\d\d?(?:[Tt ].*)?|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$/;
 
 // One scalar from the start of s. Returns [value, rest] or null.
 function scalar(s, flow) {
@@ -182,8 +184,9 @@ export function frontmatter(markdown, warnings) {
     else {
       aliases = [];
       for (const v of values) {
-        const text = v.trim();
-        if (!text || !text.isWellFormed() || /[\x00-\x1f\x7f]/.test(text) || bytes(text) > 1000 ||
+        // Quoted values keep their spaces; plain ones were trimmed when read.
+        const text = v;
+        if (!text.trim() || !text.isWellFormed() || /[\x00-\x1f\x7f]/.test(text) || bytes(text) > 1000 ||
             [...new Intl.Segmenter().segment(text)].length > 100 || aliases.length >= 16) {
           warnings.add('alias dropped');
         } else if (!aliases.includes(text)) aliases.push(text);

@@ -193,6 +193,9 @@ test('frontmatter: aliases outside the lexicon limits are dropped with a warning
     '\n  - ' + 'x'.repeat(1001) + '\n  - "a\tb"\n  - ' + 'é'.repeat(100) + '\n---\nx\n');
   assert.deepEqual(long.page.aliases, ['é'.repeat(100)]);
   assert.deepEqual(long.warnings, ['alias dropped']);
+  const spaced = convert('---\naliases: [" padded ", "   ", plain  ]\n---\nx\n');
+  assert.deepEqual(spaced.page.aliases, [' padded ', 'plain']);
+  assert.deepEqual(spaced.warnings, ['alias dropped']);
   const lone = convert('---\naliases: ["\ud800", "x\udc00", "👩‍👩‍👧"]\n---\nx\n');
   assert.deepEqual(lone.page.aliases, ['👩‍👩‍👧']);
   assert.deepEqual(lone.warnings, ['alias dropped']);
@@ -216,7 +219,8 @@ test('frontmatter: other keys, malformed or hostile YAML stay a yaml code block 
   keep('aliases: [A]\naliases: [B]', undefined);
   keep('aliases:\n  - A\n    - B', undefined);
   keep('aliases:\n  - A\n  B', undefined);
-  keep('aliases: [true, 1, null, ~, 0x1F]', undefined);
+  for (const typed of ['true', '1', '-2.5e3', 'null', '~', '0x1F', '+0x1', '0X1', '0o7', '0B1', '.inf', '.NaN', '2026-12-20', '2026-12-20T10:00:00Z'])
+    keep('aliases: [ok, ' + typed + ']', undefined);
   keep('aliases: ["a\\nb"]', undefined);
   keep("aliases: ['a''b']", undefined);
   keep('aliases: [x: y]', undefined);
