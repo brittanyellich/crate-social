@@ -168,6 +168,8 @@ export function previewCrate({ converter, md, space, ownerDid, documents, author
     if (seen.mentions) found.push('mentions');
     if (doc.authorDid !== ownerDid) {
       found.push('otherAuthors');
+      // Any verified agent on the approved author list is in-org, whoever its
+      // principal is, so its docs get the "originally by @handle" line.
       if (profiles.get(doc.authorDid)?.agent?.principals?.length) attributed++;
     }
     if (typeof doc.path === 'string' && doc.path.includes('/')) found.push('folders');
