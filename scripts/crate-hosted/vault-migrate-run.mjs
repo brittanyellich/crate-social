@@ -22,8 +22,18 @@
 //   page:  seed = the Crate document's URI (the converter's page key)
 //   block: seed = the Crate document's URI + '#block/' + the block's index in
 //          the copied page (0 is the "originally by" line when there is one)
+//   folder: seed = the crate's space ref + '#folder/' + the folder's path
 // A block's key does not depend on the document's revision, so a rerun after an
 // edit finds the same keys present and verification reports the mismatch.
+//
+// Folders. Crate keeps folders only as path segments, so each folder holding a
+// copied doc (and every folder above it) becomes a page with no blocks; the
+// FieldNotes lexicon does not require any. A doc's page, or a folder's, sits
+// under its folder page through `parent` (left out at the top level). A folder
+// whose docs are all skipped gets no page. Siblings under one parent, folders
+// and docs together, are ordered by title (case-insensitive, then exact
+// title, then record key), with `pos` = 'c' + three base-62 digits: the
+// converter's own positions, which sort as ASCII strings.
 
 export const pageCollection = 'ink.fieldnotes.page';
 export const blockCollection = 'ink.fieldnotes.block';
@@ -47,7 +57,23 @@ export function recordKey(sha256, seed) {
 }
 export const pageKey = (sha256, uri) => recordKey(sha256, uri);
 export const blockKey = (sha256, uri, index) => recordKey(sha256, uri + '#block/' + index);
-const pos = i => 'c' + digits[Math.floor(i / 3844)] + digits[Math.floor(i / 62) % 62] + digits[i % 62];
+export const folderKey = (sha256, space, path) => recordKey(sha256, space + '#folder/' + path);
+export function pos(i) {
+  if (!Number.isInteger(i) || i < 0 || i >= 62 ** 3) throw new Error('position');
+  return 'c' + digits[Math.floor(i / 3844)] + digits[Math.floor(i / 62) % 62] + digits[i % 62];
+}
+// The folder paths above a doc path, shallowest first: 'a/b/c.md' gives
+// ['a', 'a/b'].
+export function folderPaths(path) {
+  const parts = String(path).split('/').slice(0, -1);
+  return parts.map((_, i) => parts.slice(0, i + 1).join('/'));
+}
+const byTitle = (a, b) => {
+  const x = a.title.toLowerCase(), y = b.title.toLowerCase();
+  if (x !== y) return x < y ? -1 : 1;
+  if (a.title !== b.title) return a.title < b.title ? -1 : 1;
+  return a.rkey < b.rkey ? -1 : a.rkey > b.rkey ? 1 : 0;
+};
 
 // The attribution line for a doc by someone else in the org: a handle the
 // Crate server resolved, never a DID; without one, no name at all.
@@ -116,17 +142,48 @@ export function copyPlan({ converter, sha256, space, ownerDid, documents, author
         const { pos: _old, ...rest } = value;
         records.push({ collection: blockCollection, rkey: blockKey(sha256, doc.uri, j), value: { ...rest, pos: pos(j) } });
       });
-      docs.push({ uri: doc.uri, records });
+      docs.push({ uri: doc.uri, path: doc.path, records });
     }
   }
   skipped.unconverted = copied.length - docs.length;
   skippedDocs += skipped.unconverted;
+  // Folder pages, only for folders above a doc that is actually written.
+  const folderMap = new Map();
+  for (const d of docs) {
+    const createdAt = d.records[0].value.createdAt;
+    for (const path of folderPaths(d.path)) {
+      const known = folderMap.get(path);
+      if (known) { if (createdAt < known.createdAt) known.createdAt = createdAt; continue; }
+      folderMap.set(path, { path, createdAt, rkey: folderKey(sha256, space, path) });
+    }
+  }
+  const parentOf = path => {
+    const above = folderPaths(path).at(-1);
+    return above === undefined ? undefined : folderMap.get(above).rkey;
+  };
+  const siblings = new Map();
+  const place = (parent, item) => { const list = siblings.get(parent ?? '') ?? []; list.push(item); siblings.set(parent ?? '', list); };
+  const folders = [...folderMap.values()].map(f => {
+    const parent = parentOf(f.path);
+    const value = { $type: pageCollection, title: f.path.split('/').at(-1), createdAt: f.createdAt, clock: 1, updatedAt: f.createdAt };
+    const item = { path: f.path, depth: f.path.split('/').length, records: [{ collection: pageCollection, rkey: f.rkey, value }] };
+    place(parent, { title: value.title, rkey: f.rkey, set: p => { item.records[0].value = { ...value, ...(parent ? { parent } : {}), pos: p }; } });
+    return item;
+  });
+  for (const d of docs) {
+    const parent = parentOf(d.path);
+    const { pos: _old, parent: _none, ...value } = d.records[0].value;
+    place(parent, { title: value.title, rkey: d.records[0].rkey, set: p => { d.records[0] = { ...d.records[0], value: { ...value, ...(parent ? { parent } : {}), pos: p } }; } });
+  }
+  for (const list of siblings.values()) list.sort(byTitle).forEach((item, i) => item.set(pos(i)));
+  // Parents before children: shallowest folders first, then docs.
+  folders.sort((a, b) => a.depth - b.depth || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const keys = new Set();
-  for (const { records } of docs) for (const r of records) {
+  for (const { records } of [...folders, ...docs]) for (const r of records) {
     if (!keyPattern.test(r.rkey) || keys.has(r.collection + '/' + r.rkey)) throw new Error('record key');
     keys.add(r.collection + '/' + r.rkey);
   }
-  return { docs, skipped, skippedDocs, pages: docs.length, blocks: docs.reduce((n, d) => n + d.records.length - 1, 0) };
+  return { folders, docs, skipped, skippedDocs, folderPages: folders.length, pages: docs.length + folders.length, blocks: docs.reduce((n, d) => n + d.records.length - 1, 0) };
 }
 
 // Sorted-key JSON, for comparing what was written with what reads back.
@@ -176,7 +233,7 @@ export async function copyRun({
   const counts = {
     created: 0, alreadyPresent: 0, failed: 0, notAttempted: 0,
     skipped: Object.fromEntries(skipReasons.map(reason => [reason, 0])),
-    verified: 0, mismatched: 0, unverified: 0, outcome: 'aborted',
+    verified: 0, mismatched: 0, unverified: 0, foldersVerified: 0, foldersMismatched: 0, foldersUnverified: 0, outcome: 'aborted',
   };
   let plan;
   try {
@@ -193,7 +250,7 @@ export async function copyRun({
       counts.outcome = 'noGrant';
       return counts;
     }
-    const writes = plan.docs.flatMap(doc => doc.records);
+    const writes = [...(plan.folders ?? []), ...plan.docs].flatMap(item => item.records);
     counts.notAttempted = writes.length;
     // Sequential: one write in flight; a rate limit waits, then resumes.
     for (const record of writes) {
@@ -231,7 +288,8 @@ export async function copyRun({
 // Each copied doc's page and blocks, read back with the reader's grant and
 // compared by content hash. A read that fails leaves every doc unverified.
 export async function verifyCopy({ reader, plan, sha256, ownerDid, skey }) {
-  const out = { verified: 0, mismatched: 0, unverified: 0 };
+  const out = { verified: 0, mismatched: 0, unverified: 0, foldersVerified: 0, foldersMismatched: 0, foldersUnverified: 0 };
+  const folders = plan.folders ?? [];
   let pages, blocks;
   try {
     if (!reader) throw new Error('no reader');
@@ -240,15 +298,15 @@ export async function verifyCopy({ reader, plan, sha256, ownerDid, skey }) {
     blocks = await reader.listRecords(reader.space, blockCollection);
     if (!Array.isArray(pages) || !Array.isArray(blocks)) throw new Error('read');
   } catch {
-    return { ...out, unverified: plan.docs.length };
+    return { ...out, unverified: plan.docs.length, foldersUnverified: folders.length };
   }
   const byKey = new Map([...pages.map(r => [pageCollection + '/' + r.rkey, r.value]), ...blocks.map(r => [blockCollection + '/' + r.rkey, r.value])]);
-  for (const doc of plan.docs) {
-    const read = doc.records.map(r => ({ collection: r.collection, rkey: r.rkey, value: byKey.get(r.collection + '/' + r.rkey) }));
-    if (read.some(r => r.value === undefined)) out.mismatched++;
-    else if (contentHash(sha256, read) === contentHash(sha256, doc.records)) out.verified++;
-    else out.mismatched++;
-  }
+  const matches = item => {
+    const read = item.records.map(r => ({ collection: r.collection, rkey: r.rkey, value: byKey.get(r.collection + '/' + r.rkey) }));
+    return !read.some(r => r.value === undefined) && contentHash(sha256, read) === contentHash(sha256, item.records);
+  };
+  for (const folder of folders) { if (matches(folder)) out.foldersVerified++; else out.foldersMismatched++; }
+  for (const doc of plan.docs) { if (matches(doc)) out.verified++; else out.mismatched++; }
   return out;
 }
 
@@ -268,5 +326,7 @@ export function countRows(counts) {
     ['Skipped: hidden', counts.skipped.hidden], ['Skipped: outside author', counts.skipped.outsideAuthor],
     ['Skipped: unknown author', counts.skipped.unknownAuthor], ['Skipped: did not convert', counts.skipped.unconverted],
     ['Docs verified', counts.verified], ['Docs mismatched', counts.mismatched], ['Docs unverified', counts.unverified],
+    ['Folder pages verified', counts.foldersVerified], ['Folder pages mismatched', counts.foldersMismatched],
+    ['Folder pages unverified', counts.foldersUnverified],
   ];
 }

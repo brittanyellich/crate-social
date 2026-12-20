@@ -8,7 +8,7 @@ import { migrationReady } from './migration-config.mjs';
 import { classifyDocument, sha256 } from './vault-migrate-count.mjs';
 import { migrateScope } from './vault-migrate-grant.mjs';
 import {
-  attributionText, blockKey, copyAllowed, contentHash, copyPlan, copyRun, countRows, createOne, pageKey, recordKey, vaultRef, verifyCopy,
+  attributionText, blockKey, copyAllowed, folderKey, folderPaths, pos, contentHash, copyPlan, copyRun, countRows, createOne, pageKey, recordKey, vaultRef, verifyCopy,
 } from './vault-migrate-run.mjs';
 import { allowed, issued } from './vault-scope-oracle.testlib.mjs';
 
@@ -236,12 +236,12 @@ test('verification: a tampered or missing record is a mismatch; failed reads are
   const p = plan();
   const [id] = [...pds.records.keys()].filter(k => k.startsWith('ink.fieldnotes.block/'));
   pds.records.set(id, { ...pds.records.get(id), text: 'tampered' });
-  assert.deepEqual(await verifyCopy({ reader: pds.reader, plan: p, sha256, ownerDid: owner, skey }), { verified: 1, mismatched: 1, unverified: 0 });
+  assert.deepEqual(await verifyCopy({ reader: pds.reader, plan: p, sha256, ownerDid: owner, skey }), { verified: 1, mismatched: 1, unverified: 0, foldersVerified: 0, foldersMismatched: 0, foldersUnverified: 0 });
   pds.records.delete(id);
-  assert.deepEqual(await verifyCopy({ reader: pds.reader, plan: p, sha256, ownerDid: owner, skey }), { verified: 1, mismatched: 1, unverified: 0 });
+  assert.deepEqual(await verifyCopy({ reader: pds.reader, plan: p, sha256, ownerDid: owner, skey }), { verified: 1, mismatched: 1, unverified: 0, foldersVerified: 0, foldersMismatched: 0, foldersUnverified: 0 });
   for (const reader of [undefined, { space: pds.reader.space, listRecords: async () => { throw new Error('expired'); } },
     { space: vaultRef(owner, 'vault2'), listRecords: pds.reader.listRecords }]) {
-    assert.deepEqual(await verifyCopy({ reader, plan: p, sha256, ownerDid: owner, skey }), { verified: 0, mismatched: 0, unverified: 2 });
+    assert.deepEqual(await verifyCopy({ reader, plan: p, sha256, ownerDid: owner, skey }), { verified: 0, mismatched: 0, unverified: 2, foldersVerified: 0, foldersMismatched: 0, foldersUnverified: 0 });
   }
   assert.equal(contentHash(sha256, p.docs[0].records), contentHash(sha256, structuredClone(p.docs[0].records)));
 });
@@ -265,7 +265,7 @@ test('the report is counts and category names only', async () => {
     assert.equal(typeof value, 'number', label);
     assert.match(label, /^[A-Z][a-z :]+$/);
   }
-  assert.deepEqual(Object.keys(counts).sort(), ['alreadyPresent', 'created', 'failed', 'mismatched', 'notAttempted', 'outcome', 'revoked', 'skipped', 'unverified', 'verified']);
+  assert.deepEqual(Object.keys(counts).sort(), ['alreadyPresent', 'created', 'failed', 'foldersMismatched', 'foldersUnverified', 'foldersVerified', 'mismatched', 'notAttempted', 'outcome', 'revoked', 'skipped', 'unverified', 'verified']);
 });
 
 test('the run module has no imports, storage, logging, HTML sinks or calls but createRecord', async () => {
@@ -287,6 +287,107 @@ test('a doc skipped for two reasons counts once in the skipped-doc total', () =>
   const p = plan(docs);
   assert.equal(p.skippedDocs, 4);
   assert.deepEqual(p.skipped, { hidden: 2, outsideAuthor: 2, unknownAuthor: 1, unconverted: 0 });
+});
+
+// Folders.
+const nestedDocs = () => [
+  doc(0, 'Zeta/b/deep.md', owner, '# Deep\n\ntext'),
+  doc(1, 'Zeta/alpha.md', owner, '# alpha\n\ntext'),
+  doc(2, 'Zeta/B2.md', colleague, '# Beta\n\ntext'),
+  doc(3, 'root.md', owner, '# Root\n\ntext'),
+  doc(4, 'secret/only.md', owner, 'HIDDEN-CONTENT', { hidden: true }),
+  doc(5, 'outside/x/y.md', outsider, 'OUTSIDE-CONTENT'),
+];
+const pageOf = (p, title) => [...p.folders, ...p.docs].map(d => d.records[0]).find(r => r.value.title === title);
+
+test('folders: nested folders give a parent chain; root docs and top folders have no parent', () => {
+  const p = plan(nestedDocs());
+  assert.deepEqual(p.folders.map(f => f.path), ['Zeta', 'Zeta/b']);
+  assert.equal(p.folderPages, 2);
+  assert.equal(p.pages, 6);
+  const zeta = pageOf(p, 'Zeta'), b = pageOf(p, 'b');
+  assert.equal('parent' in zeta.value, false);
+  assert.equal(b.value.parent, zeta.rkey);
+  assert.equal(pageOf(p, 'Deep').value.parent, b.rkey);
+  assert.equal(pageOf(p, 'alpha').value.parent, zeta.rkey);
+  assert.equal(pageOf(p, 'Beta').value.parent, zeta.rkey);
+  assert.equal('parent' in pageOf(p, 'Root').value, false);
+  for (const f of p.folders) {
+    assert.equal(f.records.length, 1, 'a folder page has no blocks');
+    assert.deepEqual(Object.keys(f.records[0].value).sort(), ['$type', 'clock', 'createdAt', 'pos', 'title', 'updatedAt', ...('parent' in f.records[0].value ? ['parent'] : [])].sort());
+  }
+  assert.deepEqual(folderPaths('a/b/c.md'), ['a', 'a/b']);
+  assert.deepEqual(folderPaths('c.md'), []);
+});
+
+test('folders: siblings sort by title, case-insensitive, with valid ASCII-sorted base-62 positions', () => {
+  const p = plan(nestedDocs());
+  const all = [...p.folders, ...p.docs].map(d => d.records[0]);
+  const under = parent => all.filter(r => r.value.parent === parent).sort((x, y) => (x.value.pos < y.value.pos ? -1 : 1)).map(r => r.value.title);
+  assert.deepEqual(under(pageOf(p, 'Zeta').rkey), ['alpha', 'b', 'Beta']);
+  assert.deepEqual(under(undefined), ['Root', 'Zeta']);
+  for (const r of all) assert.match(r.value.pos, /^c[0-9A-Za-z]{3}$/);
+  const ps = Array.from({ length: 4000 }, (_, i) => pos(i));
+  assert.deepEqual([...ps].sort(), ps);
+  assert.throws(() => pos(62 ** 3), /position/);
+});
+
+test('folders: keys are stable and distinct from doc keys', () => {
+  const a = plan(nestedDocs()), b = plan(nestedDocs().reverse());
+  assert.deepEqual(a.folders.map(f => f.records[0]), b.folders.map(f => f.records[0]));
+  assert.equal(pageOf(a, 'Zeta').rkey, folderKey(sha256, space, 'Zeta'));
+  assert.equal(pageOf(a, 'Zeta').rkey, recordKey(sha256, space + '#folder/Zeta'));
+  const docKeys = new Set(a.docs.flatMap(d => d.records.map(r => r.rkey)));
+  for (const f of a.folders) assert.equal(docKeys.has(f.records[0].rkey), false);
+  assert.notEqual(folderKey(sha256, space, 'Zeta'), folderKey(sha256, space, 'Zeta/b'));
+});
+
+test('folders: a folder whose docs are all skipped is not created, and skipped docs are never written', async () => {
+  const p = plan(nestedDocs());
+  assert.equal(p.folders.some(f => /secret|outside|^x$/.test(f.path)), false);
+  const pds = mockPds();
+  await runWith(pds, { options: { plan: async config => plan(nestedDocs(), config) } });
+  const written = JSON.stringify([...pds.records.values()]);
+  assert.doesNotMatch(written, /HIDDEN-|OUTSIDE-|"secret"|"outside"/);
+});
+
+test('folders: parents are written before children, then docs; a rerun creates nothing', async () => {
+  const pds = mockPds();
+  const run = () => runWith(pds, { options: { plan: async config => plan(nestedDocs(), config) } });
+  const first = await run();
+  const p = plan(nestedDocs());
+  const order = pds.calls.map(c => c.body.collection + '/' + c.body.rkey);
+  const at = title => order.indexOf('ink.fieldnotes.page/' + pageOf(p, title).rkey);
+  assert.ok(at('Zeta') < at('b') && at('b') < at('Deep'));
+  assert.ok(at('b') < Math.min(...p.docs.map(d => order.indexOf('ink.fieldnotes.page/' + d.records[0].rkey))));
+  assert.ok(pds.calls.every(c => ['ink.fieldnotes.page', 'ink.fieldnotes.block'].includes(c.body.collection)));
+  for (const c of pds.calls) {
+    const parent = c.body.record.parent;
+    if (parent) assert.ok(order.indexOf('ink.fieldnotes.page/' + parent) < order.indexOf(c.body.collection + '/' + c.body.rkey), 'parent first');
+  }
+  assert.equal(first.foldersVerified, 2);
+  assert.equal(first.verified, 4);
+  const size = pds.records.size;
+  const again = await run();
+  assert.equal(again.created, 0);
+  assert.equal(again.alreadyPresent, size);
+  assert.equal(pds.records.size, size);
+  assert.equal(again.foldersVerified, 2);
+});
+
+test('folders: the verify hash covers parent and pos, for folder and doc pages', async () => {
+  const p = plan(nestedDocs());
+  for (const [title, field, value] of [['b', 'parent', undefined], ['b', 'pos', 'c000x'], ['Deep', 'parent', undefined], ['Deep', 'pos', 'z']]) {
+    const pds = mockPds();
+    await runWith(pds, { options: { plan: async config => plan(nestedDocs(), config) } });
+    const id = 'ink.fieldnotes.page/' + pageOf(p, title).rkey;
+    const record = { ...pds.records.get(id) };
+    if (value === undefined) delete record[field]; else record[field] = value;
+    pds.records.set(id, record);
+    const out = await verifyCopy({ reader: pds.reader, plan: p, sha256, ownerDid: owner, skey });
+    if (title === 'b') assert.equal(out.foldersMismatched, 1, field);
+    else assert.equal(out.mismatched, 1, field);
+  }
 });
 
 test('the report says whether the PDS confirmed the revocation', async () => {

@@ -69,3 +69,31 @@ as invalid rather than unset. Invalid authors leave only the owner in-org.
 `migrationReady` (the guard the copy step must pass) is false unless the
 exclusion list is set, valid and non-empty and the author list is valid; the
 preview then says copy is blocked.
+
+## Folders
+
+Crate stores folders only as path segments of docs. The copy run
+(`scripts/crate-hosted/vault-migrate-run.mjs`) turns each folder that holds at
+least one copied doc, and every folder above it, into a FieldNotes page with no
+blocks, titled with the folder's last path segment. Its record key comes from
+the crate's space ref + `#folder/` + the folder path, so it is stable and never
+collides with a doc's key. Each doc page and folder page sits under its folder
+through `parent`; top-level folders and root docs have none. Pages under one
+parent, folders and docs together, are ordered by title (case-insensitive, then
+exact title, then record key), with `pos` = `c` + three base-62 digits, the
+converter's own positions, which sort as ASCII strings. Folder pages are written
+before docs, shallowest first, and verified with the rest.
+
+A folder whose docs are all skipped (hidden, or by an author outside the org)
+gets no page, so no empty folder appears. The preview counts folder pages and
+says so.
+
+A crate copied before folder pages existed keeps its pages at the top level. A
+rerun adds the folder pages but never moves an existing page, because the run
+only creates records. Move those pages into their folders in the FieldNotes app.
+Do not delete a page and rerun: a delete leaves a tombstone under the same
+record key, which blocks the create.
+
+Positions depend on the set of copied siblings. A rerun after docs were added
+to or removed from a folder may report existing pages as mismatched, and does
+not reorder them.

@@ -47,9 +47,9 @@ const doc = (i, path, authorDid, markdown, extra = {}) => ({
   cid: 'bafy' + 'a'.repeat(55), authorDid, authorHandle: 'agent.example', path, markdown, createdAt: '2026-12-01T00:00:00Z', ...extra,
 });
 const documents = [
-  doc(0, 'plan.md', viewer, '# Plan ' + marker + '\n\nSee [n](n.md).\n\n<script>window.__xss=2</script>'),
-  doc(1, 'n.md', agent, 'By an agent ' + marker),
-  doc(2, 'hidden.md', viewer, 'HIDDEN-' + marker, { hidden: true }),
+  doc(0, 'plan.md', viewer, '# Plan ' + marker + '\n\nSee [n](notes/sub/n.md).\n\n<script>window.__xss=2</script>'),
+  doc(1, 'notes/sub/n.md', agent, 'By an agent ' + marker),
+  doc(2, 'private/hidden.md', viewer, 'HIDDEN-' + marker, { hidden: true }),
   doc(3, 'theirs.md', outsider, 'OUTSIDE-' + marker),
 ];
 const operations = {
@@ -253,7 +253,7 @@ async function copyRun({ revokeStatus = 200, expected = revokedText } = {}) {
     await page.selectOption('#migrate-copy-crate', { label: 'Demo' });
     await page.click('#migrate-copy-review');
     await page.waitForFunction(() => !document.getElementById('migrate-copy-start').disabled);
-    assert.match(await page.textContent('#migrate-copy-confirm'), /^Copy “Demo” into the vault “Field journal”: 2 docs as 2 pages and \d+ blocks; 2 docs skipped\.$/);
+    assert.match(await page.textContent('#migrate-copy-confirm'), /^Copy “Demo” into the vault “Field journal”: 2 docs as 4 pages \(2 folder pages\) and \d+ blocks; 2 docs skipped\.$/);
     assert.equal(network.stored.size, 0, 'nothing written before the confirm');
 
     await page.click('#migrate-copy-start');
@@ -261,8 +261,23 @@ async function copyRun({ revokeStatus = 200, expected = revokedText } = {}) {
     assert.equal(await page.textContent('#migrate-copy-status'), 'Copy finished. ' + expected);
     const counts = Object.fromEntries((await page.locator('#migrate-copy-counts li').allTextContents()).map(line => [line.slice(0, line.lastIndexOf(': ')), line.slice(line.lastIndexOf(': ') + 2)]));
     assert.equal(counts.Created, String(network.stored.size));
-    assert.deepEqual([counts['Already present'], counts.Failed, counts['Skipped: hidden'], counts['Skipped: outside author'], counts['Docs verified'], counts['Docs mismatched'], counts['Docs unverified']],
-      ['0', '0', '1', '1', '2', '0', '0']);
+    assert.deepEqual([counts['Already present'], counts.Failed, counts['Skipped: hidden'], counts['Skipped: outside author'], counts['Docs verified'], counts['Docs mismatched'], counts['Docs unverified'],
+      counts['Folder pages verified'], counts['Folder pages mismatched'], counts['Folder pages unverified']],
+      ['0', '0', '1', '1', '2', '0', '0', '2', '0', '0']);
+
+    // Folder pages: notes > sub > n, written parents first; none for the
+    // skipped doc's folder.
+    const pages = [...network.stored].filter(([id]) => id.startsWith('ink.fieldnotes.page/')).map(([id, value]) => ({ rkey: id.split('/')[1], value }));
+    const titled = title => pages.find(p => p.value.title === title);
+    assert.equal(pages.length, 4);
+    assert.equal(titled('private'), undefined, 'no page for a folder whose docs are all skipped');
+    assert.equal(titled('notes').value.parent, undefined);
+    assert.equal(titled('sub').value.parent, titled('notes').rkey);
+    assert.equal(pages.find(p => p.value.parent === titled('sub').rkey)?.value.title, 'notes/sub/n.md');
+    assert.equal(titled('Plan ' + marker).value.parent, undefined);
+    const order = [...network.stored.keys()];
+    assert.ok(order.indexOf('ink.fieldnotes.page/' + titled('notes').rkey) < order.indexOf('ink.fieldnotes.page/' + titled('sub').rkey));
+    assert.ok(order.indexOf('ink.fieldnotes.page/' + titled('sub').rkey) < order.indexOf('ink.fieldnotes.page/' + titled('notes/sub/n.md').rkey));
 
     // Writes: page and block creates only, then the revoke, then the reads.
     const writes = network.events.filter(e => e.includes('createRecord'));

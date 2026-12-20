@@ -61,7 +61,7 @@ export const warningLabels = Object.freeze({
   linksAsText: 'Links kept as text (target not copied or not a web link)',
   otherAuthors: 'In-org docs by someone else (become your pages)',
   comments: 'Comments (Crate stores none)',
-  folders: 'Docs in folders (flattened: no parent pages)',
+  folders: 'Docs in folders (placed under folder pages)',
   emptyFolders: 'Empty folders (Crate has none)',
   unconverted: 'Docs the converter cannot read',
 });
@@ -138,6 +138,7 @@ export function previewCrate({ converter, md, space, ownerDid, documents, author
   }
   const warnings = Object.fromEntries(warningCategories.map(name => [name, 0]));
   let attributed = 0, pages = 0, blocks = 0, clean = 0;
+  const folderSet = new Set();
   const results = new Map();
   // The whole crate in one plan, so links between docs resolve; if the
   // converter refuses it, each doc on its own, to find which it cannot read.
@@ -159,6 +160,10 @@ export function previewCrate({ converter, md, space, ownerDid, documents, author
     else {
       pages++;
       blocks += result.blocks;
+      // Every folder above a copied doc becomes one page (the copy run's
+      // folderPaths); folders whose docs are all skipped get none.
+      const parts = typeof doc.path === 'string' ? doc.path.split('/').slice(0, -1) : [];
+      parts.forEach((_, i) => folderSet.add(parts.slice(0, i + 1).join('/')));
       if (!result.warnings.length) clean++;
       if (result.warnings.includes('table kept as Markdown')) found.push('tables');
       if (result.warnings.includes('link label may follow page title')) found.push('docLinks');
@@ -184,6 +189,7 @@ export function previewCrate({ converter, md, space, ownerDid, documents, author
     skippedDocs,
     skipped,
     attributed,
+    folderPages: folderSet.size,
     pages,
     blocks,
     clean,
