@@ -103,7 +103,9 @@ test('first top-level heading names the page; lists, todos, quotes become blocks
   assert.equal(blocks[8].lang, 'markdown');
   assert.deepEqual(blocks[1].facets[0].index, { byteStart: 4, byteEnd: 8 });
   assert.equal(blocks[7].facets[0].features[0].uri, 'https://example.com');
-  const link = blocks[9].facets.find(f => f.features[0].page);
+  const [self, link] = blocks[9].facets.filter(f => f.features[0].page);
+  assert.equal(self.features[0].page, a.rkey);
+  assert.equal(blocks[9].text.slice(self.index.byteStart, self.index.byteEnd), 'the part');
   assert.equal(link.features[0].page, b.rkey);
   assert.equal(blocks[9].text.slice(link.index.byteStart, link.index.byteEnd), 'other');
   assert.equal(sources[0].markdown, formatted.markdown);
@@ -120,4 +122,11 @@ test('lists with unsupported item content keep their exact source', () => {
   assert.deepEqual(blocks.map(x => [x.kind, x.text]), [
     ['code', markdown], ['paragraph', 'text'], ['bullet', '[ x] y']]);
   assert.equal(blocks[0].lang, 'markdown');
+});
+
+test('literal blocks keep CRLF line endings from the source', () => {
+  const table = '| a | b |\r\n| - | - |\r\n| 1 | 2 |';
+  const { records } = plan({ space, documents: [doc('c.md', owner, 'x\r\n\r\n' + table + '\r\n\r\ny\r\n')] });
+  const blocks = readPages(records)[0].blocks.map(x => x.value);
+  assert.deepEqual(blocks.map(x => [x.kind, x.text]), [['paragraph', 'x'], ['code', table], ['paragraph', 'y']]);
 });

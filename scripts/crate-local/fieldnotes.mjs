@@ -53,8 +53,8 @@ function richText(inline, doc, ids, warnings) {
       const href = t.attrGet('href') ?? '';
       if (/^https?:\/\//i.test(href) && bytes(href) <= 2000) { open({ ...feature('link'), uri: href }); continue; }
       const [file, anchor] = href.split(/#(.*)/s);
-      const target = file && !/[:?%\\]/.test(file) && !file.startsWith('/') &&
-        ids.get(posix.join(posix.dirname(doc.path), file));
+      const target = !file ? anchor !== undefined && ids.get(doc.path)
+        : !/[:?%\\]/.test(file) && !file.startsWith('/') && ids.get(posix.join(posix.dirname(doc.path), file));
       if (target) {
         stack.push({ feature: { ...feature('pageLink'), page: target }, byteStart: offset,
           ...(anchor !== undefined ? { suffix: href } : {}) });
@@ -85,11 +85,11 @@ function closing(tokens, i) {
 }
 
 function drafts(doc, ids, warnings) {
-  const lines = doc.markdown.replace(/\r\n?/g, '\n').split('\n');
+  const lines = doc.markdown.split(/(?<=\r\n|\r(?!\n)|\n)/);
   const tokens = md.parse(doc.markdown, {});
   const out = [];
   let title;
-  const source = token => lines.slice(...token.map).join('\n').replace(/\n+$/, '');
+  const source = token => lines.slice(...token.map).join('').replace(/(?:\r\n?|\n)+$/, '');
   const literal = (token, label) => {
     warnings.add(label ?? 'literal Markdown');
     out.push(label ? { kind: 'code', text: source(token), lang: 'markdown' } : { kind: 'paragraph', text: source(token) });
