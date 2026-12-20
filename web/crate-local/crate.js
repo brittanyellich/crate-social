@@ -807,7 +807,7 @@ async function signedIn(viewer) {
     const hash = new URLSearchParams(location.hash.slice(1));
     if (params.has('manage') || params.has('invite')) {
       history.replaceState(null, '', location.pathname);
-      if (created) await openCrate(created, !params.has('manage'));
+      if (created) await openCrate(created, false);
       if (created && params.has('manage')) {
         if (hash.has('agent')) await openAgentDialog(created, hash.get('agent'));
         else await openPeople(created, hash.get('invite'), params.get('expired'), hash.get('for'));
