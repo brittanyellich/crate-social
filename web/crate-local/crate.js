@@ -2,6 +2,7 @@ import MarkdownIt from '/assets/markdown-it.js';
 import { handleTypeahead } from '/app/handle-typeahead.js';
 import { crateCache } from '/app/crate-cache.js';
 import { resolveLink, headingId } from '/app/doc-links.js';
+import { placeStore, placeSearch, readPlace } from '/app/place.js';
 
 const renderer = new MarkdownIt({ html: false });
 renderer.renderer.rules.image = (tokens, index) => renderer.utils.escapeHtml(tokens[index].content);
@@ -22,6 +23,7 @@ let searchRequest = 0;
 let indexedSearch = false;
 // Crate list and file metadata from the last visit, shown while fresh data loads.
 const cache = crateCache();
+const places = placeStore();
 let viewerDid;
 let cacheReady = Promise.resolve();
 let cratesFresh = false;
@@ -389,6 +391,26 @@ function showDocument(record) {
   element('prompt').hidden = true;
 }
 
+// Puts the open crate and document in the URL ('push' or 'replace') and
+// remembers them for this viewer. 'none' only updates the stored place.
+function rememberPlace(mode = 'replace') {
+  if (!viewerDid) return;
+  const place = { space: selectedSpace, doc: selectedSpace ? openRecord?.uri : undefined };
+  places.set(viewerDid, place);
+  if (mode === 'none') return;
+  const search = placeSearch(location.search, place);
+  if (search === location.search) return;
+  history[mode === 'push' ? 'pushState' : 'replaceState'](null, '', location.pathname + search + location.hash);
+}
+
+let scrollSave;
+window.addEventListener('scroll', () => {
+  clearTimeout(scrollSave);
+  scrollSave = setTimeout(() => {
+    if (viewerDid && openRecord?.uri && element('editor').hidden) places.setScroll(viewerDid, openRecord.uri, window.scrollY);
+  }, 250);
+}, { passive: true });
+
 function clearDocument() {
   openRecord = undefined;
   closeEditor();
@@ -398,14 +420,26 @@ function clearDocument() {
   for (const id of ['markdown', 'attribution', 'document-path']) element(id).textContent = '';
 }
 
-async function openDocument(uri) {
+async function openDocument(uri, mode = 'push', { restoreScroll = false } = {}) {
   if (!discardChanges()) return;
   const current = ++view;
   clearDocument();
-  const record = await operation('get_record', { space: selectedSpace, uri });
+  let record;
+  try {
+    record = await operation('get_record', { space: selectedSpace, uri });
+  } catch (error) {
+    if (viewerDid && [403, 404].includes(error.status)) {
+      places.forget(viewerDid, { doc: uri });
+      if (current === view) rememberPlace('replace');
+    }
+    throw error;
+  }
   if (current === view) {
     showDocument(record);
-    if (matchMedia('(max-width: 45rem)').matches) element('reader').scrollIntoView({ block: 'start' });
+    rememberPlace(mode);
+    const offset = restoreScroll ? places.scroll(viewerDid, uri) : 0;
+    if (offset) requestAnimationFrame(() => { if (current === view) window.scrollTo(0, offset); });
+    else if (matchMedia('(max-width: 45rem)').matches) element('reader').scrollIntoView({ block: 'start' });
   }
 }
 
@@ -514,6 +548,8 @@ element('delete-document').addEventListener('click', action(async () => {
   await operation('delete_record', { space, uri: record.uri, expectedCid: record.cid });
   if (current !== view) return;
   clearDocument();
+  places.forget(viewerDid, { doc: record.uri });
+  rememberPlace('replace');
   await loadFiles(space, current);
   element('prompt').hidden = false;
   element('status').textContent = 'Document deleted.';
@@ -589,7 +625,7 @@ function showFiles(space, { documents, canWrite }) {
   filterFiles();
 }
 
-async function openCrate(crate, consent = true) {
+async function openCrate(crate, consent = true, mode = 'push') {
   if (!discardChanges()) return false;
   const current = ++view;
   selectedSpace = crate.space;
@@ -603,6 +639,7 @@ async function openCrate(crate, consent = true) {
   element('query').value = '';
   element('space-title').textContent = crate.name;
   clearDocument();
+  rememberPlace(mode);
   element('prompt').hidden = false;
   element('prompt').textContent = 'Choose a file to open it.';
   element('tree').textContent = 'Loading files…';
@@ -628,12 +665,14 @@ function closeSearch() {
 
 function clearCrate() {
   view++;
+  if (viewerDid && selectedSpace) places.forget(viewerDid, { space: selectedSpace });
   selectedSpace = undefined;
   crateFiles = [];
   element('file-controls').hidden = true;
   element('file-count').hidden = true;
   clearDocument();
   closeSearch();
+  rememberPlace('replace');
   element('prompt').hidden = false;
   element('space-title').textContent = 'Files';
   element('prompt').textContent = 'Choose a Crate to browse its files.';
@@ -762,12 +801,14 @@ async function signedIn(viewer) {
     const created = requested && crates?.find(crate => crate.space === requested);
     const params = new URLSearchParams(location.search);
     const hash = new URLSearchParams(location.hash.slice(1));
-    if (requested || params.has('invite')) history.replaceState(null, '', location.pathname);
-    if (created) {
-      await openCrate(created, !params.has('manage'));
-      if (params.has('manage') && hash.has('agent')) await openAgentDialog(created, hash.get('agent'));
-      else if (params.has('manage')) await openPeople(created, hash.get('invite'), params.get('expired'), hash.get('for'));
-    }
+    if (params.has('manage') || params.has('invite')) {
+      history.replaceState(null, '', location.pathname);
+      if (created && params.has('manage')) {
+        await openCrate(created, false);
+        if (hash.has('agent')) await openAgentDialog(created, hash.get('agent'));
+        else await openPeople(created, hash.get('invite'), params.get('expired'), hash.get('for'));
+      }
+    } else if (crates) await restorePlace(crates);
     let pendingInvite = params.get('invite');
     try {
       pendingInvite ||= sessionStorage.getItem('crate.invite');
@@ -779,6 +820,55 @@ async function signedIn(viewer) {
     throw error;
   }
 }
+
+// Reopens the crate and document from the URL, or failing that the place this
+// viewer last left, dropping anything that's gone or no longer readable.
+async function restorePlace(crates) {
+  let place = readPlace(location.search);
+  if (!place.space) {
+    try {
+      place = readPlace(sessionStorage.getItem('crate.returnPlace') ?? '');
+      sessionStorage.removeItem('crate.returnPlace');
+    } catch {}
+  }
+  if (!place.space) place = places.get(viewerDid);
+  if (!place.space) return;
+  const crate = crates.find(entry => entry.space === place.space);
+  if (!crate) {
+    places.forget(viewerDid, { space: place.space });
+    history.replaceState(null, '', location.pathname + placeSearch(location.search) + location.hash);
+    return;
+  }
+  const opened = await openCrate(crate, !place.doc, 'replace').catch(error => {
+    if ([403, 404].includes(error.status)) clearCrate();
+    else element('status').textContent = error.message;
+    return false;
+  });
+  if (!opened || !place.doc || selectedSpace !== crate.space) return;
+  await openDocument(place.doc, 'replace', { restoreScroll: true }).catch(error => {
+    if (![403, 404].includes(error.status)) element('status').textContent = error.message;
+  });
+}
+
+window.addEventListener('popstate', action(async () => {
+  if (!viewerDid) return;
+  const place = readPlace(location.search);
+  if (!place.space) {
+    if (selectedSpace && discardChanges()) clearCrate();
+    return;
+  }
+  if (place.space !== selectedSpace) {
+    const crate = availableCrates.find(entry => entry.space === place.space);
+    if (!crate || !(await openCrate(crate, false, 'none'))) return;
+  }
+  if (place.doc && place.doc !== openRecord?.uri) await openDocument(place.doc, 'none', { restoreScroll: true });
+  else if (!place.doc && openRecord && discardChanges()) {
+    view++;
+    clearDocument();
+    places.set(viewerDid, { space: selectedSpace });
+    element('prompt').hidden = false;
+  }
+}));
 
 const sidebarPreference = 'crate.sidebarCollapsed';
 const toggleCrates = element('toggle-crates');
@@ -1377,6 +1467,8 @@ try {
     signedOut();
     const invite = new URLSearchParams(location.search).get('invite');
     if (invite) try { sessionStorage.setItem('crate.invite', invite); } catch {}
+    const place = readPlace(location.search);
+    if (place.space) try { sessionStorage.setItem('crate.returnPlace', placeSearch('', place)); } catch {}
     if (invite) element('login-description').textContent = 'Sign in to accept your Crate invite.';
   } else element('status').textContent = error.message;
 } finally {

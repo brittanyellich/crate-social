@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { placeSearch, placeStore, readPlace } from '../../web/crate-local/place.js';
+
+const storage = () => {
+  const map = new Map();
+  return { map, getItem: key => map.get(key) ?? null, setItem: (key, value) => void map.set(key, String(value)) };
+};
+const space = 'at:space/did:plc:o/social.crate.experimental.documents/a';
+const doc = space + '/did:plc:alice/social.crate.experimental.document/3k';
+const alice = 'did:plc:alice';
+const bob = 'did:plc:bob';
+
+test('reads and writes crate and doc in the URL, keeping other parameters', () => {
+  const search = placeSearch('?theme=x', { space, doc });
+  assert.deepEqual(readPlace(search), { space, doc });
+  assert.equal(new URLSearchParams(search).get('theme'), 'x');
+  assert.equal(placeSearch(search), '?theme=x');
+  assert.equal(placeSearch('', { doc }), '');
+  assert.deepEqual(readPlace('?doc=' + encodeURIComponent(doc)), { space: undefined, doc: undefined });
+  assert.deepEqual(readPlace('?crate=' + encodeURIComponent(space)), { space, doc: undefined });
+});
+
+test('stores only identifiers and scroll offsets, per viewer DID', () => {
+  const backing = storage();
+  const places = placeStore(backing);
+  places.set(alice, { space, doc, markdown: '# secret', name: 'Private' });
+  places.setScroll(alice, doc, 420.6);
+  assert.deepEqual(places.get(alice), { space, doc });
+  assert.equal(places.scroll(alice, doc), 421);
+  assert.deepEqual(places.get(bob), { space: undefined, doc: undefined });
+  assert.equal(places.scroll(bob, doc), 0);
+  assert.equal([...backing.map.values()].join('').includes('secret'), false);
+  assert.equal([...backing.map.values()].join('').includes('Private'), false);
+  assert.deepEqual([...backing.map.keys()], ['crate.place:' + alice]);
+});
+
+test('forgets deleted documents and lost crates', () => {
+  const places = placeStore(storage());
+  places.set(alice, { space, doc });
+  places.setScroll(alice, doc, 10);
+  places.forget(alice, { doc });
+  assert.deepEqual(places.get(alice), { space, doc: undefined });
+  assert.equal(places.scroll(alice, doc), 0);
+  places.set(alice, { space, doc });
+  places.setScroll(alice, doc, 10);
+  places.forget(alice, { space });
+  assert.deepEqual(places.get(alice), { space: undefined, doc: undefined });
+  assert.equal(places.scroll(alice, doc), 0);
+});
+
+test('caps scroll entries and survives corrupt or unavailable storage', () => {
+  const backing = storage();
+  const places = placeStore(backing);
+  for (let i = 0; i < 60; i++) places.setScroll(alice, doc + i, i);
+  assert.equal(Object.keys(JSON.parse(backing.map.get('crate.place:' + alice)).scrolls).length, 50);
+  assert.equal(places.scroll(alice, doc + 0), 0);
+  assert.equal(places.scroll(alice, doc + 59), 59);
+  backing.map.set('crate.place:' + bob, '{not json');
+  assert.deepEqual(places.get(bob), { space: undefined, doc: undefined });
+  const broken = placeStore({ getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); } });
+  broken.set(alice, { space, doc });
+  assert.deepEqual(broken.get(alice), { space: undefined, doc: undefined });
+  places.setScroll(alice, doc, -1);
+  places.setScroll(undefined, doc, 5);
+  assert.equal(places.scroll(alice, doc), 0);
+});
