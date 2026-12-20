@@ -15,7 +15,7 @@ import {
   classifyDocument, defaultVault, documentAuthor, migratableCrates, previewCrate, sha256, warningCategories,
 } from './vault-migrate-count.mjs';
 import { migratePreview, readOperations } from './vault-migrate-preview.mjs';
-import { vaultReaderRoutes, vaultMigrationConfigPath, vaultConverterPath, vaultMigrateCountPath, vaultMigratePreviewPath } from './vault-routes.mjs';
+import { vaultReaderRoutes, vaultMigrationConfigPath, vaultConverterPath, vaultMigrateCountPath, vaultMigratePreviewPath, vaultMigrateGrantPath, vaultMigrateRunPath } from './vault-routes.mjs';
 import { omitDids } from './vault-app.mjs';
 
 // Synthetic identifiers only, built from a prefix.
@@ -321,7 +321,7 @@ test('migration config and preview modules: only for an allowlisted owner', asyn
   const env = { CRATE_VAULT_READER: '1', CRATE_VAULT_READER_OWNERS: owner, CRATE_MIGRATION_AUTHORS: agent, CRATE_MIGRATION_EXCLUDED_CRATES: space };
   const server = await serve(env);
   try {
-    for (const path of [vaultMigrationConfigPath, vaultConverterPath, vaultMigrateCountPath, vaultMigratePreviewPath]) {
+    for (const path of [vaultMigrationConfigPath, vaultConverterPath, vaultMigrateCountPath, vaultMigratePreviewPath, vaultMigrateGrantPath, vaultMigrateRunPath]) {
       assert.equal((await server.get(path)).status, 404, path);
       assert.equal((await server.get(path, outsider)).status, 404, path);
       const res = await server.get(path, owner);

@@ -62,6 +62,16 @@ ${vaultConsentText.map(line => '        <li>' + escape(line) + '</li>').join('\n
         <button type="button" id="migrate-grant-revoke">Cancel / revoke</button>
         <p id="migrate-grant-status" role="status"></p>
       </section>
+      <section id="migrate-copy" class="vault-migrate-copy">
+        <h3>Copy one crate</h3>
+        <p>One crate per run, into the vault chosen for it above, after copy access for that vault is granted. Copy access is revoked when the run ends.</p>
+        <label>Crate <select id="migrate-copy-crate"></select></label>
+        <button type="button" id="migrate-copy-review" disabled>Review copy</button>
+        <p id="migrate-copy-confirm"></p>
+        <button type="button" id="migrate-copy-start" disabled>Copy now</button>
+        <p id="migrate-copy-status" role="status"></p>
+        <ul id="migrate-copy-counts"></ul>
+      </section>
     </section>
   </main>
 </body>

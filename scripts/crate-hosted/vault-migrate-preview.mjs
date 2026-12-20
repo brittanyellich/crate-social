@@ -21,12 +21,15 @@ const loadModules = async () => {
   };
 };
 
-// The write grant (M2): its client code and the OAuth library. Copying
-// itself is M3; nothing here writes a record.
+// The write grant (M2): its client code and the OAuth library. The copy run
+// (M3, /app/vault-migrate-run.js) is the only code that writes, and only
+// after the owner confirms one crate.
 const loadGrant = async () => {
   const [grant, lib] = await Promise.all([import('/app/vault-migrate-grant.js'), import('/app/vault-oauth-client.js')]);
   return { grant, lib };
 };
+
+const loadRun = () => import('/app/vault-migrate-run.js');
 
 function readMapping(storage) {
   try {
@@ -37,7 +40,7 @@ function readMapping(storage) {
   }
 }
 
-export function migratePreview({ doc, win, viewer, omitDids, modules = loadModules, grantModules = loadGrant }) {
+export function migratePreview({ doc, win, viewer, omitDids, modules = loadModules, grantModules = loadGrant, runModules = loadRun }) {
   const storage = win.localStorage;
   const el = id => doc.getElementById(id);
   const make = (tag, text) => {
@@ -49,6 +52,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
   let vaults = [];
   let crates = [];
   let config;
+  let readerOf = () => undefined;
   const selects = [];
 
   const operation = async (name, body) => {
@@ -200,8 +204,18 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       if (!config.authorsValid) notes.append(make('li', 'The approved-author list is missing or invalid, so every doc by someone else counts as skipped.'));
       if (!config.exclusionsValid) notes.append(make('li', 'The crate exclusion list is invalid, so no crate is excluded from this preview.'));
       if (!modulesLoaded.migrationReady(config)) notes.append(make('li', 'Copy is blocked until the exclusion and author lists are set and valid.'));
+      const copyChoice = el('migrate-copy-crate');
+      const copyPlaceholder = make('option', 'Choose a crate…');
+      copyPlaceholder.value = '';
+      copyChoice.replaceChildren(copyPlaceholder, ...crates.map((crate, index) => {
+        const option = make('option', crate.name);
+        option.value = String(index);
+        return option;
+      }));
+      showCopyReview();
       el('migrate-grant-allow').disabled = !modulesLoaded.migrationReady(config) || !grantVault();
       el('migrate-preview').hidden = false;
+      await dropStaleGrants();
       await finishGrant();
     } catch {
       status('The migration preview is unavailable.');
@@ -292,6 +306,16 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
   const callback = /^\/oauth\/vault-migrate\/([^/]+)\/callback$/.exec(win.location?.pathname ?? '');
   const callbackParams = callback && new URLSearchParams(win.location.hash.slice(1));
   if (callback) win.history.replaceState(null, '', '/app/vault');
+  // Any write grant stored before this page load is not this run's: it is
+  // revoked at the PDS and wiped. Only the vault whose consent is coming back
+  // right now keeps its (pending) state.
+  async function dropStaleGrants() {
+    try {
+      grantLoaded ??= await (typeof grantModules === 'function' ? grantModules() : grantModules);
+      const { grant, lib } = grantLoaded;
+      await grant.revokeMigrateGrants({ win, lib, ownerDid: viewer.did, keep: callback ? callback[1] : undefined });
+    } catch {}
+  }
   async function finishGrant() {
     if (!callback) return;
     const match = callback;
@@ -307,12 +331,113 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
     }
   }
 
+  // The copy run (M3): one crate, into the vault mapped to it, with this
+  // run's grant for that vault. Review first, then copy.
+  let reviewed;
+  let copying = false;
+  const copyStatus = text => { el('migrate-copy-status').textContent = text; };
+  const copyCrate = () => {
+    const value = el('migrate-copy-crate').value;
+    return /^\d+$/.test(value) ? crates[Number(value)] : undefined;
+  };
+  const mappedVault = crate => {
+    const ref = crate && readMapping(storage)[crate.space];
+    const vault = grantVaults().find(v => v.ref === ref);
+    return vault && { ...vault, skey: vaultKey(vault.ref) };
+  };
+  function showCopyReview() {
+    reviewed = undefined;
+    el('migrate-copy-confirm').textContent = '';
+    el('migrate-copy-start').disabled = true;
+    el('migrate-copy-review').disabled = copying || !copyCrate() || !config || !modulesLoaded?.migrationReady(config);
+  }
+  el('migrate-copy-crate').addEventListener('change', showCopyReview);
+  const freshConfig = async () => {
+    const response = await win.fetch('/app/vault-migration-config', { credentials: 'same-origin', cache: 'no-store' });
+    return response.ok ? response.json() : undefined;
+  };
+  // The crate's docs, read again and planned against `using` (a config).
+  const planCrate = async (crate, using, run) => {
+    const before = config;
+    config = using;
+    try {
+      const at = generation;
+      const { documents } = await readCrate(crate, at);
+      if (at !== generation) throw new Error('interrupted');
+      return run.copyPlan({
+        converter: modulesLoaded.converter, sha256: modulesLoaded.sha256, space: crate.space, ownerDid: viewer.did,
+        documents, authors: using.authors, authorsValid: using.authorsValid, classifyDocument: modulesLoaded.classifyDocument,
+      });
+    } finally {
+      config = before ?? using;
+    }
+  };
+  el('migrate-copy-review').addEventListener('click', async () => {
+    const crate = copyCrate();
+    showCopyReview();
+    const vault = mappedVault(crate);
+    if (!crate) return;
+    if (!vault?.skey) return copyStatus('Choose a target vault for this crate in the preview first.');
+    el('migrate-copy-review').disabled = true;
+    try {
+      const fresh = await freshConfig();
+      if (!fresh || !modulesLoaded.migrationReady(fresh)) return copyStatus('Copy is blocked until the exclusion and author lists are set and valid.');
+      const run = await (typeof runModules === 'function' ? runModules() : runModules);
+      const plan = await planCrate(crate, fresh, run);
+      const grant = grants.get(vault.skey);
+      const session = grant && await grant.session();
+      const skipped = Object.values(plan.skipped).reduce((a, b) => a + b, 0);
+      el('migrate-copy-confirm').textContent = omitDids('Copy “' + crate.name + '” into the vault “' + vault.name + '”: ' +
+        plan.docs.length + ' docs as ' + plan.pages + ' pages and ' + plan.blocks + ' blocks; ' + skipped + ' docs skipped.');
+      if (!session) return copyStatus('Allow copying to this vault first. FieldNotes asks once per vault.');
+      if (!plan.docs.length) return copyStatus('Nothing to copy.');
+      reviewed = { crate, vault, run };
+      el('migrate-copy-start').disabled = false;
+      copyStatus('');
+    } catch {
+      copyStatus('Could not read this crate.');
+    } finally {
+      el('migrate-copy-review').disabled = copying || !copyCrate();
+    }
+  });
+  el('migrate-copy-start').addEventListener('click', async () => {
+    const chosen = reviewed;
+    reviewed = undefined;
+    el('migrate-copy-start').disabled = true;
+    if (!chosen || copying || chosen.crate !== copyCrate()) return;
+    copying = true;
+    el('migrate-copy-review').disabled = true;
+    const { crate, vault, run } = chosen;
+    const grant = grants.get(vault.skey);
+    grants.delete(vault.skey);
+    copyStatus('Copying in this browser…');
+    let counts;
+    try {
+      counts = await run.copyRun({
+        grant: grant ?? { session: async () => undefined, revoke: async () => {} },
+        reader: readerOf(vault.ref), ownerDid: viewer.did, skey: vault.skey, sha256: modulesLoaded.sha256,
+        fetchConfig: freshConfig, migrationReady: modulesLoaded.migrationReady,
+        plan: using => planCrate(crate, using, run),
+        onProgress: ({ created, alreadyPresent, total }) => copyStatus('Copying in this browser… ' + (created + alreadyPresent) + ' of ' + total + ' records'),
+      });
+    } finally {
+      copying = false;
+      el('migrate-copy-review').disabled = !copyCrate();
+    }
+    copyStatus(run.outcomeText(counts.outcome) + ' Copy access was revoked.');
+    const list = el('migrate-copy-counts');
+    list.replaceChildren();
+    for (const [label, value] of run.countRows(counts)) row(list, label, value);
+  });
+
   return {
     open,
-    setVaults(named) {
+    setVaults(named, reader) {
       vaults = Array.isArray(named) ? named.filter(vault => typeof vault?.ref === 'string') : [];
+      if (typeof reader === 'function') readerOf = reader;
       for (const { select, crate } of selects) fillVaultSelect(select, crate);
       fillGrantVaults();
+      showCopyReview();
     },
     grant: skey => grants.get(skey),
     drop() {

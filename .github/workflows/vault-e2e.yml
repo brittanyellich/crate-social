@@ -11,6 +11,9 @@ on:
       - scripts/crate-hosted/migrate-preview-e2e.test.mjs
       # The migration's write grant (M2).
       - scripts/crate-hosted/migrate-grant-e2e.test.mjs
+      # The copy run (M3).
+      - scripts/crate-hosted/migrate-run-e2e.test.mjs
+      - web/crate-local/reader-store.js
       - scripts/crate-hosted/migration-config.mjs
       - scripts/crate-local/fieldnotes-core.mjs
       - scripts/crate-hosted/csp.mjs
@@ -59,4 +62,4 @@ jobs:
           key: playwright-chromium-${{ runner.os }}-${{ hashFiles('scripts/browser-tests/package-lock.json') }}
       - run: npx --no-install playwright install --with-deps chromium
         working-directory: scripts/browser-tests
-      - run: node --test scripts/crate-hosted/vault-reader-e2e.test.mjs scripts/crate-hosted/app-csp-e2e.test.mjs scripts/crate-hosted/migrate-preview-e2e.test.mjs scripts/crate-hosted/migrate-grant-e2e.test.mjs
+      - run: node --test scripts/crate-hosted/vault-reader-e2e.test.mjs scripts/crate-hosted/app-csp-e2e.test.mjs scripts/crate-hosted/migrate-preview-e2e.test.mjs scripts/crate-hosted/migrate-grant-e2e.test.mjs scripts/crate-hosted/migrate-run-e2e.test.mjs

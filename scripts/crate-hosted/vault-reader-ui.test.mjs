@@ -116,7 +116,7 @@ test('vault-render and vault-app keep vault content out of caches, storage and t
   const app = strip(await readFile(new URL('./vault-app.mjs', import.meta.url), 'utf8'));
   assert.doesNotMatch(app, /crate-cache|crateCache|caches\.|serviceWorker|sessionStorage|indexer|innerHTML|insertAdjacentHTML|outerHTML|document\.write|console\./);
   assert.deepEqual([...new Set(app.match(/import\('[^']+'\)/g))].sort(), [
-    "import('/app/markdown-rules.js')", "import('/app/reader-store.js')", "import('/app/vault-fetch.js')", "import('/app/vault-migrate-preview.js')", "import('/app/vault-oauth-client.js')",
+    "import('/app/markdown-rules.js')", "import('/app/reader-store.js')", "import('/app/vault-fetch.js')", "import('/app/vault-migrate-grant.js')", "import('/app/vault-migrate-preview.js')", "import('/app/vault-oauth-client.js')",
     "import('/app/vault-reassemble.js')", "import('/app/vault-render.js')", "import('/assets/markdown-it.js')",
   ]);
   assert.deepEqual([...app.matchAll(/\.setItem\(/g)].length, 1, 'the only write is vaultStorage’s allowlisted key');

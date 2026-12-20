@@ -134,3 +134,15 @@ test('every callback outcome replaces the callback URL', async () => {
   await startVaultApp({ doc: restore.doc, win: restore.win, load: restore.load, readerStore: restore.readerStore });
   assert.deepEqual(restore.replaced, [], 'the reader page itself is left alone');
 });
+
+test('Crate sign-out revokes every stored migration grant with the reader’s, and clears both stores', async () => {
+  const seen = [];
+  const migrate = async () => ({ lib: 'lib', grant: { revokeMigrateGrants: async options => { seen.push(options.ownerDid + ' ' + options.lib + ' ' + ('keep' in options)); } } });
+  const client = { restore: async () => undefined, dispose: async () => {} };
+  await revokeStoredSession({ viewerDid: viewer, win: {}, load: async () => client, migrate });
+  assert.deepEqual(seen, [viewer + ' lib false']);
+  const source = await readFile(new URL('../../web/crate-local/reader-store.js', import.meta.url), 'utf8');
+  assert.match(source, /forget = forgetVaultStores/);
+  assert.match(source, /forgetVaultStores = \(\) => Promise\.all\(\[forgetReaderStore\(\), forgetMigrateStore\(\)\]\)/);
+  assert.match(source, /migrateDatabase = 'crate-vault-migrate-oauth'/);
+});

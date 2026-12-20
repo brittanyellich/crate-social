@@ -25,6 +25,21 @@ export function forgetReaderStore({ indexedDB = globalThis.indexedDB, storage = 
   });
 }
 
+// The migration's write grants (one per vault, vault-migrate-grant.mjs) keep
+// their sessions in this database. Crate's sign-out revokes them first (with
+// the reader's grant, revokeStoredSession), then deletes it.
+export const migrateDatabase = 'crate-vault-migrate-oauth';
+export function forgetMigrateStore({ indexedDB = globalThis.indexedDB } = {}) {
+  return new Promise(resolve => {
+    try {
+      const request = indexedDB.deleteDatabase(migrateDatabase);
+      request.onsuccess = request.onerror = request.onblocked = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
 // Open vault reader tabs listen here and let go of the library's database when
 // told to sign out, so the deletion below is not left blocked behind them.
 export const readerChannel = 'crate-vault';
@@ -46,7 +61,10 @@ export function announceSignOut(Channel = globalThis.BroadcastChannel) {
 // loaded, so the grant is only cleared locally. It stays listed in the PDS's
 // connected apps until it lapses (up to 14 days), but it cannot be used: its
 // DPoP key was non-extractable and lived only in the database deleted here.
-export async function endReaderSession({ revoke, announce = announceSignOut, forget = forgetReaderStore, timeoutMs = revokeTimeoutMs } = {}) {
+// Sign-out clears both the reader's store and the migration's.
+export const forgetVaultStores = () => Promise.all([forgetReaderStore(), forgetMigrateStore()]).then(() => {});
+
+export async function endReaderSession({ revoke, announce = announceSignOut, forget = forgetVaultStores, timeoutMs = revokeTimeoutMs } = {}) {
   announce();
   if (revoke) {
     let timer;

@@ -386,7 +386,7 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
     placeholder.value = '';
     placeholder.textContent = named.length ? 'Choose a vault…' : 'No vaults';
     choices = named.map(({ ref }) => ref);
-    onVaults(named);
+    onVaults(named, ref => readers.get(ref));
     choice.replaceChildren(placeholder, ...named.map(({ name }, index) => {
       const option = doc.createElement('option');
       option.value = String(index);
@@ -437,16 +437,27 @@ async function loadClient(win) {
 // account's session is restored; anything else in the store is just deleted.
 // Clearing the store is left to the caller, which does it whether or not this
 // succeeds.
-export async function revokeStoredSession({ viewerDid, win = window, load = loadClient } = {}) {
+export async function revokeStoredSession({ viewerDid, win = window, load = loadClient, migrate = loadMigrateGrant } = {}) {
   if (typeof viewerDid !== 'string' || !viewerDid.startsWith('did:')) return;
+  // The migration's write grants (one per vault) end with Crate's session too.
+  const migrating = (async () => {
+    const { grant, lib } = await migrate();
+    await grant.revokeMigrateGrants({ win, lib, ownerDid: viewerDid });
+  })().catch(() => {});
   const client = await load(win);
   try {
     const session = await client.restore(viewerDid, false);
     if (session?.did === viewerDid) await session.signOut();
   } finally {
     await client.dispose();
+    await migrating;
   }
 }
+
+const loadMigrateGrant = async () => {
+  const [grant, lib] = await Promise.all([import('/app/vault-migrate-grant.js'), import('/app/vault-oauth-client.js')]);
+  return { grant, lib };
+};
 
 const loadReaderStore = () => import('/app/reader-store.js');
 const loadPreview = () => import('/app/vault-migrate-preview.js');
@@ -551,7 +562,7 @@ async function runVaultApp({ doc, win, load, readerStore, modules, preview }) {
   session = started;
   render(doc, 'connected', result.expiresAt);
   if (expiresSoon(result.expiresAt)) say(doc, 'FieldNotes access ends soon. Reconnect to keep reading.');
-  library = vaultLibrary({ doc, session, viewer, storage, modules, onVaults: named => migrate?.setVaults(named) });
+  library = vaultLibrary({ doc, session, viewer, storage, modules, onVaults: (named, readerOf) => migrate?.setVaults(named, readerOf) });
   await library.open();
 }
 
