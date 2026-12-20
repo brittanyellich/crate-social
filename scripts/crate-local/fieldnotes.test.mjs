@@ -115,6 +115,12 @@ test('first top-level heading names the page; lists, todos, quotes become blocks
   assert.ok(sources[0].warnings.includes('link anchor kept as text'));
 });
 
+test('warnings from links in the page title are kept', () => {
+  const { records, sources } = plan({ space, documents: [doc('t.md', owner, '# See [gone](missing.md)\n\nBody')] });
+  assert.equal(readPages(records)[0].value.title, 'See gone (missing.md)');
+  assert.deepEqual(sources[0].warnings, ['unresolved link kept as text']);
+});
+
 test('lists with unsupported item content keep their exact source', () => {
   const markdown = '- item\n\n  ```\n  code\n  ```\n- [ ] **x** task';
   const { records } = plan({ space, documents: [doc('l.md', owner, markdown + '\n\ntext\n\n- [ **x**] y')] });
