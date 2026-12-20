@@ -376,7 +376,7 @@ export async function getVaultReader({
         if (typeof body.cursor !== 'string' || !body.cursor || body.cursor === cursor) return kept;
         cursor = body.cursor;
       }
-      fail('too_many_pages');
+      fail('too_many_pages', undefined, 'records');
     },
     // One record, or null if what came back is not that record of this space.
     async getRecord(requestedSpace, collection, rkey) {

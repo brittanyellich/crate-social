@@ -377,4 +377,8 @@ test('a failure names the step it came from', async () => {
   const recs = await mockNetwork({ override: url => url.pathname.endsWith('listRecords') ? json({ records: 'no' }) : undefined });
   const reader = await getVaultReader({ session: recs.session, viewerDid: viewer, space: vault, fetch: recs.fetch });
   await assert.rejects(reader.listRecords(vault, 'ink.fieldnotes.page'), { code: 'bad_response', step: 'records' });
+  let n = 0;
+  const endless = await mockNetwork({ override: url => url.pathname.endsWith('listRecords') ? json({ records: [], cursor: 'c' + n++ }) : undefined });
+  const endlessReader = await getVaultReader({ session: endless.session, viewerDid: viewer, space: vault, fetch: endless.fetch });
+  await assert.rejects(endlessReader.listRecords(vault, 'ink.fieldnotes.page'), { code: 'too_many_pages', step: 'records' });
 });
