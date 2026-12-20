@@ -24,3 +24,37 @@ export function forgetReaderStore({ indexedDB = globalThis.indexedDB, storage = 
     }
   });
 }
+
+// Open vault reader tabs listen here and let go of the library's database when
+// told to sign out, so the deletion below is not left blocked behind them.
+export const readerChannel = 'crate-vault';
+export const revokeTimeoutMs = 5000;
+
+export function announceSignOut(Channel = globalThis.BroadcastChannel) {
+  try {
+    const channel = new Channel(readerChannel);
+    channel.postMessage({ type: 'signOut' });
+    channel.close();
+  } catch {}
+}
+
+// Ends the vault reader's session in this browser: tell other tabs first, then
+// (only when the reader is enabled) revoke the grant at the PDS, then clear the
+// store. Revocation is best effort and bounded; the store is always cleared.
+//
+// When the reader is disabled, `revoke` is not given and the library is never
+// loaded, so the grant is only cleared locally. It stays listed in the PDS's
+// connected apps until it lapses (up to 14 days), but it cannot be used: its
+// DPoP key was non-extractable and lived only in the database deleted here.
+export async function endReaderSession({ revoke, announce = announceSignOut, forget = forgetReaderStore, timeoutMs = revokeTimeoutMs } = {}) {
+  announce();
+  if (revoke) {
+    let timer;
+    try {
+      await Promise.race([revoke(), new Promise(resolve => { timer = setTimeout(resolve, timeoutMs); })]);
+    } catch {} finally {
+      clearTimeout(timer);
+    }
+  }
+  await forget();
+}

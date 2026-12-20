@@ -10,7 +10,7 @@ import { sessionRoute } from './session-route.mjs';
 import { appCspDirectives, appSecurityHeaders } from './csp.mjs';
 import { vaultCallbackPath } from './vault-oauth.mjs';
 import { vaultConsentText } from './vault-page.mjs';
-import { isVaultPath, vaultAppPath, vaultOAuthClientPath, vaultPagePath, vaultReaderRoutes, vaultReassemblePath } from './vault-routes.mjs';
+import { isVaultPath, vaultAppPath, vaultFetchPath, vaultOAuthClientPath, vaultPagePath, vaultReaderRoutes, vaultReassemblePath } from './vault-routes.mjs';
 
 // Synthetic identifiers only.
 const owner = 'did:plc:' + 'a'.repeat(24);
@@ -89,12 +89,13 @@ test('the reassembler is 404 with the flag off, for strangers and when signed ou
   await writeFile(join(dir, 'vault-oauth-client.js'), 'leak');
   await writeFile(join(dir, 'vault'), 'leak');
   await writeFile(join(dir, 'vault-app.js'), 'leak');
+  await writeFile(join(dir, 'vault-fetch.js'), 'leak');
   await writeFile(join(dir, 'ok.js'), 'fine');
   try {
     for (const [env, viewer] of [[{}, owner], [{ CRATE_VAULT_READER_OWNERS: owner }, owner], [on, stranger], [on, undefined]]) {
       const { request, close } = await serve(env, { staticDir: dir });
       try {
-        for (const path of [vaultReassemblePath, vaultOAuthClientPath, vaultPagePath, vaultAppPath, vaultCallbackPath, vaultCallbackPath + '?code=x&state=y&iss=z', vaultPagePath + '/']) for (const method of ['GET', 'HEAD', 'POST', 'OPTIONS']) {
+        for (const path of [vaultReassemblePath, vaultOAuthClientPath, vaultPagePath, vaultAppPath, vaultFetchPath, vaultCallbackPath, vaultCallbackPath + '?code=x&state=y&iss=z', vaultPagePath + '/']) for (const method of ['GET', 'HEAD', 'POST', 'OPTIONS']) {
           const res = await request(path, { method, viewer, headers: { 'If-None-Match': '*', 'If-Modified-Since': new Date().toUTCString() } });
           assert.equal(res.status, 404, `${path} ${method} ${JSON.stringify(env)} ${viewer}`);
           assert.ok(!res.body.includes('leak') && !res.body.includes(source.subarray(0, 40)) && !res.body.includes(bundle.subarray(0, 40)));
@@ -182,7 +183,7 @@ test('no browser app module imports the reassembler', async () => {
 test('an allowlisted owner gets the vault page, its script and the callback under the exact enforcing CSP', async () => {
   const { request, close } = await serve(on);
   try {
-    for (const [path, type] of [[vaultPagePath, 'text/html'], [vaultCallbackPath + '?code=x&state=y&iss=z', 'text/html'], [vaultAppPath, 'text/javascript']]) {
+    for (const [path, type] of [[vaultPagePath, 'text/html'], [vaultCallbackPath + '?code=x&state=y&iss=z', 'text/html'], [vaultAppPath, 'text/javascript'], [vaultFetchPath, 'text/javascript']]) {
       const res = await request(path, { viewer: owner });
       assert.equal(res.status, 200, path);
       assert.equal(res.headers['content-type'], type + '; charset=utf-8', path);

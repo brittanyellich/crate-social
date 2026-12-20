@@ -7,7 +7,7 @@
 export const vaultSpaceType = 'ink.fieldnotes.vault';
 export const grantDays = 14;
 export const grantKey = 'crate-vault-grant';
-export const channelName = 'crate-vault';
+export const channelName = 'crate-vault'; // readerChannel in /app/reader-store.js
 export const scopeDenied = 'scope_denied';
 export const grantExpired = 'grant_expired';
 
@@ -166,22 +166,56 @@ function say(doc, text) {
   doc.getElementById('vault-status').textContent = text;
 }
 
-export async function startVaultApp({ doc = document, win = window } = {}) {
+async function loadClient(win) {
+  const { BrowserOAuthClient } = await import('/app/vault-oauth-client.js');
+  return BrowserOAuthClient.load({ clientId: win.location.origin + '/oauth/vault-client-metadata.json', ...libraryResolvers });
+}
+
+// For the main app's sign-out (it imports this module only when the reader is
+// enabled): revoke the signing-out viewer's stored grant at the PDS. Only that
+// account's session is restored; anything else in the store is just deleted.
+// Clearing the store is left to the caller, which does it whether or not this
+// succeeds.
+export async function revokeStoredSession({ viewerDid, win = window, load = loadClient } = {}) {
+  if (typeof viewerDid !== 'string' || !viewerDid.startsWith('did:')) return;
+  const client = await load(win);
+  try {
+    const session = await client.restore(viewerDid, false);
+    if (session?.did === viewerDid) await session.signOut();
+  } finally {
+    await client.dispose();
+  }
+}
+
+const loadReaderStore = () => import('/app/reader-store.js');
+
+export async function startVaultApp({ doc = document, win = window, load = loadClient, readerStore = loadReaderStore } = {}) {
+  try {
+    return await runVaultApp({ doc, win, load, readerStore });
+  } finally {
+    // Whatever happened, the callback URL and its code are not left behind.
+    if (win.location.pathname === '/oauth/vault-callback') win.history.replaceState(null, '', '/app/vault');
+  }
+}
+
+async function runVaultApp({ doc, win, load, readerStore }) {
   const storage = win.localStorage;
   const viewer = await win.fetch('/api/session', { credentials: 'same-origin' }).then(res => res.ok ? res.json() : undefined, () => undefined);
   if (!viewer?.features?.vaultReader || typeof viewer.did !== 'string') return say(doc, 'Sign in to Crate to use the vault reader.');
   const viewerDid = viewer.did;
-  const { forgetReaderStore } = await import('/app/reader-store.js');
-  const forget = () => forgetReaderStore({ indexedDB: win.indexedDB, storage });
-  const { BrowserOAuthClient } = await import('/app/vault-oauth-client.js');
-  const client = await BrowserOAuthClient.load({ clientId: win.location.origin + '/oauth/vault-client-metadata.json', ...libraryResolvers });
+  const { forgetReaderStore } = await readerStore();
   const channel = new win.BroadcastChannel(channelName);
+  // Other tabs are told before anything is deleted, so they let go of it.
+  const forget = () => {
+    channel.postMessage({ type: 'signOut' });
+    return forgetReaderStore({ indexedDB: win.indexedDB, storage });
+  };
+  const client = await load(win);
   const connect = () => client.signInRedirect(viewerDid).catch(() => say(doc, 'Could not reach your account’s server. Try again.'));
   doc.getElementById('vault-connect').addEventListener('click', connect);
   doc.getElementById('vault-reconnect').addEventListener('click', connect);
   let session;
   doc.getElementById('vault-signout').addEventListener('click', async () => {
-    channel.postMessage({ type: 'signOut' });
     await discardSession({ session, client, forget });
     session = undefined;
     render(doc, 'consent');
@@ -208,12 +242,10 @@ export async function startVaultApp({ doc = document, win = window } = {}) {
   const result = await verifySession({ session, viewerDid, client, storage, forget, fresh });
   if (!result.ok) {
     session = undefined;
-    channel.postMessage({ type: 'signOut' });
     render(doc, 'consent');
     if (result.error === grantExpired) return say(doc, 'FieldNotes access expired. Reconnect to keep reading.');
     return say(doc, result.error + ': the access granted was not the read-only vault access Crate asked for, so it was revoked and nothing was kept.');
   }
-  if (fresh) win.history.replaceState(null, '', '/app/vault');
   render(doc, 'connected', result.expiresAt);
 }
 

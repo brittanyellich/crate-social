@@ -1,7 +1,7 @@
 import MarkdownIt from '/assets/markdown-it.js';
 import { handleTypeahead } from '/app/handle-typeahead.js';
 import { crateCache } from '/app/crate-cache.js';
-import { forgetReaderStore } from '/app/reader-store.js';
+import { endReaderSession } from '/app/reader-store.js';
 import { resolveLink, headingId } from '/app/doc-links.js';
 import { choosePlace, placeStore, placeSearch, readPlace } from '/app/place.js';
 
@@ -774,8 +774,16 @@ function renderCrates(crates) {
   }
 }
 
+// Only a viewer the vault reader is enabled for ever loads its code (which is
+// served to no one else): to revoke their grant at the PDS on sign-out.
+let vaultReaderEnabled = false;
+let vaultReaderDid;
+const endVaultReader = () => endReaderSession(vaultReaderEnabled ? { revoke: () => import('/app/vault-app.js').then(app => app.revokeStoredSession({ viewerDid: vaultReaderDid })) } : {});
+
 async function signedIn(viewer) {
-  if (hosted && viewer.features?.vaultReader !== true) forgetReaderStore();
+  vaultReaderEnabled = hosted && viewer.features?.vaultReader === true;
+  vaultReaderDid = vaultReaderEnabled ? viewer.did : undefined;
+  if (hosted && !vaultReaderEnabled) endVaultReader();
   element('login').hidden = true;
   element('workspace').hidden = false;
   element('account').hidden = false;
@@ -1404,6 +1412,8 @@ async function showInvite(token) {
 
 element('sign-out').addEventListener('click', action(async () => {
   if (!discardChanges()) return;
+  // Before signing out of Crate, which closes the gated reader code to us.
+  await endVaultReader();
   if (hosted) {
     const response = await fetch('/oauth/logout', { method: 'POST' });
     if (!response.ok) throw new Error('Could not sign out.');
@@ -1411,7 +1421,6 @@ element('sign-out').addEventListener('click', action(async () => {
     await api('logout', {});
   }
   await cache.clear();
-  await forgetReaderStore();
   location.reload();
 }));
 
