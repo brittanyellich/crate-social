@@ -111,3 +111,10 @@ test('a place from a link never offers agent consent; only the viewer\'s own sav
   const script = readFileSync(new URL('../../web/crate-local/crate.js', import.meta.url), 'utf8');
   assert.match(script, /await openCrate\(crate, place\.consent, 'replace'\)/);
 });
+
+test('crate links with manage or invite never offer agent consent on load', () => {
+  const script = readFileSync(new URL('../../web/crate-local/crate.js', import.meta.url), 'utf8');
+  const boot = script.slice(script.indexOf("if (params.has('manage') || params.has('invite')) {"));
+  assert.match(boot, /^if \(params\.has\('manage'\) \|\| params\.has\('invite'\)\) {\n      history\.replaceState\(null, '', location\.pathname\);\n      if \(created\) await openCrate\(created, false\);/);
+  assert.equal((script.match(/openCrate\([^)]*!params/g) ?? []).length, 0);
+});
