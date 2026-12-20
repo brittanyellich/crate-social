@@ -67,11 +67,12 @@ test('configured hosted launcher preserves landing bytes and guards private rout
     assert.equal(root.headers.get('content-security-policy-report-only'), null);
     const workspace = await request('/app/');
     assert.equal(workspace.headers.get('cache-control'), 'private, no-store');
-    assert.equal(workspace.headers.get('content-security-policy-report-only'), appCspDirectives.join('; '));
-    assert.equal(workspace.headers.get('content-security-policy-report-only'), "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://cdn.bsky.app; font-src 'self'; manifest-src 'self'; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https:; require-trusted-types-for 'script'");
+    // Hugo's snapshot: the exact enforcing header on /app/.
+    assert.equal(workspace.headers.get('content-security-policy'), appCspDirectives.join('; '));
+    assert.equal(workspace.headers.get('content-security-policy'), "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://cdn.bsky.app; font-src 'self'; manifest-src 'self'; connect-src 'self' https:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https:; require-trusted-types-for 'script'; trusted-types crate-markdown");
+    assert.equal(workspace.headers.get('content-security-policy-report-only'), null);
     assert.equal((await request(vaultReassemblePath)).status, 404, 'flag off: the reassembler does not exist');
-    assert.equal(workspace.headers.get('content-security-policy'), null);
-    assert.equal((await request('/app')).headers.get('content-security-policy-report-only'), appCspDirectives.join('; '));
+    assert.equal((await request('/app')).headers.get('content-security-policy'), appCspDirectives.join('; '));
     const page = await workspace.text();
     assert.match(page, /data-auth-mode="atproto"/);
     const revision = page.match(/\/app\/crate\.js\?v=([0-9a-f]{12})"/)[1];

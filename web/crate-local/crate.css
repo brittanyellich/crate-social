@@ -194,6 +194,10 @@ span.shared { border: 1px solid var(--rule); border-radius: 999px; color: var(--
 .markdown a { color: var(--link); }
 .markdown :is(code, pre) { background: var(--selected); border-radius: 4px; }
 .markdown pre { padding: .75rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Table alignment: markdown-it's inline styles become these classes (the CSP refuses inline styles). */
+.markdown .align-left { text-align: left; }
+.markdown .align-center { text-align: center; }
+.markdown .align-right { text-align: right; }
 .markdown code { padding: .08rem .25rem; }
 .markdown blockquote { border-left: 3px solid var(--accent); color: var(--muted); margin-left: 0; padding-left: 1rem; }
 .markdown table { border-collapse: collapse; }
@@ -470,11 +474,6 @@ span.shared { border: 1px solid var(--rule); border-radius: 999px; color: var(--
 .vault-pages { display: flex; flex-direction: column; gap: 4px; }
 .vault-pages button { text-align: left; padding: 6px 8px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--ink); }
 .vault-pages button[aria-current="page"] { background: var(--selected); border-color: var(--accent); }
-.vault-view table { border-collapse: collapse; }
-.vault-view :is(th, td) { border: 1px solid var(--border); padding: 4px 8px; }
-.vault-view .align-left { text-align: left; }
-.vault-view .align-center { text-align: center; }
-.vault-view .align-right { text-align: right; }
 .vault-mention { background: var(--selected); color: var(--ink); border-radius: 4px; padding: 0 2px; font-weight: 600; }
 .vault-warning { color: var(--danger, #b42318); font-weight: 600; }
 .vault-warnings { grid-column: 2; color: var(--muted, inherit); font-size: 13px; }
