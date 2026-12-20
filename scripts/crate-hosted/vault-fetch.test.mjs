@@ -382,3 +382,29 @@ test('a failure names the step it came from', async () => {
   const endlessReader = await getVaultReader({ session: endless.session, viewerDid: viewer, space: vault, fetch: endless.fetch });
   await assert.rejects(endlessReader.listRecords(vault, 'ink.fieldnotes.page'), { code: 'too_many_pages', step: 'records' });
 });
+
+test('listRecords tallies records read and kept, as vlpds returns them', async () => {
+  // vlpds listRecords items: {collection, rkey, cid, value}, value carrying $type; an empty repo is {"records":[]}.
+  const vlpds = [
+    { collection: 'ink.fieldnotes.page', rkey: '3l2a', cid: 'bafyreia', value: { $type: 'ink.fieldnotes.page', title: 't', pos: 'a', clock: 1, createdAt: 'x', updatedAt: 'x' } },
+    { collection: 'ink.fieldnotes.page', rkey: '3l2b', cid: 'bafyreib', value: { title: 'no type' } },
+    { collection: 'ink.fieldnotes.block', rkey: '3l2c', cid: 'bafyreic', value: { $type: 'ink.fieldnotes.block' } },
+  ];
+  let first = true;
+  const net = await mockNetwork({ override: url => {
+    if (!url.pathname.endsWith('listRecords')) return undefined;
+    const body = first ? { records: vlpds.slice(0, 2), cursor: vault + '/' + viewer + '/ink.fieldnotes.page/3l2b' } : { records: vlpds.slice(2) };
+    first = false;
+    return json(body);
+  } });
+  const reader = await getVaultReader({ session: net.session, viewerDid: viewer, space: vault, fetch: net.fetch });
+  const tally = {};
+  assert.equal((await reader.listRecords(vault, 'ink.fieldnotes.page', tally)).length, 1);
+  assert.deepEqual(tally, { read: 3, kept: 1 });
+  const empty = await mockNetwork({ override: url => url.pathname.endsWith('listRecords') ? json('{"records":[]}') : undefined });
+  const emptyReader = await getVaultReader({ session: empty.session, viewerDid: viewer, space: vault, fetch: empty.fetch });
+  const none = {};
+  assert.deepEqual(await emptyReader.listRecords(vault, 'ink.fieldnotes.page', none), []);
+  assert.deepEqual(none, { read: 0, kept: 0 });
+  assert.deepEqual(await emptyReader.listRecords(vault, 'ink.fieldnotes.page'), [], 'the tally is optional');
+});

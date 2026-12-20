@@ -235,6 +235,24 @@ const loadModules = async () => {
 const maxVaults = 20;
 const pageAnchor = '#vault-page-';
 const stepNames = new Set(['list', 'host', 'delegation', 'authorize', 'records']);
+const errorCodes = /^[a-z_]{1,32}$/;
+
+// A failed read as a short fixed tag: the error code, its HTTP status and the
+// step. Never a message or a body.
+export function readProblem(error) {
+  const code = typeof error?.code === 'string' && errorCodes.test(error.code) ? error.code : 'error';
+  const status = Number.isInteger(error?.status) && error.status >= 100 && error.status <= 599 ? ' ' + error.status : '';
+  return code + status + (stepNames.has(error?.step) ? ' at ' + error.step : '');
+}
+
+// Why a vault shows no pages, in counts only: none in the repo, or some read
+// but dropped (not a page record) or marked deleted.
+export function emptyVaultStatus(tally, deleted) {
+  const read = Number.isInteger(tally?.read) ? tally.read : 0;
+  const kept = Number.isInteger(tally?.kept) ? tally.kept : 0;
+  if (read === 0) return 'This vault has no pages yet (0 page records).';
+  return 'No pages to show: read ' + read + ' page record' + (read === 1 ? '' : 's') + ', dropped ' + (read - kept) + ', deleted ' + deleted + '.';
+}
 
 // The vault library: one reader per vault (the choke point), the chosen vault's
 // pages, and one rendered page. Everything read is held in this closure and
@@ -319,10 +337,12 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
     doc.getElementById('vault-pages').replaceChildren();
     view.replaceChildren();
     doc.getElementById('vault-warnings').replaceChildren();
-    const listed = await reader.listRecords(ref, 'ink.fieldnotes.page');
+    const tally = {};
+    const listed = await reader.listRecords(ref, 'ink.fieldnotes.page', tally);
     if (at !== generation || ref !== shownVault) return;
     pages = listed;
-    const shown = [...m.resolve(listed).values()].filter(page => page.value.deleted !== true)
+    const resolved = [...m.resolve(listed).values()];
+    const shown = resolved.filter(page => page.value.deleted !== true)
       .map(page => ({ rkey: page.rkey, title: typeof page.value.title === 'string' && page.value.title.trim() ? omitDids(page.value.title.trim()) : 'Untitled page' }))
       .sort((a, b) => a.title.localeCompare(b.title));
     pageKeys = shown.map(page => page.rkey);
@@ -334,7 +354,7 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
       button.addEventListener('click', () => showPage(ref, page.rkey));
       return button;
     }));
-    status(shown.length ? '' : 'This vault has no pages yet.');
+    status(shown.length ? '' : emptyVaultStatus(tally, resolved.length - shown.length));
   });
 
   const open = step(async at => {
@@ -348,9 +368,14 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
       const reader = await m.getVaultReader({ session, viewerDid: viewer.did, space: ref, parse: parseRecord(viewer.did), signal: discovery.signal });
       if (at !== generation) return reader.close();
       readers.set(ref, reader);
-      const info = await reader.getRecord(ref, 'ink.fieldnotes.info', 'self').catch(() => null);
+      const info = await reader.getRecord(ref, 'ink.fieldnotes.info', 'self').then(
+        record => (record ? { record } : { problem: 'not this record' }),
+        error => ({ problem: readProblem(error) }),
+      );
       if (at !== generation) return;
-      const name = typeof info?.value?.name === 'string' && info.value.name.trim() ? omitDids(info.value.name.trim()) : 'Untitled vault';
+      const value = info.record?.value;
+      const name = typeof value?.name === 'string' && value.name.trim() ? omitDids(value.name.trim())
+        : 'Untitled vault (name: ' + (info.problem ?? 'none set') + ')';
       named.push({ ref, name });
     }
     const choice = doc.getElementById('vault-choice');
