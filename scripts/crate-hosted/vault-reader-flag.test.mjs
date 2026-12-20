@@ -16,10 +16,11 @@ test('the vault reader flag is off by default and only "1" or "true" turn it on'
   assert.equal(vaultReaderFlagOn({ CRATE_VAULT_READER: 'true' }), true);
 });
 
-test('the owner allowlist keeps valid did:plc and did:web entries and ignores the rest', () => {
+test('the owner allowlist keeps only valid did:plc entries, ignoring did:web and the rest', () => {
   assert.deepEqual([...vaultReaderOwners(undefined)], []);
   assert.deepEqual([...vaultReaderOwners('')], []);
-  assert.deepEqual([...vaultReaderOwners(` ${owner} ,${web},,did:key:z6Mk,did:plc:short,${owner}x,DID:PLC:${'a'.repeat(24)},did:web:,https://x.example`)], [owner, web]);
+  assert.deepEqual([...vaultReaderOwners(` ${owner} ,${web},,did:key:z6Mk,did:plc:short,${owner}x,DID:PLC:${'a'.repeat(24)},did:web:,https://x.example`)], [owner]);
+  assert.deepEqual([...vaultReaderOwners(web)], []);
   assert.deepEqual([...vaultReaderOwners(`${owner}\n${other}`)], []);
 });
 
@@ -31,7 +32,9 @@ test('vaultReaderEnabledFor needs both the flag and an allowlisted DID', () => {
   assert.equal(vaultReaderEnabledFor(other, { ...owners, CRATE_VAULT_READER: '1' }), false);
   assert.equal(vaultReaderEnabledFor(undefined, { ...owners, CRATE_VAULT_READER: '1' }), false);
   assert.equal(vaultReaderEnabledFor(owner, { ...owners, CRATE_VAULT_READER: '1' }), true);
-  assert.equal(vaultReaderEnabledFor(web, { ...owners, CRATE_VAULT_READER: 'true' }), true);
+  // A did:web owner fails closed in the container.
+  assert.equal(vaultReaderEnabledFor(web, { ...owners, CRATE_VAULT_READER: 'true' }), false);
+  assert.equal(vaultReaderEnabledFor(web, { CRATE_VAULT_READER: '1', CRATE_VAULT_READER_OWNERS: web }), false);
 });
 
 test('the feature bit is false when the process environment leaves the flag unset', () => {

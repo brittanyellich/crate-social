@@ -3,8 +3,10 @@ import test from 'node:test';
 import { containerEnv } from './container-env.mjs';
 
 // Synthetic identifiers and secrets only.
-const owners = 'did:web:owner.example,did:web:other.example';
 const plcOwner = 'did:plc:' + 'a'.repeat(24);
+const plcOther = 'did:plc:' + 'b'.repeat(24);
+const owners = plcOwner + ',' + plcOther;
+const webOwner = 'did:web:owner.example';
 // No logged text may contain a DID, the owners value or any part of it.
 const assertQuiet = (line, value) => {
   assert.doesNotMatch(line, /did:/);
@@ -39,7 +41,9 @@ test('vault reader flag on with missing, empty or malformed owners stays off, lo
   for (const value of [
     undefined, '', '   ', ',', ' , ,, ',
     'owner.example', '@owner.example', 'junk', 'did:example:owner', 'did:plc:short', 'did:web:',
-    'did:web:owner.example,owner.example', plcOwner + ',junk-value', 'did:web:owner.example did:web:other.example',
+    plcOwner + ',owner.example', plcOwner + ',junk-value', plcOwner + ' ' + plcOther,
+    // did:web is refused, alone or anywhere in the list: the whole list fails.
+    webOwner, plcOwner + ',' + webOwner, webOwner + ',' + plcOwner,
   ]) {
     const { out, logs } = run({ CRATE_VAULT_READER: '1', ...(value !== undefined && { CRATE_VAULT_READER_OWNERS: value }) });
     assert.deepEqual(out, today, JSON.stringify(value));
@@ -57,7 +61,7 @@ test('vault reader flag on with owners passes both through, and never the vault 
   }
   // A single valid did:plc, and a list with spaces, passed as the clean list.
   assert.deepEqual(run({ CRATE_VAULT_READER: '1', CRATE_VAULT_READER_OWNERS: plcOwner }).out, { ...today, CRATE_VAULT_READER: '1', CRATE_VAULT_READER_OWNERS: plcOwner });
-  assert.deepEqual(run({ CRATE_VAULT_READER: '1', CRATE_VAULT_READER_OWNERS: ' ' + plcOwner + ' , did:web:owner.example,' }).out, { ...today, CRATE_VAULT_READER: '1', CRATE_VAULT_READER_OWNERS: plcOwner + ',did:web:owner.example' });
+  assert.deepEqual(run({ CRATE_VAULT_READER: '1', CRATE_VAULT_READER_OWNERS: ' ' + plcOwner + ' , ' + plcOther + ',' }).out, { ...today, CRATE_VAULT_READER: '1', CRATE_VAULT_READER_OWNERS: owners });
 });
 
 test('any other flag value stays off, silently', () => {

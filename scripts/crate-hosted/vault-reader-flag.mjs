@@ -1,7 +1,8 @@
 // The vault reader is off unless CRATE_VAULT_READER is exactly "1" or "true"
 // and the viewer's DID is listed in CRATE_VAULT_READER_OWNERS (comma-separated
-// did:plc or did:web identifiers; anything else is ignored). Fails closed.
-const didPattern = /^(?:did:plc:[a-z2-7]{24}|did:web:[a-zA-Z0-9.%-]+(?::[a-zA-Z0-9.%-]+)*)$/;
+// did:plc identifiers only, as vault-fetch accepts; did:web and anything else
+// is ignored). Fails closed.
+const didPattern = /^did:plc:[a-z2-7]{24}$/;
 
 export function vaultReaderOwners(value) {
   if (typeof value !== 'string') return new Set();
