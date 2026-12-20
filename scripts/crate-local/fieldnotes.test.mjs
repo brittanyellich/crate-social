@@ -275,6 +275,11 @@ test('frontmatter: oversize blocks are kept unparsed, and only a leading key blo
     assert.ok(!out.warnings.includes('frontmatter not converted'), markdown);
   };
   plain('---\nText\n---\n', [['divider', ''], ['heading1', 'Text']]);
+  // A first line that looks like a key is not enough: every line must fit.
+  plain('---\nNote: this is a draft.\n\nSome prose.\n\n---\n\nMore\n',
+    [['divider', ''], ['paragraph', 'Note: this is a draft.'], ['paragraph', 'Some prose.'], ['divider', ''], ['paragraph', 'More']]);
+  plain('---\naliases: [A]\n> quote\n---\n', [['divider', ''], ['paragraph', 'aliases: [A]'], ['quote', 'quote'], ['divider', '']]);
+  plain('---\nNote: ' + 'x'.repeat(9000) + '\nprose\n---\n', [['divider', ''], ['heading1', 'Note: ' + 'x'.repeat(9000) + '\nprose']]);
   plain('---\n\naliases: [A]\n\n---\n', [['divider', ''], ['paragraph', 'aliases: [A]'], ['divider', '']]);
   plain('---\naliases: [A]\nno close\n', [['divider', ''], ['paragraph', 'aliases: [A]\nno close']]);
   plain('x\n\n---\naliases: [A]\n---\n', [['paragraph', 'x'], ['divider', ''], ['heading1', 'aliases: [A]']]);

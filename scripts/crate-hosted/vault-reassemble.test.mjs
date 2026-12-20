@@ -201,8 +201,8 @@ test('record text renders as the same visible text, with no markup, in the app r
 
 test('unconverted frontmatter renders only inside a code block in the app renderer', () => {
   const space = 'at:space/' + A + '/social.crate.experimental.documents/demo';
-  const fronts = ['title: <script>alert(1)</script>\naliases: [A]', 'x: "```"\n```\n# not a heading\n[l](javascript:alert(1))',
-    'a: &a [*a]\nb: !!js/function "f"\n<b>h</b>: ~~~', 'k: `x` | y\n- **z**\n> q'];
+  const fronts = ['title: <script>alert(1)</script>\naliases: [A]', 'x: "```"\n  ```\n  # not a heading\n  [l](javascript:alert(1))',
+    'a: &a [*a]\nb: !!js/function "f"\n<b>h</b>: ~~~', 'k: `x` | y\n- **z**\n  > q\n\t<img src=x>'];
   const md = new MarkdownIt({ html: false });
   for (const front of fronts) {
     const conv = plan({ space, documents: [{ uri: space + '/' + A + '/social.crate.experimental.document/3n4tmyebor7v2',

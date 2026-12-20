@@ -177,16 +177,18 @@ export function frontmatter(markdown, warnings) {
     parts.push(part);
     return parts.map(text => ({ kind: 'code', text, lang: 'yaml' }));
   };
-  if (bytes(open[0]) + bytes(inner) + bytes(close[0]) > FRONTMATTER_MAX) return { body, literal: keep() };
-  const lines = inner.split(/\r\n|\r|\n/);
+  // Frontmatter only if every line is blank, a comment, a `key:` line or an
+  // indented or "- " line under a key. Otherwise the page just opens with a
+  // rule, and the whole source is Markdown.
   const keys = [];
-  for (const line of lines) {
+  for (const line of inner.split(/\r\n|\r|\n/)) {
     if (end(line)) continue;
     const m = keyLine.exec(line);
     if (m) keys.push({ key: m[1].trimEnd(), inline: m[2] ?? '', rest: [] });
     else if (keys.length && /^(?:[ \t]|- )/.test(line)) keys.at(-1).rest.push(line);
-    else return { body, literal: keep() };
+    else return { body: markdown };
   }
+  if (bytes(open[0]) + bytes(inner) + bytes(close[0]) > FRONTMATTER_MAX) return { body, literal: keep() };
   const found = keys.filter(k => k.key === 'aliases');
   let aliases, convertedAll = found.length === keys.length && found.length <= 1;
   if (found.length === 1) {
