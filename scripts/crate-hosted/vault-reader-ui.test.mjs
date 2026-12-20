@@ -152,12 +152,13 @@ function fakeModules({ onList } = {}) {
       const reader = {
         get closed() { return closed; },
         close() { closed = true; log.push('close'); },
-        getRecord: async () => { if (closed) throw Object.assign(new Error('closed'), { code: 'closed' }); log.push('info'); return { value: { name: 'Notes' } }; },
+        getRecord: async () => { throw new Error('getRecord is not used'); },
         listRecords: async (_space, collection) => {
           if (closed) throw Object.assign(new Error('closed'), { code: 'closed' });
           log.push('list ' + collection);
           await onList?.(collection);
           if (closed) throw Object.assign(new Error('closed'), { code: 'closed' });
+          if (collection === 'ink.fieldnotes.info') return [{ repo: viewer, rkey: 'self', value: { $type: 'ink.fieldnotes.info', name: 'Notes' } }];
           if (collection === 'ink.fieldnotes.page') return [{ repo: viewer, rkey: 'p', value: { $type: 'ink.fieldnotes.page', title: 'Secret plans' } }];
           return [{ repo: viewer, rkey: 'b', value: { $type: 'ink.fieldnotes.block', page: 'p', pos: 'a', text: 'fixture-marker' } }];
         },
@@ -295,8 +296,8 @@ test('choosing another vault while the first is loading: the later choice wins',
   recordGrant(store);
   const reader = (title, wait) => ({
     close() {},
-    getRecord: async () => ({ value: { name: title } }),
-    listRecords: async () => { await wait; return [{ repo: viewer, rkey: title, value: { $type: 'ink.fieldnotes.page', title } }]; },
+    getRecord: async () => { throw new Error('getRecord is not used'); },
+    listRecords: async (_space, collection) => { if (collection === 'ink.fieldnotes.info') return []; await wait; return [{ repo: viewer, rkey: title, value: { $type: 'ink.fieldnotes.page', title } }]; },
   });
   const modules = {
     listVaults: async () => [vault, second],
@@ -340,27 +341,28 @@ test('a sign-out broadcast while the page is still asking who is signed in is no
 });
 
 test('an empty vault says why, in counts only, and an unreadable name says so', async () => {
-  const vaults = ['a', 'b', 'c'].map(k => 'at:space/' + viewer + '/ink.fieldnotes.vault/' + k);
+  const vaults = ['a', 'b', 'c', 'd'].map(k => 'at:space/' + viewer + '/ink.fieldnotes.vault/' + k);
   const pages = {
     // vlpds answers an empty repo with 200 {"records":[]}, and its info with 400 RecordNotFound.
     [vaults[0]]: { info: () => Promise.reject(Object.assign(new Error('http'), { code: 'http', status: 400, step: 'records' })), read: 0, kept: [] },
-    [vaults[1]]: { info: async () => null, read: 3, kept: [{ repo: viewer, rkey: 'gone', value: { $type: 'ink.fieldnotes.page', title: 'x', deleted: true } }] },
-    [vaults[2]]: { info: async () => ({ value: { $type: 'ink.fieldnotes.info' } }), read: 0, kept: [] },
+    [vaults[1]]: { info: async () => [{ repo: viewer, rkey: 'other', value: { $type: 'ink.fieldnotes.info', name: 'Not self' } }], read: 3, kept: [{ repo: viewer, rkey: 'gone', value: { $type: 'ink.fieldnotes.page', title: 'x', deleted: true } }] },
+    [vaults[2]]: { info: async () => [{ repo: viewer, rkey: 'self', value: { $type: 'ink.fieldnotes.info' } }], read: 0, kept: [] },
+    [vaults[3]]: { info: async () => [{ repo: viewer, rkey: 'self', value: { $type: 'ink.fieldnotes.info', name: '  Garden  ' } }], read: 0, kept: [] },
   };
   const modules = {
     ...fakeModules().modules,
     listVaults: async () => vaults,
     getVaultReader: async ({ space }) => ({
       close() {},
-      getRecord: pages[space].info,
-      listRecords: async (_space, _collection, tally) => { tally.read = pages[space].read; tally.kept = pages[space].kept.length; return pages[space].kept; },
+      getRecord: async () => { throw Object.assign(new Error('mac'), { code: 'http', status: 400 }); },
+      listRecords: async (_space, collection, tally) => { if (collection === 'ink.fieldnotes.info') return pages[space].info(); tally.read = pages[space].read; tally.kept = pages[space].kept.length; return pages[space].kept; },
     }),
   };
   const doc = fakeDoc();
   const library = vaultLibrary({ doc, session: {}, viewer: { did: viewer }, storage: storage(), modules, random: () => 'n' });
   await library.open();
   assert.deepEqual(doc.getElementById('vault-choice').children.slice(1).map(o => o.textContent),
-    ['Untitled vault (name: http 400 at records)', 'Untitled vault (name: not this record)', 'Untitled vault (name: none set)']);
+    ['Untitled vault (name: http 400 at records)', 'Untitled vault (name: none set)', 'Untitled vault (name: none set)', 'Garden']);
   await library.showVault(vaults[0]);
   assert.equal(doc.getElementById('vault-status').textContent, 'This vault has no pages yet (0 page records).');
   await library.showVault(vaults[1]);

@@ -293,7 +293,7 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
     try {
       await fn(at, ...args);
     } catch (error) {
-      if (at === generation && error?.code !== 'closed') status('Could not read your vault (' + (typeof error?.code === 'string' ? error.code : 'error') + (stepNames.has(error?.step) ? ' at ' + error.step : '') + ').');
+      if (at === generation && error?.code !== 'closed') status('Could not read your vault (' + readProblem(error) + ').');
     }
   };
 
@@ -368,8 +368,10 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
       const reader = await m.getVaultReader({ session, viewerDid: viewer.did, space: ref, parse: parseRecord(viewer.did), signal: discovery.signal });
       if (at !== generation) return reader.close();
       readers.set(ref, reader);
-      const info = await reader.getRecord(ref, 'ink.fieldnotes.info', 'self').then(
-        record => (record ? { record } : { problem: 'not this record' }),
+      // listRecords, not getRecord: vlpds answers getRecord under a space
+      // credential only with a MAC requested, and refuses it (400) otherwise.
+      const info = await reader.listRecords(ref, 'ink.fieldnotes.info').then(
+        records => ({ record: records.find(record => record.rkey === 'self') }),
         error => ({ problem: readProblem(error) }),
       );
       if (at !== generation) return;

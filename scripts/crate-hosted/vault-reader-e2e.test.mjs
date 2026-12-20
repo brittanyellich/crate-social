@@ -213,6 +213,8 @@ async function mockNetwork(context, origin) {
     spaceRequests.push({ name, collection: params.collection, at: Date.now() });
     if (name === 'com.atproto.space.listRecords') return json(route, { records: records[params.collection] });
     if (name === 'com.atproto.space.getRecord') {
+      // As vlpds does: under a space credential, getRecord needs a MAC requested.
+      if (!headers['accept-signature']) return json(route, { error: 'InvalidSpaceMac' }, 400);
       const found = records[params.collection].find(r => r.rkey === params.rkey);
       return found ? json(route, { uri: vault + '/' + viewer + '/' + params.collection + '/' + params.rkey, cid: found.cid, value: found.value }) : json(route, { error: 'RecordNotFound' }, 400);
     }
