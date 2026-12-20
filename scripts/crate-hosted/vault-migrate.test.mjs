@@ -290,8 +290,11 @@ test('preview UI: one crate or all, empty crates labelled, text only, read opera
   assert.deepEqual(options, ['', 'all', '0', '1']);
   assert.match(doc_.getElementById('migrate-notes').textContent, /No approved-author list is set/);
 
+  const nextLine = () => doc_.getElementById('migrate-next').textContent;
+  assert.match(nextLine(), /^Next: (choose a crate\.|copy is blocked)/);
   // One crate.
   doc_.getElementById('migrate-crate').value = '0';
+  doc_.getElementById('migrate-crate').listeners.change[0]();
   await doc_.getElementById('migrate-run').listeners.click[0]();
   let results = doc_.getElementById('migrate-results');
   assert.equal(results.children.length, 1);
@@ -300,6 +303,7 @@ test('preview UI: one crate or all, empty crates labelled, text only, read opera
 
   // All crates: the empty one is listed and labelled, and maps to its vault by name.
   doc_.getElementById('migrate-crate').value = 'all';
+  doc_.getElementById('migrate-crate').listeners.change[0]();
   await doc_.getElementById('migrate-run').listeners.click[0]();
   results = doc_.getElementById('migrate-results');
   assert.equal(results.children.length, 2);
