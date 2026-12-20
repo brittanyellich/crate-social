@@ -176,6 +176,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
     selects.length = 0;
     previewed = undefined;
     previewedRef = undefined;
+    done = '';
     showGrantTarget();
     showCopyReview();
     const value = el('migrate-crate').value;
@@ -492,6 +493,8 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
         plan.docs.length + ' docs as ' + plan.pages + ' pages (' + plan.folderPages + ' folder pages) and ' + plan.blocks + ' blocks; ' + skipped + ' docs skipped.');
       if (!session) return copyStatus('Allow copying to this vault first. FieldNotes asks once per vault.');
       if (!plan.docs.length) return copyStatus('Nothing to copy.');
+      // The crate or target changed while this review was reading.
+      if (crate !== copyCrate() || mappedVault(crate)?.ref !== vault.ref) return;
       reviewed = { crate, vault, run };
       el('migrate-copy-start').disabled = false;
       copyStatus('');
