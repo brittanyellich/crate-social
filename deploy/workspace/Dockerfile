@@ -8,6 +8,8 @@ RUN npm ci --prefix scripts/crate-local --omit=dev --ignore-scripts --no-audit -
 COPY scripts/crate-hosted/*.mjs scripts/crate-hosted/
 COPY scripts/crate-hosted/REVISION scripts/crate-hosted/
 COPY scripts/crate-hosted/vendor scripts/crate-hosted/vendor
+# The FieldNotes converter, served to the migration preview (vault-routes.mjs).
+COPY scripts/crate-local/fieldnotes-core.mjs scripts/crate-local/
 COPY web/crate-local web/crate-local
 COPY public public
 COPY lexicons lexicons

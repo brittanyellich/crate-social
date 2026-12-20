@@ -4,6 +4,7 @@ import { appCspDirectives, appSecurityHeaders } from './csp.mjs';
 import { vaultCallbackPath } from './vault-oauth.mjs';
 import { vaultPageHtml } from './vault-page.mjs';
 import { requireVaultReader } from './vault-reader-flag.mjs';
+import { migrationConfig } from './migration-config.mjs';
 
 export const vaultReassemblePath = '/app/vault-reassemble.js';
 export const vaultOAuthClientPath = '/app/vault-oauth-client.js';
@@ -11,6 +12,13 @@ export const vaultPagePath = '/app/vault';
 export const vaultAppPath = '/app/vault-app.js';
 export const vaultFetchPath = '/app/vault-fetch.js';
 export const vaultRenderPath = '/app/vault-render.js';
+// The FieldNotes migration preview (M1): the converter, the counting and the
+// page script, plus the private author and exclusion lists. Read-only; no
+// route here accepts document content.
+export const vaultConverterPath = '/app/vault-fieldnotes.js';
+export const vaultMigrateCountPath = '/app/vault-migrate-count.js';
+export const vaultMigratePreviewPath = '/app/vault-migrate-preview.js';
+export const vaultMigrationConfigPath = '/app/vault-migration-config';
 // The same policy as the rest of /app: one Trusted Types policy,
 // crate-markdown (here, the vault renderer's), and no default policy.
 export const vaultCspDirectives = appCspDirectives;
@@ -59,6 +67,22 @@ export async function vaultReaderRoutes({ viewerOf, origin, env = process.env })
   router.get(vaultAppPath, requireVaultReader(viewerOf, env), send(appJs, 'text/javascript; charset=utf-8'));
   router.get(vaultFetchPath, requireVaultReader(viewerOf, env), send(fetchJs, 'text/javascript; charset=utf-8'));
   router.get(vaultRenderPath, requireVaultReader(viewerOf, env), send(renderJs, 'text/javascript; charset=utf-8'));
+  const converterJs = await readFile(new URL('../crate-local/fieldnotes-core.mjs', import.meta.url));
+  const countJs = await readFile(new URL('./vault-migrate-count.mjs', import.meta.url));
+  const previewJs = await readFile(new URL('./vault-migrate-preview.mjs', import.meta.url));
+  router.get(vaultConverterPath, requireVaultReader(viewerOf, env), send(converterJs, 'text/javascript; charset=utf-8'));
+  router.get(vaultMigrateCountPath, requireVaultReader(viewerOf, env), send(countJs, 'text/javascript; charset=utf-8'));
+  router.get(vaultMigratePreviewPath, requireVaultReader(viewerOf, env), send(previewJs, 'text/javascript; charset=utf-8'));
+  // Only to a viewer the vault reader is enabled for (an allowlisted owner).
+  router.get(vaultMigrationConfigPath, requireVaultReader(viewerOf, env), (_req, res) => {
+    const body = Buffer.from(JSON.stringify(migrationConfig(env)));
+    res.status(200).set(enforcing).set({
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Length': String(body.length),
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+    }).end(body);
+  });
   router.all(vaultCallbackPath, (_req, res) => res.status(404).end());
   router.use((req, res, next) => isVaultPath(req.path) ? res.sendStatus(404) : next());
   return router;
