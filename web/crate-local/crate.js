@@ -707,8 +707,9 @@ function renderCrates(crates) {
     entry.append(count);
     if (crate.mode === 'invited') {
       const tag = document.createElement('span');
-      tag.className = 'invited';
-      tag.textContent = 'Invited';
+      tag.className = 'shared';
+      tag.textContent = 'Shared';
+      tag.title = 'Shared with you · you can read and add documents';
       entry.append(tag);
     }
     if (crate.space === selectedSpace) {
