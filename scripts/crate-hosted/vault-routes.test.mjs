@@ -7,13 +7,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import express from 'express';
 import { sessionRoute } from './session-route.mjs';
-import { isVaultPath, vaultReaderRoutes, vaultReassemblePath } from './vault-routes.mjs';
+import { appSecurityHeaders } from './csp.mjs';
+import { isVaultPath, vaultOAuthClientPath, vaultReaderRoutes, vaultReassemblePath } from './vault-routes.mjs';
 
 // Synthetic identifiers only.
 const owner = 'did:plc:' + 'a'.repeat(24);
 const stranger = 'did:plc:' + 'b'.repeat(24);
 const on = { CRATE_VAULT_READER: '1', CRATE_VAULT_READER_OWNERS: owner };
 const source = await readFile(new URL('./vault-reassemble.mjs', import.meta.url));
+const bundle = await readFile(new URL('./vendor/oauth-client-browser.js', import.meta.url));
+const appOrigin = 'https://crate.example';
 
 // Test-only seam: the fake session comes from a header this test server trusts.
 // Production passes the OAuth session lookup instead.
@@ -24,7 +27,7 @@ const fakeViewer = async req => {
 
 async function serve(env, { staticDir } = {}) {
   const app = express();
-  app.use(await vaultReaderRoutes({ viewerOf: fakeViewer, env }));
+  app.use(await vaultReaderRoutes({ viewerOf: fakeViewer, origin: appOrigin, env }));
   app.get('/api/session', sessionRoute({
     viewerOf: fakeViewer, profileOf: async () => ({ displayName: 'Someone' }), agentOf: async () => ({}),
     canCreateCommunity: false, indexedSearch: false, env,
@@ -71,21 +74,26 @@ const variants = [
   '/app/vault-reassemble%2ejs', '/app/%76ault-reassemble.js', '/app/vault-reassemble.js%00', '/app//vault-reassemble.js',
   '/app/./vault-reassemble.js', '/app/x/../vault-reassemble.js', '/app/vault-reassemble.mjs', '/app/vault-other.js',
   '/app/fonts/vault-x.js', '/app/%2576ault-reassemble.js', '/app/vault-reassemble.js;x',
+  '/app/vault-oauth-client.js/', '/app/VAULT-OAUTH-CLIENT.JS', '/App/vault-oauth-client.js', '/app/vault-oauth-client%2ejs',
+  '/app/%76ault-oauth-client.js', '/app//vault-oauth-client.js', '/app/x/../vault-oauth-client.js', '/app/vault-oauth-client.mjs',
+  '/app/vault-oauth-client.js%00', '/app/%2576ault-oauth-client.js', '/app/vault-oauth-client.js;x', '/app/vendor/oauth-client-browser.js',
+  '/vendor/oauth-client-browser.js', '/app/oauth-client-browser.js',
 ];
 
 test('the reassembler is 404 with the flag off, for strangers and when signed out, whatever the method or path', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'crate-vault-static-'));
   await writeFile(join(dir, 'vault-reassemble.js'), 'leak');
   await writeFile(join(dir, 'vault-other.js'), 'leak');
+  await writeFile(join(dir, 'vault-oauth-client.js'), 'leak');
   await writeFile(join(dir, 'ok.js'), 'fine');
   try {
     for (const [env, viewer] of [[{}, owner], [{ CRATE_VAULT_READER_OWNERS: owner }, owner], [on, stranger], [on, undefined]]) {
       const { request, close } = await serve(env, { staticDir: dir });
       try {
-        for (const method of ['GET', 'HEAD', 'POST', 'OPTIONS']) {
-          const res = await request(vaultReassemblePath, { method, viewer, headers: { 'If-None-Match': '*', 'If-Modified-Since': new Date().toUTCString() } });
-          assert.equal(res.status, 404, `${method} ${JSON.stringify(env)} ${viewer}`);
-          assert.ok(!res.body.includes('leak') && !res.body.includes(source.subarray(0, 40)));
+        for (const path of [vaultReassemblePath, vaultOAuthClientPath]) for (const method of ['GET', 'HEAD', 'POST', 'OPTIONS']) {
+          const res = await request(path, { method, viewer, headers: { 'If-None-Match': '*', 'If-Modified-Since': new Date().toUTCString() } });
+          assert.equal(res.status, 404, `${path} ${method} ${JSON.stringify(env)} ${viewer}`);
+          assert.ok(!res.body.includes('leak') && !res.body.includes(source.subarray(0, 40)) && !res.body.includes(bundle.subarray(0, 40)));
         }
         for (const path of variants) {
           const res = await request(path, { viewer });
@@ -128,6 +136,27 @@ test('an allowlisted owner gets the exact module bytes, private and uncached', a
   } finally {
     await close();
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('an allowlisted owner gets the exact OAuth client bundle, private, uncached and under the /app CSP', async () => {
+  const { request, close } = await serve(on);
+  try {
+    const res = await request(vaultOAuthClientPath, { viewer: owner });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers['content-type'], 'text/javascript; charset=utf-8');
+    assert.equal(res.headers['cache-control'], 'private, no-store');
+    assert.equal(res.headers['x-content-type-options'], 'nosniff');
+    assert.equal(res.headers.etag, undefined);
+    for (const [name, value] of Object.entries(appSecurityHeaders(appOrigin))) assert.equal(res.headers[name.toLowerCase()], value, name);
+    assert.ok(res.body.equals(bundle), 'served bytes are the vendored bundle');
+    assert.equal((await request(vaultOAuthClientPath, { viewer: owner, headers: { 'If-None-Match': '*' } })).status, 200);
+    const head = await request(vaultOAuthClientPath, { method: 'HEAD', viewer: owner });
+    assert.equal(head.status, 200);
+    assert.equal(head.body.length, 0);
+    assert.equal(head.headers['content-length'], String(bundle.length));
+  } finally {
+    await close();
   }
 });
 

@@ -57,3 +57,12 @@ export function vaultClientMetadataRoutes({ appOrigin, env = process.env }) {
   });
   return router;
 }
+
+// A separate vault origin (CRATE_VAULT_ORIGIN, flag on) may reach only these
+// exact paths, by GET; everything else on that host stays a 421.
+export const vaultOriginPaths = Object.freeze([vaultClientMetadataPath, '/app/vault-oauth-client.js']);
+
+export function vaultOriginAllows(req, appOrigin, env = process.env) {
+  const host = vaultHost(appOrigin, env);
+  return host !== undefined && req.headers.host === host && req.method === 'GET' && vaultOriginPaths.includes(req.path);
+}
