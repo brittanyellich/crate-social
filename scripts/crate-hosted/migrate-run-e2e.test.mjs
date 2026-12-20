@@ -105,7 +105,8 @@ export class OAuthClient {
     const store = this.options.sessionStore;
     return {
       did: viewer,
-      getTokenInfo: async () => ({ sub: viewer, scope: ${JSON.stringify(writeScope)} }),
+      // The exact scope for this client's vault.
+      getTokenInfo: async () => ({ sub: viewer, scope: ${JSON.stringify(writeScope)}.replace('skey=${skey}&', 'skey=' + this.options.clientMetadata.client_id.split('/')[5] + '&') }),
       getTokenSet: async () => ({ sub: viewer, access_token: 'migrate-access' }),
       // As the library's server agent: throws on a network error or non-2xx.
       server: { request: async (endpoint, { token }) => {
@@ -410,6 +411,16 @@ test('real flow: preview, allow, back from consent, review and copy with no extr
     assert.equal(await storedKeys(page) > 0, true, 'the grant is still stored');
     assert.equal(network.events.filter(e => e === 'POST /oauth/revoke').length, 0);
 
+    // A target changed after Review undoes the review.
+    await page.click('#migrate-copy-review');
+    await page.waitForFunction(() => !document.getElementById('migrate-copy-start').disabled);
+    await page.selectOption('#migrate-results select', '');
+    assert.equal(await page.isDisabled('#migrate-copy-start'), true);
+    await page.click('#migrate-copy-review');
+    await page.waitForFunction(() => /Choose a target vault/.test(document.getElementById('migrate-copy-status').textContent));
+    assert.equal(await page.isDisabled('#migrate-copy-start'), true);
+    await page.selectOption('#migrate-results select', { label: 'Demo' });
+
     await page.click('#migrate-copy-review');
     await page.waitForFunction(() => !document.getElementById('migrate-copy-start').disabled);
     assert.match(await page.textContent('#migrate-copy-confirm'), /^Copy “Demo” into the vault “Demo”: 2 docs as 4 pages/);
@@ -430,6 +441,28 @@ test('real flow: preview, allow, back from consent, review and copy with no extr
     await page.waitForTimeout(300);
     assert.deepEqual(await page.evaluate(() => window.__violations), []);
     assert.deepEqual(problems, []);
+  } finally {
+    await browser.close();
+    await server.close();
+  }
+});
+
+test('a grant that comes back for a vault not in the owner’s list is revoked at the PDS, not kept', { skip }, async () => {
+  const { chromium } = await import(pathToFileURL(resolve(playwright)));
+  const browser = await chromium.launch({ ...(process.env.CRATE_PLAYWRIGHT_CHANNEL && { channel: process.env.CRATE_PLAYWRIGHT_CHANNEL }) });
+  const server = await harness();
+  try {
+    const context = await browser.newContext();
+    await context.addInitScript(watch);
+    await context.route('**/app/vault-oauth-client.js', route => route.fulfill({ status: 200, contentType: 'text/javascript', body: fakeLibrary }));
+    const network = await mockPds(context, server.origin);
+    const page = await context.newPage();
+    await page.goto(server.origin + '/oauth/vault-migrate/notlisted/callback#code=fixture-code&state=s1');
+    await page.waitForFunction(() => /not one of yours/.test(document.getElementById('migrate-grant-status').textContent));
+    assert.match(await page.textContent('#migrate-grant-status'), /Copy access was revoked\./);
+    assert.equal(network.events.filter(e => e === 'POST /oauth/revoke').length, 1);
+    assert.equal(await storedKeys(page), 0);
+    assert.equal(network.stored.size, 0);
   } finally {
     await browser.close();
     await server.close();

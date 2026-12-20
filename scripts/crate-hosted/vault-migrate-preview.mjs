@@ -70,6 +70,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
   // still listed, otherwise the one vault whose name matches the crate's.
   function shownVaultRef(crate) {
     const stored = crate && readMapping(storage)[crate.space];
+    if (stored === '') return undefined;
     return vaults.some(vault => vault.ref === stored) ? stored : crate && modulesLoaded?.defaultVault(crate.name, vaults);
   }
   function fillVaultSelect(select, crate) {
@@ -101,8 +102,11 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
     select.addEventListener('change', () => {
       const chosen = /^\d+$/.test(select.value) ? vaults[Number(select.value)]?.ref : undefined;
       const map = readMapping(storage);
-      if (chosen) map[crate.space] = chosen; else delete map[crate.space];
+      // No vault chosen is kept too, so the default does not come back.
+      map[crate.space] = chosen ?? '';
       try { storage?.setItem(mappingKey, JSON.stringify(map)); } catch {}
+      // A changed target undoes any review.
+      showCopyReview();
     });
     selects.push({ select, crate });
     if (result.empty) {
@@ -358,7 +362,13 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
     resumed = true;
     const owned = grantVaults();
     const at = owned.findIndex(vault => vaultKey(vault.ref) === grantedSkey);
-    if (at < 0) return;
+    if (at < 0) {
+      // Granted for a vault the owner's list does not have: never kept.
+      const grant = grants.get(grantedSkey);
+      grants.delete(grantedSkey);
+      const ok = grant ? await grant.revoke().then(done => done === true, () => false) : true;
+      return grantStatus('That vault is not one of yours, so its copy access was not kept. ' + grantText(ok ? 'revoked' : 'failed'));
+    }
     el('migrate-grant-vault').value = String(at);
     showGrantTarget();
     const matching = crates.map((crate, index) => [crate, index]).filter(([crate]) => shownVaultRef(crate) === owned[at].ref);
@@ -448,7 +458,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
     const chosen = reviewed;
     reviewed = undefined;
     el('migrate-copy-start').disabled = true;
-    if (!chosen || copying || chosen.crate !== copyCrate()) return;
+    if (!chosen || copying || chosen.crate !== copyCrate() || mappedVault(chosen.crate)?.ref !== chosen.vault.ref) return;
     copying = true;
     el('migrate-copy-review').disabled = true;
     const { crate, vault, run } = chosen;
