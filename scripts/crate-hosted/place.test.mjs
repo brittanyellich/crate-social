@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { placeSearch, placeStore, readPlace } from '../../web/crate-local/place.js';
 
 const storage = () => {
   const map = new Map();
-  return { map, getItem: key => map.get(key) ?? null, setItem: (key, value) => void map.set(key, String(value)) };
+  return {
+    map,
+    get length() { return map.size; },
+    key: index => [...map.keys()][index] ?? null,
+    getItem: key => map.get(key) ?? null,
+    setItem: (key, value) => void map.set(key, String(value)),
+    removeItem: key => void map.delete(key),
+  };
 };
 const space = 'at:space/did:plc:o/social.crate.experimental.documents/a';
 const doc = space + '/did:plc:alice/social.crate.experimental.document/3k';
@@ -74,4 +82,21 @@ test('caps scroll entries and survives corrupt or unavailable storage', () => {
   places.setScroll(alice, doc, -1);
   places.setScroll(undefined, doc, 5);
   assert.equal(places.scroll(alice, doc), 0);
+});
+
+test('sign-out clears every saved place and leaves other preferences alone', () => {
+  const backing = storage();
+  const places = placeStore(backing);
+  places.set(alice, { space, doc });
+  places.setScroll(bob, doc, 5);
+  backing.setItem('crate.theme', 'dark');
+  places.clear();
+  assert.deepEqual([...backing.map.keys()], ['crate.theme']);
+  assert.deepEqual(places.get(alice), { space: undefined, doc: undefined });
+  placeStore({ get length() { throw new Error('denied'); } }).clear();
+});
+
+test('signing out clears saved places alongside the cache', () => {
+  const script = readFileSync(new URL('../../web/crate-local/crate.js', import.meta.url), 'utf8');
+  assert.match(script, /function signedOut\(\) {\n  cache\.clear\(\);\n  places\.clear\(\);/);
 });

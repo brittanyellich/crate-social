@@ -70,6 +70,15 @@ export function placeStore(storage) {
       for (const old of uris.slice(0, Math.max(0, uris.length - MAX_SCROLLS))) delete value.scrolls[old];
       save(did, value);
     },
+    // Removes every viewer's saved place, so the next person on a shared browser can't see it.
+    clear() {
+      try {
+        const backing = store();
+        const keys = [];
+        for (let i = 0; i < backing.length; i++) if (backing.key(i)?.startsWith(KEY)) keys.push(backing.key(i));
+        for (const key of keys) backing.removeItem(key);
+      } catch {}
+    },
     // Drops a document (or a whole crate) that is gone or no longer readable.
     forget(did, { space, doc } = {}) {
       if (!id(did)) return;

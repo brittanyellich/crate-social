@@ -684,6 +684,7 @@ function clearCrate() {
 
 function signedOut() {
   cache.clear();
+  places.clear();
   viewerDid = undefined;
   cratesFresh = false;
   earlyCrates = undefined;
