@@ -19,6 +19,7 @@
   "devDependencies": {
     "@atproto/crypto": "0.5.9",
     "@atproto/oauth-client-browser": "0.6.1",
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "fake-indexeddb": "6.2.9"
   }
 }
