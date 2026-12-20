@@ -28,9 +28,11 @@ quotes holding anything else, stay as Markdown code blocks with the exact
 source and a warning. Links that cannot become page or web links keep their
 words with the target in brackets, as do page links with an anchor. Leading
 YAML frontmatter is never run through a YAML engine: an `aliases` list of
-plain or quoted strings becomes the page's aliases (up to 16, each up to 100
-characters), and anything else in it stays as a yaml code block with the
-warning "frontmatter not converted". Review
+plain or quoted strings becomes the page's aliases (up to 16 distinct ones,
+each non-blank, well-formed Unicode with no control characters, at most 100
+graphemes and 1000 UTF-8 bytes; others are dropped with "alias dropped"), and
+anything else in it stays as a yaml code block with the warning "frontmatter
+not converted". Review
 formatting, anchors and
 unresolved links. Other unsupported constructs may remain literal Markdown. Review changed sources
 again before any copy. Do not replay drafts over live edits or infer access
