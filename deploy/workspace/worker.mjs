@@ -2,7 +2,7 @@ import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import { holdContainer, keepWarm } from './keep-warm.mjs';
 import { createIndexStore, IndexRequestError } from './crate-index-store.mjs';
 import { containerEnv } from './container-env.mjs';
-import { ContainerLifecycle, workspaceRevision } from './container-lifecycle.mjs';
+import { ContainerLifecycle, errorName, workspaceRevision } from './container-lifecycle.mjs';
 import { proxyWorkspace } from './workspace-proxy.mjs';
 
 const VAULT_HOST = 'oauth-vault.internal';
@@ -151,7 +151,7 @@ export class CrateWorkspace extends DurableObject {
     if (ctx.container?.running) ctx.waitUntil(holdContainer(ctx.container));
     // Replace a container still running a previous revision (container-lifecycle.mjs).
     ctx.waitUntil(this.lifecycle.ensure().catch(error =>
-      console.warn('CRATE_CONTAINER_ENSURE_FAILED', { name: typeof error?.name === 'string' ? error.name.slice(0, 64) : 'unknown' })));
+      console.warn('CRATE_CONTAINER_ENSURE_FAILED', { name: errorName(error) })));
   }
 
   async start() {

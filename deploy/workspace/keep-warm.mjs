@@ -1,3 +1,5 @@
+import { errorName } from './container-lifecycle.mjs';
+
 // Cron keep-warm: a cheap, unauthenticated GET through the workspace Durable
 // Object so the container is started (or kept running) before a user arrives.
 export const KEEP_WARM_URL = 'https://crate.social/oauth/client-metadata.json';
@@ -8,7 +10,7 @@ export async function keepWarm(env, log = console) {
     await response.body?.cancel();
     return response.status;
   } catch (error) {
-    log.warn?.('keep-warm ping failed', String(error?.message ?? error));
+    log.warn?.('keep-warm ping failed', { name: errorName(error) });
     return 0;
   }
 }
@@ -24,7 +26,7 @@ export async function holdContainer(container, log = console) {
     await container.setInactivityTimeout(INACTIVITY_TIMEOUT_MS);
     return true;
   } catch (error) {
-    log.warn?.('setInactivityTimeout failed', String(error?.message ?? error));
+    log.warn?.('setInactivityTimeout failed', { name: errorName(error) });
     return false;
   }
 }

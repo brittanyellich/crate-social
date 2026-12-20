@@ -2,6 +2,8 @@
 // throws during a container replace (ensure() rejecting, a dropped connection
 // on a non-idempotent request, retries running out, the stub itself throwing)
 // becomes a short 503 instead of an uncaught exception (Cloudflare 1101).
+import { errorName } from './container-lifecycle.mjs';
+
 export const UNAVAILABLE_CODE = 'CRATE_WORKSPACE_UNAVAILABLE';
 
 const revisionOf = env => env?.WORKSPACE_REVISION ?? 'local';
@@ -29,7 +31,7 @@ export async function proxyWorkspace(request, env, log = console) {
     response = await env.WORKSPACE.getByName('crate').fetch(request);
   } catch (error) {
     // Only the error name and a fixed code: never the message or request data.
-    log.warn?.(UNAVAILABLE_CODE, { name: typeof error?.name === 'string' ? error.name.slice(0, 64) : 'unknown' });
+    log.warn?.(UNAVAILABLE_CODE, { name: errorName(error) });
     return unavailable(env);
   }
   return secure(response, env);

@@ -14,6 +14,9 @@ export const REVISION_HEADER = 'X-Crate-Container-Revision';
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+// Logs carry only the error name: messages can hold internal or request data.
+export const errorName = error => typeof error?.name === 'string' ? error.name.slice(0, 64) : 'unknown';
+
 export function workspaceRevision(env) {
   const value = env?.WORKSPACE_REVISION;
   return typeof value === 'string' && value ? value : 'local';
@@ -87,7 +90,7 @@ export class ContainerLifecycle {
     let exited;
     try { exited = container.monitor().then(() => true, () => true); } catch { exited = Promise.resolve(false); }
     try { container.signal(SIGTERM); } catch (error) {
-      this.log.warn?.('CRATE_CONTAINER_SIGNAL_FAILED', { message: String(error?.message ?? error) });
+      this.log.warn?.('CRATE_CONTAINER_SIGNAL_FAILED', { name: errorName(error) });
     }
     const stopped = await Promise.race([exited, sleep(this.graceMs).then(() => false)]);
     if (!stopped || container.running) await container.destroy();
