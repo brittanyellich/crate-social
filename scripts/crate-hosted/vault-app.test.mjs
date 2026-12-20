@@ -224,3 +224,15 @@ test('a restored session past, or without, its 14-day expiry is revoked and clea
     assert.deepEqual([...f.storage.map.keys()], [], name);
   }
 });
+
+test('clearing the store does not hang while another tab holds the database open', async () => {
+  const f = fixture();
+  await libraryState(f.indexedDB, f.storage);
+  const other = await new Promise(resolve => { const open = f.indexedDB.open(readerDatabase); open.onsuccess = () => resolve(open.result); });
+  await f.forget();
+  assert.deepEqual([...f.storage.map.keys()], []);
+  const deleted = new Promise(resolve => setTimeout(resolve, 20));
+  other.close();
+  await deleted;
+  assert.deepEqual(await databases(f.indexedDB), [], 'the queued deletion finishes once the other tab closes it');
+});

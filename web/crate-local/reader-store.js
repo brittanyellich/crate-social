@@ -15,7 +15,10 @@ export function forgetReaderStore({ indexedDB = globalThis.indexedDB, storage = 
   return new Promise(resolve => {
     try {
       const request = indexedDB.deleteDatabase(readerDatabase);
-      request.onsuccess = request.onerror = () => resolve();
+      // Blocked means another tab still has the database open: the deletion
+      // stays queued and finishes when that tab closes it (the vault page does
+      // on the sign-out broadcast), so do not wait for it here.
+      request.onsuccess = request.onerror = request.onblocked = () => resolve();
     } catch {
       resolve();
     }

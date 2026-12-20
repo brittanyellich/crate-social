@@ -181,9 +181,9 @@ export async function startVaultApp({ doc = document, win = window } = {}) {
   doc.getElementById('vault-reconnect').addEventListener('click', connect);
   let session;
   doc.getElementById('vault-signout').addEventListener('click', async () => {
+    channel.postMessage({ type: 'signOut' });
     await discardSession({ session, client, forget });
     session = undefined;
-    channel.postMessage({ type: 'signOut' });
     render(doc, 'consent');
     say(doc, 'Signed out of FieldNotes. Access was revoked.');
   });
