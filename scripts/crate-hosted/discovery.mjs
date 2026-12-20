@@ -179,9 +179,10 @@ export function createDiscovery({ entries, groupHosts, registry = async () => []
     for (const crate of results) if (crate) crates.set(crate.space, crate);
     // FieldNotes vaults an owner switched on: listed for that owner only,
     // read-only, with no credential minted (sign-in has no vault scope).
+    // Only the viewer's own rows are read, so a bad row affects its owner alone.
     let opted = [];
     try {
-      opted = await vaults();
+      opted = await vaults(viewer.did);
     } catch {
       incomplete = true;
       reasons.add('vaults');
