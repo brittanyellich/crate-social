@@ -64,15 +64,33 @@ export function announceSignOut(Channel = globalThis.BroadcastChannel) {
 // Sign-out clears both the reader's store and the migration's.
 export const forgetVaultStores = () => Promise.all([forgetReaderStore(), forgetMigrateStore()]).then(() => {});
 
+//
+// Resolves what became of the migration's copy access: 'revoked' (the PDS
+// confirmed every grant revoked), 'failed' (one was not confirmed, or it is
+// not known: a timeout or an error), or undefined (there was none, or the
+// reader is disabled).
 export async function endReaderSession({ revoke, announce = announceSignOut, forget = forgetVaultStores, timeoutMs = revokeTimeoutMs } = {}) {
   announce();
+  let copyAccess;
   if (revoke) {
     let timer;
+    copyAccess = 'failed';
     try {
-      await Promise.race([revoke(), new Promise(resolve => { timer = setTimeout(resolve, timeoutMs); })]);
+      const outcome = await Promise.race([revoke(), new Promise(resolve => { timer = setTimeout(resolve, timeoutMs); })]);
+      const migrate = outcome?.migrate;
+      if (migrate) copyAccess = migrate.failed ? 'failed' : migrate.ended ? 'revoked' : undefined;
     } catch {} finally {
       clearTimeout(timer);
     }
   }
   await forget();
+  return copyAccess;
 }
+
+// What the owner is told about the migration's copy access once it ends
+// ('Crate copy to FieldNotes' is the migrate client's client_name,
+// vaultMigrateClientMetadata in vault-oauth.mjs).
+export const copyAccessText = Object.freeze({
+  revoked: 'Copy access was revoked.',
+  failed: "Removed from this browser. If 'Crate copy to FieldNotes' still shows in your PDS's connected apps, revoke it there.",
+});

@@ -175,7 +175,9 @@ function fakeKv() {
     keys: async () => [...map.keys()],
   };
 }
-function fakeLib({ tokenScope, sub = owner }) {
+// The session as @atproto/oauth-client builds it: getTokenSet() and its
+// server agent, whose request() throws on a network error or a non-2xx answer.
+function fakeLib({ tokenScope, sub = owner, revocation = async () => {} }) {
   const calls = [];
   class OAuthClient {
     static async fetchMetadata({ clientId }) {
@@ -194,14 +196,16 @@ function fakeLib({ tokenScope, sub = owner }) {
       return {
         did: sub,
         getTokenInfo: async () => ({ sub, scope: tokenScope }),
-        signOut: async () => { calls.push('revoke'); await store.del(sub); },
+        getTokenSet: async () => ({ sub, access_token: 'fixture-access' }),
+        server: { request: async (endpoint, body) => { calls.push('revoke'); assert.equal(endpoint, 'revocation'); assert.deepEqual(body, { token: 'fixture-access' }); await revocation(); } },
+        signOut: async () => { calls.push('library signOut'); await store.del(sub); },
       };
     }
     async restore(did) {
       if (!(await this.options.sessionStore.get(did))) throw new Error('no session');
       return this.session();
     }
-    async revoke(did) { calls.push('revoke'); await this.options.sessionStore.del(did); }
+    async revoke(did) { calls.push('library revoke'); await this.options.sessionStore.del(did); }
   }
   return { calls, lib: { OAuthClient, WebcryptoKey: { fromKeypair: async () => ({}) } } };
 }
@@ -224,8 +228,9 @@ test('consent asks for the exact scope; a good grant is kept, then revoke clears
   assert.deepEqual(await grant.complete(params), { ok: true });
   assert.ok(await grant.session());
   assert.equal(kv.map.size, 1);
-  await grant.revoke();
+  assert.equal(await grant.revoke(), true, 'the PDS confirmed it');
   assert.ok(calls.includes('revoke'));
+  assert.ok(!calls.some(call => call.startsWith('library')), 'not through the library, which hides a failure');
   assert.equal(kv.map.size, 0, 'nothing stored');
   assert.equal(await grant.session(), undefined, 'nothing in memory');
   // A fresh page finds nothing to restore either.
@@ -329,16 +334,16 @@ test('at page load every stored grant but this run’s is revoked and wiped; at 
   for (const name of ['vault1', 'vault2']) await migrateStores(kv, name, lib).sessionStore.set(owner, storeValue);
   await migrateStores(kv, 'vault2', lib).stateStore.set('s1', storeValue);
   await kv.set('not a vault key', 1);
-  assert.equal(await revokeMigrateGrants({ win: fakeWin(), lib, ownerDid: owner, keep: 'vault2', kv }), 1);
+  assert.deepEqual(await revokeMigrateGrants({ win: fakeWin(), lib, ownerDid: owner, keep: 'vault2', kv }), { ended: 1, failed: 0 });
   assert.equal(calls.filter(call => call === 'revoke').length, 1);
   assert.deepEqual([...kv.map.keys()].sort(), ['vault2\nsession\n' + owner, 'vault2\nstate\ns1']);
-  assert.equal(await revokeMigrateGrants({ win: fakeWin(), lib, ownerDid: owner, kv }), 1);
+  assert.deepEqual(await revokeMigrateGrants({ win: fakeWin(), lib, ownerDid: owner, kv }), { ended: 1, failed: 0 });
   assert.equal(calls.filter(call => call === 'revoke').length, 2);
   assert.equal(kv.map.size, 0);
   // A revocation that fails at the PDS still wipes.
   await migrateStores(kv, 'vault3', lib).sessionStore.set(owner, storeValue);
-  const failing = { ...lib, OAuthClient: class extends lib.OAuthClient { async revoke() { throw new Error('offline'); } } };
-  await revokeMigrateGrants({ win: fakeWin(), lib: failing, ownerDid: owner, kv });
+  const failing = fakeLib({ tokenScope: 'atproto ' + migrateTokenSpaceScope(skey, owner), revocation: async () => { throw new TypeError('Failed to fetch'); } }).lib;
+  assert.deepEqual(await revokeMigrateGrants({ win: fakeWin(), lib: failing, ownerDid: owner, kv }), { ended: 1, failed: 1 });
   assert.equal(kv.map.size, 0);
 });
 
@@ -349,4 +354,39 @@ test('if the stored grants cannot be listed, everything stored is wiped and the 
   kv.keys = async () => { throw new Error('idb'); };
   await assert.rejects(revokeMigrateGrants({ win: fakeWin(), lib, ownerDid: owner, kv }), /idb/);
   assert.equal(kv.map.size, 0);
+});
+
+test('revoke() reports a PDS that answers 500, throws, or cannot be reached, and wipes this browser either way', async () => {
+  const outcomes = [
+    ['ok', async () => {}, true],
+    ['500', async () => { const error = new Error('OAuthResponseError'); error.status = 500; throw error; }, false],
+    ['throw', async () => { throw new Error('boom'); }, false],
+    ['network', async () => { throw new TypeError('Failed to fetch'); }, false],
+  ];
+  for (const [name, revocation, expected] of outcomes) {
+    const { lib } = fakeLib({ tokenScope: 'atproto ' + migrateTokenSpaceScope(skey, owner), revocation });
+    const kv = fakeKv();
+    const grant = migrateGrant({ win: fakeWin(), lib, kv, ownerDid: owner, skey });
+    assert.deepEqual(await grant.complete(params), { ok: true }, name);
+    assert.equal(await grant.revoke(), expected, name);
+    assert.equal(kv.map.size, 0, name + ': wiped');
+    assert.equal(await grant.session(), undefined, name);
+    // Restored from storage on a later load, the same.
+    await migrateStores(kv, skey, lib).sessionStore.set(owner, storeValue);
+    assert.equal(await migrateGrant({ win: fakeWin(), lib, kv, ownerDid: owner, skey }).revoke(), expected, name + ' (restored)');
+    assert.equal(kv.map.size, 0);
+  }
+  // Nothing stored: nothing to revoke.
+  const { lib } = fakeLib({ tokenScope: 'x' });
+  assert.equal(await migrateGrant({ win: fakeWin(), lib, kv: fakeKv(), ownerDid: owner, skey }).revoke(), true);
+});
+
+test('the failure text names the migrate client as the PDS lists it, and matches Crate’s sign-out text', async () => {
+  const { copyAccessText: grantText } = await import('./vault-migrate-grant.mjs');
+  const { copyAccessText: signOutText } = await import('../../web/crate-local/reader-store.js');
+  assert.deepEqual(grantText, signOutText);
+  const name = vaultMigrateClientMetadata(app, skey).client_name;
+  assert.equal(name, 'Crate copy to FieldNotes');
+  assert.equal(grantText.failed, "Removed from this browser. If '" + name + "' still shows in your PDS's connected apps, revoke it there.");
+  assert.equal(grantText.revoked, 'Copy access was revoked.');
 });

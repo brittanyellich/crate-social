@@ -134,10 +134,27 @@ const runtimeImplementation = (lib, win) => ({
   ...(win.navigator?.locks && { requestLock: (name, fn) => win.navigator.locks.request(name, fn) }),
 });
 
+// What the owner is told once copy access ends, by whether the PDS confirmed
+// the revocation (the same text as reader-store.js, for Crate's sign-out).
+export const copyAccessText = Object.freeze({
+  revoked: 'Copy access was revoked.',
+  failed: "Removed from this browser. If 'Crate copy to FieldNotes' still shows in your PDS's connected apps, revoke it there.",
+});
+
+// The library's signOut() and revoke() swallow a failed revocation, so it is
+// sent through the session's own server agent, which throws on a network
+// error or a non-2xx answer. Neither the token nor the answer is kept.
+async function revokeAtPds(session) {
+  const tokenSet = await session.getTokenSet(false);
+  if (typeof tokenSet?.access_token !== 'string' || typeof session.server?.request !== 'function') throw new Error('cannot revoke');
+  await session.server.request('revocation', { token: tokenSet.access_token });
+}
+
 // The grant for one vault. begin() sends the owner to consent; complete()
 // takes the callback and keeps the session only if checkMigrateGrant passes,
 // revoking it otherwise; session() re-checks before handing it out; revoke()
-// revokes at the PDS and wipes memory and storage, whatever happens.
+// revokes at the PDS and wipes memory and storage, whatever happens, and
+// resolves true only if the PDS accepted the revocation (or nothing was held).
 export function migrateGrant({ win, lib, kv, ownerDid, skey }) {
   requireSkey(skey);
   if (!didPattern.test(ownerDid ?? '')) throw new TypeError('not an owner DID');
@@ -171,9 +188,15 @@ export function migrateGrant({ win, lib, kv, ownerDid, skey }) {
     const ending = held;
     held = undefined;
     try {
-      if (ending) await ending.signOut();
-      else await (await client()).revoke(ownerDid);
+      let session = ending;
+      if (!session) {
+        if ((await kv.get(stores.prefix + 'session\n' + ownerDid)) === undefined) return true;
+        session = await (await client()).restore(ownerDid, false);
+      }
+      await revokeAtPds(session);
+      return true;
     } catch {
+      return false;
     } finally {
       await wipe();
     }
@@ -240,7 +263,8 @@ export async function migrateStoredSkeys(kv) {
 // Revokes (at the PDS) and wipes every stored grant except `keep`'s: at page
 // load, anything not from this run (keep is the vault whose consent is coming
 // back, if any), and at Crate sign-out, all of them. Keys that are not a
-// vault's are deleted too.
+// vault's are deleted too. Resolves how many grants ended and how many of
+// those the PDS did not confirm revoked.
 export async function revokeMigrateGrants({ win, lib, ownerDid, keep, kv = migrateIdbStore(win.indexedDB) }) {
   let skeys;
   try {
@@ -251,8 +275,8 @@ export async function revokeMigrateGrants({ win, lib, ownerDid, keep, kv = migra
     throw error;
   }
   const ending = skeys.filter(skey => skey !== keep);
-  await Promise.all(ending.map(async skey => {
-    try { await migrateGrant({ win, lib, kv, ownerDid, skey }).revoke(); } catch {}
+  const results = await Promise.all(ending.map(async skey => {
+    try { return (await migrateGrant({ win, lib, kv, ownerDid, skey }).revoke()) === true; } catch { return false; }
   }));
   try {
     for (const key of await kv.keys()) {
@@ -260,5 +284,5 @@ export async function revokeMigrateGrants({ win, lib, ownerDid, keep, kv = migra
       if (skey !== keep || !isMigrateSkey(skey)) await kv.del(key);
     }
   } catch {}
-  return ending.length;
+  return { ended: ending.length, failed: results.filter(ok => !ok).length };
 }

@@ -102,6 +102,13 @@ export class OAuthClient {
     return {
       did: viewer,
       getTokenInfo: async () => ({ sub: viewer, scope: ${JSON.stringify(writeScope)} }),
+      getTokenSet: async () => ({ sub: viewer, access_token: 'migrate-access' }),
+      // As the library's server agent: throws on a network error or non-2xx.
+      server: { request: async (endpoint, { token }) => {
+        if (endpoint !== 'revocation') throw new Error('unexpected');
+        const response = await fetch(pds + '/oauth/revoke', { method: 'POST', body: 'token=' + token });
+        if (!response.ok) throw new Error('revocation refused');
+      } },
       fetchHandler: (path, init = {}) => fetch(new URL(path, pds), { ...init, headers: { ...(init.headers ?? {}), authorization: 'DPoP migrate-access' } }),
       signOut: async () => {
         try { await fetch(pds + '/oauth/revoke', { method: 'POST', body: 'token=migrate-access' }); }
@@ -150,7 +157,7 @@ async function harness() {
 // takes the OAuth (DPoP) session, repo = caller, a create of page or block in
 // the granted vault only, 400 RecordAlreadyExists for a taken rkey; reads
 // take a space credential this host issued.
-async function mockPds(context, origin) {
+async function mockPds(context, origin, { revokeStatus = 200 } = {}) {
   const authority = await Secp256k1Keypair.create();
   const delegations = [], credentials = [];
   const stored = new Map();
@@ -168,7 +175,7 @@ async function mockPds(context, origin) {
     const params = Object.fromEntries(url.searchParams);
     const headers = await request.allHeaders();
     events.push(request.method() + ' ' + name + (params.collection ? ' ' + params.collection : ''));
-    if (name === '/oauth/revoke') return json(route, {});
+    if (name === '/oauth/revoke') return revokeStatus === 200 ? json(route, {}) : json(route, { error: 'server_error' }, revokeStatus);
     if (name === 'com.atproto.space.createRecord') {
       assert.equal(request.method(), 'POST');
       assert.equal(headers.authorization, 'DPoP migrate-access', 'the migrate grant, never the reader’s');
@@ -217,7 +224,10 @@ const watch = () => {
   localStorage.setItem('crate-vault-grant', JSON.stringify({ expiresAt: new Date(Date.now() + 864e5).toISOString() }));
 };
 
-test('copy run: one crate, create-only, revoked before verifying, verified; no content to Crate or the console', { skip }, async () => {
+const revokedText = 'Copy access was revoked.';
+const failedText = "Removed from this browser. If 'Crate copy to FieldNotes' still shows in your PDS's connected apps, revoke it there.";
+
+async function copyRun({ revokeStatus = 200, expected = revokedText } = {}) {
   const { chromium } = await import(pathToFileURL(resolve(playwright)));
   const browser = await chromium.launch({ ...(process.env.CRATE_PLAYWRIGHT_CHANNEL && { channel: process.env.CRATE_PLAYWRIGHT_CHANNEL }) });
   const server = await harness();
@@ -228,7 +238,7 @@ test('copy run: one crate, create-only, revoked before verifying, verified; no c
     await context.addInitScript(watch);
     await context.addInitScript(([key, value]) => localStorage.setItem(key, value), ['crate-migrate-vaults', JSON.stringify({ [space]: vault })]);
     await context.route('**/app/vault-oauth-client.js', route => route.fulfill({ status: 200, contentType: 'text/javascript', body: fakeLibrary }));
-    const network = await mockPds(context, server.origin);
+    const network = await mockPds(context, server.origin, { revokeStatus });
     const page = await context.newPage();
     page.on('pageerror', error => problems.push('pageerror: ' + error));
     page.on('console', message => {
@@ -247,8 +257,8 @@ test('copy run: one crate, create-only, revoked before verifying, verified; no c
     assert.equal(network.stored.size, 0, 'nothing written before the confirm');
 
     await page.click('#migrate-copy-start');
-    await page.waitForFunction(() => /Copy access was revoked\.$/.test(document.getElementById('migrate-copy-status').textContent));
-    assert.equal(await page.textContent('#migrate-copy-status'), 'Copy finished. Copy access was revoked.');
+    await page.waitForFunction(() => !/^Copying/.test(document.getElementById('migrate-copy-status').textContent));
+    assert.equal(await page.textContent('#migrate-copy-status'), 'Copy finished. ' + expected);
     const counts = Object.fromEntries((await page.locator('#migrate-copy-counts li').allTextContents()).map(line => [line.slice(0, line.lastIndexOf(': ')), line.slice(line.lastIndexOf(': ') + 2)]));
     assert.equal(counts.Created, String(network.stored.size));
     assert.deepEqual([counts['Already present'], counts.Failed, counts['Skipped: hidden'], counts['Skipped: outside author'], counts['Docs verified'], counts['Docs mismatched'], counts['Docs unverified']],
@@ -294,7 +304,12 @@ test('copy run: one crate, create-only, revoked before verifying, verified; no c
     await browser.close();
     await server.close();
   }
-});
+}
+
+test('copy run: one crate, create-only, revoked before verifying, verified; no content to Crate or the console', { skip }, () => copyRun());
+
+test('copy run: a PDS that refuses the revocation (500) is reported as such; the grant is still wiped here', { skip }, () =>
+  copyRun({ revokeStatus: 500, expected: failedText }));
 
 test('a stored write grant from an earlier page load is revoked and wiped at load', { skip }, async () => {
   const { chromium } = await import(pathToFileURL(resolve(playwright)));

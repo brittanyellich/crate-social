@@ -437,13 +437,15 @@ async function loadClient(win) {
 // account's session is restored; anything else in the store is just deleted.
 // Clearing the store is left to the caller, which does it whether or not this
 // succeeds.
+// Resolves { migrate: { ended, failed } } for the migration's write grants
+// (migrate is undefined if they could not be revoked at all).
 export async function revokeStoredSession({ viewerDid, win = window, load = loadClient, migrate = loadMigrateGrant } = {}) {
-  if (typeof viewerDid !== 'string' || !viewerDid.startsWith('did:')) return;
+  if (typeof viewerDid !== 'string' || !viewerDid.startsWith('did:')) return { migrate: { ended: 0, failed: 0 } };
   // The migration's write grants (one per vault) end with Crate's session too.
   const migrating = (async () => {
     const { grant, lib } = await migrate();
-    await grant.revokeMigrateGrants({ win, lib, ownerDid: viewerDid });
-  })().catch(() => {});
+    return await grant.revokeMigrateGrants({ win, lib, ownerDid: viewerDid });
+  })().catch(() => undefined);
   let client;
   try {
     client = await load(win);
@@ -458,6 +460,7 @@ export async function revokeStoredSession({ viewerDid, win = window, load = load
     await client.dispose();
     await migrating;
   }
+  return { migrate: await migrating };
 }
 
 const loadMigrateGrant = async () => {

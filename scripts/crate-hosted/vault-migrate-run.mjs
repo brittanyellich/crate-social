@@ -215,7 +215,7 @@ export async function copyRun({
     if (counts.outcome !== 'written') counts.outcome = 'stopped';
   } finally {
     // Whatever happened: the write grant ends here, before any verification.
-    try { await grant.revoke(); } catch {}
+    try { counts.revoked = (await grant.revoke()) === true; } catch { counts.revoked = false; }
   }
   if (!plan || counts.created + counts.alreadyPresent === 0) return counts;
   return { ...counts, ...(await verifyCopy({ reader, plan, sha256, ownerDid, skey })) };
