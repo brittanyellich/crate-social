@@ -37,15 +37,17 @@ const transient = error => error?.retryable === true && error?.overloaded !== tr
 
 export async function proxyWorkspace(request, env, log = console, wait = delay) {
   const retry = canRetry(request);
+  let response;
   for (let attempt = 0; ; attempt++) {
     try {
-      const response = await env.WORKSPACE.getByName('crate').fetch(retry && attempt === 0 ? request.clone() : request);
-      return secure(response, env);
+      response = await env.WORKSPACE.getByName('crate').fetch(retry && attempt === 0 ? request.clone() : request);
+      break;
     } catch (error) {
       // Only the error name, two booleans and a fixed code: never the message or request data.
       log.warn?.(UNAVAILABLE_CODE, { name: errorName(error), retryable: error?.retryable === true, overloaded: error?.overloaded === true });
       if (attempt >= 1 || !retry || !transient(error)) return unavailable(env);
+      await wait(STUB_RETRY_MS);
     }
-    await wait(STUB_RETRY_MS);
   }
+  return secure(response, env);
 }
