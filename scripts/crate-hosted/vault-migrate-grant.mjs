@@ -245,8 +245,10 @@ export async function revokeMigrateGrants({ win, lib, ownerDid, keep, kv = migra
   let skeys;
   try {
     skeys = await migrateStoredSkeys(kv);
-  } catch {
-    return 0;
+  } catch (error) {
+    // Unlistable: nothing stored is kept (the DPoP keys go with it).
+    try { await kv.clear(''); } catch {}
+    throw error;
   }
   const ending = skeys.filter(skey => skey !== keep);
   await Promise.all(ending.map(async skey => {

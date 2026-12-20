@@ -341,3 +341,12 @@ test('at page load every stored grant but this run’s is revoked and wiped; at 
   await revokeMigrateGrants({ win: fakeWin(), lib: failing, ownerDid: owner, kv });
   assert.equal(kv.map.size, 0);
 });
+
+test('if the stored grants cannot be listed, everything stored is wiped and the failure surfaces', async () => {
+  const { lib } = fakeLib({ tokenScope: 'atproto ' + migrateTokenSpaceScope(skey, owner) });
+  const kv = fakeKv();
+  await migrateStores(kv, 'vault1', lib).sessionStore.set(owner, storeValue);
+  kv.keys = async () => { throw new Error('idb'); };
+  await assert.rejects(revokeMigrateGrants({ win: fakeWin(), lib, ownerDid: owner, kv }), /idb/);
+  assert.equal(kv.map.size, 0);
+});
