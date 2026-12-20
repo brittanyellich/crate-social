@@ -103,6 +103,9 @@ export const reasonCode = error => (typeof error?.name === 'string' && /^[A-Za-z
 
 // `hides` (hideStore) is the owner hide list: documents a crate's owner has
 // hidden from everyone else. Without it nothing is hidden.
+// FieldNotes vaults are listed (read-only) for their owner; opening pages comes later.
+const vaultNotYet = () => new WorkspaceError(409, 'This is a FieldNotes vault. Crate lists it read-only for now and can’t open its pages yet.', 'vault_not_supported');
+
 export function createHostedWorkspace({ discovery, reader = readSpace, handleOf = handleResolver(), indexer, hides, log = console.error }) {
   const named = async items => Promise.all(items.map(async item => ({ ...item, authorHandle: await handleOf(item.authorDid) })));
   async function find(viewer, space) {
@@ -114,6 +117,7 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
       indexer?.lostAccess(space).catch(error => log('Crate index purge failed:', error?.name, error?.status ?? ''));
       throw new WorkspaceError(403, 'Crate access denied.');
     }
+    if (crate.mode === 'vault') throw vaultNotYet();
     return crate;
   }
 
@@ -224,6 +228,7 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
       const { crate, incomplete } = await discovery.check(viewer, space, { fresh: true });
       if (!crate) return { listing: incomplete ? 'unknown' : 'denied', writeReported: null };
       if (crate.space !== space) throw new Error('Unexpected Space');
+      if (crate.mode === 'vault') return { listing: 'unknown', writeReported: false };
       try {
         await visible(crate, await indexed(viewer, space) ?? await records(viewer, space));
         return { listing: 'observed', writeReported: canWriteTo(crate) };
@@ -320,7 +325,8 @@ export function createHostedWorkspace({ discovery, reader = readSpace, handleOf 
           throw new WorkspaceError(400, 'Enter a search query.');
         }
         const max = Number.isSafeInteger(limit) && limit > 0 ? Math.min(limit, 50) : 50;
-        const { crates, incomplete: unlisted } = await discovery.list(viewer);
+        const { crates: listed, incomplete: unlisted } = await discovery.list(viewer);
+        const crates = listed.filter(crate => crate.mode !== 'vault');
         let incomplete = Boolean(unlisted);
         const found = [];
         let next = 0;
