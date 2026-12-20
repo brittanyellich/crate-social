@@ -142,10 +142,9 @@ nav button:hover, nav button[aria-current] { background: var(--selected); }
 #crates button { display: flex; width: 100%; min-height: 44px; padding: 6px 10px; align-items: center; gap: 10px; font-size: 14px; line-height: 1.3; }
 #crates button[aria-current] { font-weight: 600; }
 .crate-icon { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 8px; background: var(--accent); color: var(--on-accent); }
-.crate-icon.invited { border: 0; padding: 0; color: var(--warn-ink); }
+.crate-icon.invited { border: 0; padding: 0; }
 .crate-count { margin-left: auto; color: var(--link); font-size: 12px; }
-span.invited { background: var(--warn-bg); color: var(--warn-ink); }
-span.invited:not(.crate-icon) { border: 0; padding: 1px 7px; font-size: 11px; font-weight: 600; }
+span.shared { border: 1px solid var(--rule); border-radius: 999px; color: var(--muted); padding: 1px 7px; font-size: 11px; font-weight: 600; white-space: nowrap; }
 .storage { display: flex; gap: 10px; margin: auto 4px 0; padding: 14px; border: 1px solid var(--rule); border-radius: 12px; background: var(--paper); color: var(--muted); font-size: 12px; }
 .storage svg { color: var(--link); }
 .storage strong { color: var(--ink); }
@@ -236,18 +235,18 @@ span.invited:not(.crate-icon) { border: 0; padding: 1px 7px; font-size: 11px; fo
   .document-card { padding: 20px; }
 }
 @media (max-width: 25rem) {
-  .environment, span.invited:not(.crate-icon) { display: none; }
+  .environment, span.shared { display: none; }
 }
 .sidebar-heading { justify-content: flex-start; gap: 2px; padding-right: 0; }
 .sidebar-heading h2 { margin-right: auto; }
 .sidebar-heading .icon-button { flex: none; }
 .crate-name { flex: 1; min-width: 0; overflow-wrap: normal; overflow: hidden; text-overflow: ellipsis; }
 .crate-count:empty { display: none; }
-.crate-sidebar .invited:not(.crate-icon) { flex: none; }
+.crate-sidebar .shared { flex: none; }
 .workspace.crates-collapsed { grid-template-columns: 56px 272px minmax(0, 1fr); }
 .crates-collapsed .crate-sidebar { align-items: center; padding-inline: 6px; }
 .crates-collapsed .sidebar-heading { flex-direction: column; padding-inline: 0; }
-.crates-collapsed :is(#crates-title, .crate-name, .crate-count, .invited:not(.crate-icon), .storage) { display: none; }
+.crates-collapsed :is(#crates-title, .crate-name, .crate-count, .shared, .storage) { display: none; }
 .crates-collapsed #crates button { width: 40px; padding: 6px; justify-content: center; }
 .crates-collapsed #crates:not(:has(button)) { width: 40px; font-size: 10px; overflow-wrap: anywhere; text-align: center; }
 @media (max-width: 70rem) {
@@ -441,7 +440,7 @@ span.invited:not(.crate-icon) { border: 0; padding: 1px 7px; font-size: 11px; fo
 
 /* Long crate names stay on one line; the Invited tag never squeezes them. */
 #crates button > .crate-name { white-space: nowrap; }
-#crates button > .invited:not(.crate-icon), #crates button > .crate-count { flex: none; }
+#crates button > .shared, #crates button > .crate-count { flex: none; }
 
 /* People dialog */
 #members-dialog { width: min(34rem, calc(100vw - 24px)); }
