@@ -10,6 +10,10 @@ export const vaultOAuthClientPath = '/app/vault-oauth-client.js';
 export const vaultPagePath = '/app/vault';
 export const vaultAppPath = '/app/vault-app.js';
 export const vaultFetchPath = '/app/vault-fetch.js';
+export const vaultRenderPath = '/app/vault-render.js';
+// The vault page allows one Trusted Types policy, the renderer's, and so no
+// default policy and no other script's.
+export const vaultCspDirectives = Object.freeze([...appCspDirectives, 'trusted-types crate-markdown']);
 
 // Serves the render-only reassembler's own bytes (never imported here) to
 // viewers the vault reader is enabled for; everyone else gets a 404. Any other
@@ -40,8 +44,9 @@ export async function vaultReaderRoutes({ viewerOf, origin, env = process.env })
   // the enforcing /app CSP, which their markup and script are written for.
   const appJs = await readFile(new URL('./vault-app.mjs', import.meta.url));
   const fetchJs = await readFile(new URL('./vault-fetch.mjs', import.meta.url));
+  const renderJs = await readFile(new URL('./vault-render.mjs', import.meta.url));
   const page = Buffer.from(vaultPageHtml);
-  const enforcing = { 'Content-Security-Policy': appCspDirectives.join('; '), 'Referrer-Policy': 'no-referrer' };
+  const enforcing = { 'Content-Security-Policy': vaultCspDirectives.join('; '), 'Referrer-Policy': 'no-referrer' };
   const send = (bytes, type) => (_req, res) => {
     res.status(200).set(enforcing).set({
       'Content-Type': type,
@@ -53,6 +58,7 @@ export async function vaultReaderRoutes({ viewerOf, origin, env = process.env })
   router.get([vaultPagePath, vaultCallbackPath], requireVaultReader(viewerOf, env), send(page, 'text/html; charset=utf-8'));
   router.get(vaultAppPath, requireVaultReader(viewerOf, env), send(appJs, 'text/javascript; charset=utf-8'));
   router.get(vaultFetchPath, requireVaultReader(viewerOf, env), send(fetchJs, 'text/javascript; charset=utf-8'));
+  router.get(vaultRenderPath, requireVaultReader(viewerOf, env), send(renderJs, 'text/javascript; charset=utf-8'));
   router.all(vaultCallbackPath, (_req, res) => res.status(404).end());
   router.use((req, res, next) => isVaultPath(req.path) ? res.sendStatus(404) : next());
   return router;

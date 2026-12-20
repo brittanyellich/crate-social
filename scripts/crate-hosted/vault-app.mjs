@@ -1,8 +1,11 @@
 // The vault reader's browser side, served at /app/vault-app.js: the consent
 // page, the OAuth callback, and the check that what the PDS granted is exactly
 // the read-only vault access Crate asked for. The OAuth library (vendored in #82) is
-// loaded at runtime from /app/vault-oauth-client.js. No vault content is read
-// here yet, and nothing here talks to Crate's server except /api/session.
+// loaded at runtime from /app/vault-oauth-client.js. Vault content is read only
+// through /app/vault-fetch.js, reassembled by /app/vault-reassemble.js and
+// rendered by /app/vault-render.js; it lives only in this page's memory and the
+// DOM, and is dropped on sign-out. Nothing here talks to Crate's server except
+// /api/session, and nothing here touches crateCache, caches or a service worker.
 
 export const vaultSpaceType = 'ink.fieldnotes.vault';
 export const grantDays = 14;
@@ -89,10 +92,33 @@ export function vaultStorage(storage) {
   };
 }
 
+function readGrant(storage) {
+  try {
+    const grant = JSON.parse(vaultStorage(storage).get(grantKey) ?? 'null');
+    return grant !== null && typeof grant === 'object' ? grant : {};
+  } catch {
+    return {};
+  }
+}
+
+// The chosen vault is kept in the same key as the grant, so clearing the
+// reader's store forgets it too. It is a space ref, not content.
 export function recordGrant(storage, now = Date.now()) {
   const expiresAt = new Date(now + grantDays * 24 * 60 * 60 * 1000).toISOString();
-  vaultStorage(storage).set(grantKey, JSON.stringify({ expiresAt }));
+  const { vault } = readGrant(storage);
+  vaultStorage(storage).set(grantKey, JSON.stringify({ expiresAt, ...(typeof vault === 'string' && { vault }) }));
   return expiresAt;
+}
+
+export function chosenVault(storage) {
+  const { vault } = readGrant(storage);
+  return typeof vault === 'string' ? vault : undefined;
+}
+
+export function chooseVault(storage, vault) {
+  const grant = readGrant(storage);
+  if (typeof grant.expiresAt !== 'string') return;
+  vaultStorage(storage).set(grantKey, JSON.stringify({ expiresAt: grant.expiresAt, vault }));
 }
 
 export function grantExpiry(storage) {
@@ -153,13 +179,217 @@ export const libraryResolvers = Object.freeze({
 });
 
 const show = (doc, id, visible) => { doc.getElementById(id).hidden = !visible; };
+export const expiryWarningDays = 3;
 
-function render(doc, state, expiresAt) {
+export function expiresSoon(expiresAt, now = Date.now()) {
+  return Boolean(expiresAt) && Date.parse(expiresAt) - now < expiryWarningDays * 24 * 60 * 60 * 1000;
+}
+
+function render(doc, state, expiresAt, now = Date.now()) {
   show(doc, 'vault-consent', state === 'consent');
   show(doc, 'vault-connected', state === 'connected');
   const expiry = doc.getElementById('vault-expiry');
   expiry.textContent = expiresAt ? new Date(expiresAt).toLocaleDateString(undefined, { dateStyle: 'long' }) : 'an unknown date';
   if (expiresAt) expiry.setAttribute('datetime', expiresAt);
+  show(doc, 'vault-expiry-warning', state === 'connected' && expiresSoon(expiresAt, now));
+}
+
+const libraryIds = ['vault-choice', 'vault-pages', 'vault-view', 'vault-warnings'];
+export function clearLibrary(doc) {
+  for (const id of libraryIds) doc.getElementById(id)?.replaceChildren();
+}
+
+// What the renderer may see: page and block records whose type is their
+// collection. Anything else (a chat message above all) is dropped here,
+// inside the fetch, before it is kept or reassembled.
+export const renderedTypes = Object.freeze(['ink.fieldnotes.page', 'ink.fieldnotes.block', 'ink.fieldnotes.info']);
+export function parseRecord(repo) {
+  return record => {
+    const type = record?.value?.$type;
+    if (!renderedTypes.includes(type) || type !== record.collection || typeof record.rkey !== 'string') return null;
+    return { repo, rkey: record.rkey, value: record.value };
+  };
+}
+
+// No DID reaches the DOM, even one an author typed as plain text: every
+// string from the vault passes through this before it is shown.
+export const omitDids = text => String(text).replace(/did:[a-z0-9]+:[a-z0-9._:%-]*[a-z0-9._-]/gi, 'a collaborator');
+
+const handlePattern = /^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
+
+// D5: the people the viewer already knows by handle. For now that is the
+// viewer themselves; everyone else's mention shows what its author typed.
+export function knownHandles(viewer) {
+  return typeof viewer?.handle === 'string' && handlePattern.test(viewer.handle) && typeof viewer.did === 'string'
+    ? { [viewer.did]: viewer.handle.toLowerCase() } : {};
+}
+
+const loadModules = async () => {
+  const [fetching, reassembling, rendering, markdownIt] = await Promise.all([
+    import('/app/vault-fetch.js'), import('/app/vault-reassemble.js'), import('/app/vault-render.js'), import('/assets/markdown-it.js'),
+  ]);
+  return { ...fetching, ...reassembling, ...rendering, MarkdownIt: markdownIt.default };
+};
+
+const maxVaults = 20;
+const pageAnchor = '#vault-page-';
+
+// The vault library: one reader per vault (the choke point), the chosen vault's
+// pages, and one rendered page. Everything read is held in this closure and
+// the DOM only; drop() closes the readers and clears both.
+export function vaultLibrary({ doc, session, viewer, storage, modules = loadModules, random = () => crypto.randomUUID() }) {
+  let generation = 0;
+  let discovery = new AbortController();
+  // The vault on show; a later choice wins over an earlier one still loading.
+  let shownVault;
+  let readers = new Map();
+  let pages = [];
+  // Page links and buttons name pages by their index here, never by record
+  // key (an author picks those, and one could be DID-shaped).
+  let pageKeys = [];
+  // The <select> holds indexes, not space refs: no DID is ever in the DOM.
+  let choices = [];
+  const status = text => { doc.getElementById('vault-status').textContent = text; };
+  const view = doc.getElementById('vault-view');
+  const mentionPrefix = '#vault-mention-' + random() + '-';
+  let loaded;
+
+  function drop() {
+    generation++;
+    discovery.abort();
+    discovery = new AbortController();
+    shownVault = undefined;
+    for (const reader of readers.values()) reader.close();
+    readers = new Map();
+    pages = [];
+    pageKeys = [];
+    choices = [];
+    clearLibrary(doc);
+  }
+
+  // Runs one step; a sign-out while it waits makes it quietly do nothing.
+  const step = fn => async (...args) => {
+    const at = generation;
+    try {
+      await fn(at, ...args);
+    } catch (error) {
+      if (at === generation && error?.code !== 'closed') status('Could not read your vault (' + (typeof error?.code === 'string' ? error.code : 'error') + ').');
+    }
+  };
+
+  const showPage = step(async (at, ref, rkey) => {
+    const m = await loaded;
+    const reader = readers.get(ref);
+    if (!reader || at !== generation || ref !== shownVault) return;
+    const blocks = await reader.listRecords(ref, 'ink.fieldnotes.block');
+    if (at !== generation || ref !== shownVault) return;
+    const result = m.reassemble({
+      pages, blocks, page: rkey, handles: knownHandles(viewer),
+      pageHref: id => (pageKeys.includes(id) ? pageAnchor + pageKeys.indexOf(id) : undefined), mentionHref: handle => mentionPrefix + handle,
+    });
+    for (const button of doc.getElementById('vault-pages').querySelectorAll('button')) {
+      if (pageKeys[Number(button.dataset.page)] === rkey) button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
+    }
+    const warnings = doc.getElementById('vault-warnings');
+    if (!result) {
+      view.replaceChildren();
+      warnings.replaceChildren();
+      return status('That page was deleted.');
+    }
+    m.renderVaultPage({ root: view, markdown: omitDids(result.markdown), md: m.vaultRenderer(m.MarkdownIt), mentionPrefix, isPageLink: href => href.startsWith(pageAnchor) });
+    warnings.replaceChildren(...result.warnings.map(text => {
+      const item = doc.createElement('li');
+      item.textContent = omitDids(text);
+      return item;
+    }));
+    status('');
+  });
+
+  const showVault = step(async (at, ref) => {
+    const m = await loaded;
+    const reader = readers.get(ref);
+    if (!reader || at !== generation) return;
+    chooseVault(storage, ref);
+    shownVault = ref;
+    pages = [];
+    pageKeys = [];
+    doc.getElementById('vault-pages').replaceChildren();
+    view.replaceChildren();
+    doc.getElementById('vault-warnings').replaceChildren();
+    const listed = await reader.listRecords(ref, 'ink.fieldnotes.page');
+    if (at !== generation || ref !== shownVault) return;
+    pages = listed;
+    const shown = [...m.resolve(listed).values()].filter(page => page.value.deleted !== true)
+      .map(page => ({ rkey: page.rkey, title: typeof page.value.title === 'string' && page.value.title.trim() ? omitDids(page.value.title.trim()) : 'Untitled page' }))
+      .sort((a, b) => a.title.localeCompare(b.title));
+    pageKeys = shown.map(page => page.rkey);
+    doc.getElementById('vault-pages').replaceChildren(...shown.map((page, index) => {
+      const button = doc.createElement('button');
+      button.type = 'button';
+      button.dataset.page = String(index);
+      button.textContent = page.title;
+      button.addEventListener('click', () => showPage(ref, page.rkey));
+      return button;
+    }));
+    status(shown.length ? '' : 'This vault has no pages yet.');
+  });
+
+  const open = step(async at => {
+    loaded = typeof modules === 'function' ? modules() : modules;
+    const m = await loaded;
+    if (at !== generation) return;
+    const refs = (await m.listVaults({ session, viewerDid: viewer.did, signal: discovery.signal })).slice(0, maxVaults);
+    if (at !== generation) return;
+    const named = [];
+    for (const ref of refs) {
+      const reader = await m.getVaultReader({ session, viewerDid: viewer.did, space: ref, parse: parseRecord(viewer.did), signal: discovery.signal });
+      if (at !== generation) return reader.close();
+      readers.set(ref, reader);
+      const info = await reader.getRecord(ref, 'ink.fieldnotes.info', 'self').catch(() => null);
+      if (at !== generation) return;
+      const name = typeof info?.value?.name === 'string' && info.value.name.trim() ? omitDids(info.value.name.trim()) : 'Untitled vault';
+      named.push({ ref, name });
+    }
+    const choice = doc.getElementById('vault-choice');
+    const placeholder = doc.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = named.length ? 'Choose a vault…' : 'No vaults';
+    choices = named.map(({ ref }) => ref);
+    choice.replaceChildren(placeholder, ...named.map(({ name }, index) => {
+      const option = doc.createElement('option');
+      option.value = String(index);
+      option.textContent = name;
+      return option;
+    }));
+    const stored = chosenVault(storage);
+    const pick = named.some(v => v.ref === stored) ? stored : named.length === 1 ? named[0].ref : undefined;
+    if (pick) {
+      choice.value = String(choices.indexOf(pick));
+      await showVault(pick);
+    } else status(named.length ? 'Choose a vault to read.' : 'No FieldNotes vaults found for your account.');
+  });
+
+  const chosen = () => {
+    const value = doc.getElementById('vault-choice').value;
+    return /^\d+$/.test(value) ? choices[Number(value)] : undefined;
+  };
+  doc.getElementById('vault-choice').onchange = () => {
+    const ref = chosen();
+    if (ref) showVault(ref);
+  };
+  view.onclick = event => {
+    const link = event.target?.closest?.('a');
+    const href = link?.getAttribute('href') ?? '';
+    if (!href.startsWith(pageAnchor)) return;
+    event.preventDefault();
+    const ref = chosen();
+    const index = href.slice(pageAnchor.length);
+    const rkey = /^\d+$/.test(index) ? pageKeys[Number(index)] : undefined;
+    if (ref && rkey) showPage(ref, rkey);
+  };
+
+  return { open, drop, showVault, showPage };
 }
 
 function say(doc, text) {
@@ -189,64 +419,96 @@ export async function revokeStoredSession({ viewerDid, win = window, load = load
 
 const loadReaderStore = () => import('/app/reader-store.js');
 
-export async function startVaultApp({ doc = document, win = window, load = loadClient, readerStore = loadReaderStore } = {}) {
+export async function startVaultApp({ doc = document, win = window, load = loadClient, readerStore = loadReaderStore, modules = loadModules } = {}) {
   try {
-    return await runVaultApp({ doc, win, load, readerStore });
+    return await runVaultApp({ doc, win, load, readerStore, modules });
   } finally {
     // Whatever happened, the callback URL and its code are not left behind.
     if (win.location.pathname === '/oauth/vault-callback') win.history.replaceState(null, '', '/app/vault');
   }
 }
 
-async function runVaultApp({ doc, win, load, readerStore }) {
+async function runVaultApp({ doc, win, load, readerStore, modules }) {
   const storage = win.localStorage;
+  let client;
+  let session;
+  let library;
+  // Set by a sign-out from any tab, at any point: even before this page knows
+  // who is signed in, while the library is still loading, or while a callback
+  // or restore is under way (checked when each returns). Nothing read before
+  // it is kept or shown after it.
+  let signedOut = false;
+  const leave = text => {
+    signedOut = true;
+    library?.drop();
+    library = undefined;
+    session = undefined;
+    clearLibrary(doc);
+    render(doc, 'consent');
+    say(doc, text);
+  };
+  // Listening starts first, so no broadcast is missed while this page loads.
+  const channel = new win.BroadcastChannel(channelName);
+  channel.addEventListener('message', ({ data }) => {
+    if (data?.type !== 'signOut') return;
+    leave('Signed out of FieldNotes in another tab.');
+    client?.dispose().catch(() => {});
+  });
   const viewer = await win.fetch('/api/session', { credentials: 'same-origin' }).then(res => res.ok ? res.json() : undefined, () => undefined);
+  if (signedOut) return;
   if (!viewer?.features?.vaultReader || typeof viewer.did !== 'string') return say(doc, 'Sign in to Crate to use the vault reader.');
   const viewerDid = viewer.did;
   const { forgetReaderStore } = await readerStore();
-  const channel = new win.BroadcastChannel(channelName);
+  if (signedOut) return;
+  const forgetHere = () => forgetReaderStore({ indexedDB: win.indexedDB, storage });
   // Other tabs are told before anything is deleted, so they let go of it.
   const forget = () => {
     channel.postMessage({ type: 'signOut' });
-    return forgetReaderStore({ indexedDB: win.indexedDB, storage });
+    return forgetHere();
   };
-  const client = await load(win);
+  client = await load(win);
+  if (signedOut) {
+    await client.dispose().catch(() => {});
+    return;
+  }
   const connect = () => client.signInRedirect(viewerDid).catch(() => say(doc, 'Could not reach your account’s server. Try again.'));
   doc.getElementById('vault-connect').addEventListener('click', connect);
   doc.getElementById('vault-reconnect').addEventListener('click', connect);
-  let session;
   doc.getElementById('vault-signout').addEventListener('click', async () => {
-    await discardSession({ session, client, forget });
-    session = undefined;
-    render(doc, 'consent');
+    const ending = session;
+    leave('Signing out of FieldNotes…');
+    await discardSession({ session: ending, client, forget });
     say(doc, 'Signed out of FieldNotes. Access was revoked.');
-  });
-  channel.addEventListener('message', ({ data }) => {
-    if (data?.type !== 'signOut') return;
-    session = undefined;
-    client.dispose().catch(() => {});
-    render(doc, 'consent');
-    say(doc, 'Signed out of FieldNotes in another tab.');
   });
 
   const fresh = win.location.pathname === '/oauth/vault-callback';
+  let started;
   try {
-    session = fresh ? (await client.initCallback()).session : (await client.initRestore(false))?.session;
+    started = fresh ? (await client.initCallback()).session : (await client.initRestore(false))?.session;
   } catch {
     // The library may have stored something before failing; keep none of it.
-    await discardSession({ session: undefined, client, forget });
-    session = undefined;
-    if (fresh) say(doc, 'FieldNotes access was not granted.');
+    await discardSession({ session: undefined, client, forget: signedOut ? forgetHere : forget });
+    started = undefined;
+    if (fresh && !signedOut) say(doc, 'FieldNotes access was not granted.');
   }
-  if (!session) return render(doc, 'consent');
-  const result = await verifySession({ session, viewerDid, client, storage, forget, fresh });
+  if (signedOut) {
+    // Another tab signed out while this one was starting: drop what came back.
+    if (started) await discardSession({ session: started, client, forget: forgetHere });
+    return;
+  }
+  if (!started) return render(doc, 'consent');
+  const result = await verifySession({ session: started, viewerDid, client, storage, forget, fresh });
+  if (signedOut) return discardSession({ session: started, client, forget: forgetHere });
   if (!result.ok) {
-    session = undefined;
     render(doc, 'consent');
     if (result.error === grantExpired) return say(doc, 'FieldNotes access expired. Reconnect to keep reading.');
     return say(doc, result.error + ': the access granted was not the read-only vault access Crate asked for, so it was revoked and nothing was kept.');
   }
+  session = started;
   render(doc, 'connected', result.expiresAt);
+  if (expiresSoon(result.expiresAt)) say(doc, 'FieldNotes access ends soon. Reconnect to keep reading.');
+  library = vaultLibrary({ doc, session, viewer, storage, modules });
+  await library.open();
 }
 
 if (globalThis.document?.getElementById('vault-root')) startVaultApp();

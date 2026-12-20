@@ -290,7 +290,7 @@ test('delegation tokens, credentials and keys are never persisted', async () => 
     await reader.listRecords(vault, 'ink.fieldnotes.info');
     await reader.getRecord(vault, 'ink.fieldnotes.info', 'i');
     assert.deepEqual(writes, []);
-    assert.deepEqual(Object.keys(reader).sort(), ['getRecord', 'listRecords', 'space'], 'nothing secret is exposed on the reader');
+    assert.deepEqual(Object.keys(reader).sort(), ['close', 'getRecord', 'listRecords', 'space'], 'nothing secret is exposed on the reader');
     assert.ok(!JSON.stringify(reader).includes('delegation'));
   } finally {
     for (const [name, descriptor] of Object.entries(saved)) {
@@ -312,12 +312,40 @@ test('module graph: vault-fetch imports nothing, and nothing but the reader may 
     if (!/\.(m?js|html)$/.test(name)) continue;
     assert.doesNotMatch(await readFile(new URL(name, web), 'utf8'), /vault-fetch/, name);
   }
+  const importers = [];
   for (const name of await readdir(new URL('./', import.meta.url))) {
     if (!/\.mjs$/.test(name) || name.endsWith('.test.mjs') || name === 'vault-routes.mjs') continue;
-    assert.doesNotMatch(await readFile(new URL(name, import.meta.url), 'utf8'), /from\s+['"][^'"]*vault-fetch|import\([^)]*vault-fetch/, name);
+    if (/from\s+['"][^'"]*vault-fetch|import\([^)]*vault-fetch/.test(await readFile(new URL(name, import.meta.url), 'utf8'))) importers.push(name);
   }
+  assert.deepEqual(importers, ['vault-app.mjs'], 'only the reader page loads it, at runtime from its gated path');
 });
 
 test('the PLC directory matches the OAuth library’s', () => {
   assert.equal(plcDirectory, libraryResolvers.plcDirectoryUrl);
+});
+
+test('close() aborts a request under way and refuses every later one', async () => {
+  let started;
+  const inFlight = new Promise(r => { started = r; });
+  let signal;
+  const net = await mockNetwork({
+    records: { 'ink.fieldnotes.page': [page('a')] },
+    override: (url, init) => {
+      if (url.pathname !== '/xrpc/com.atproto.space.listRecords' || url.searchParams.get('collection') !== 'ink.fieldnotes.block') return undefined;
+      signal = init.signal;
+      started();
+      return new Promise((_resolve, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)));
+    },
+  });
+  const reader = await getVaultReader({ session: net.session, viewerDid: viewer, space: vault, fetch: net.fetch });
+  await reader.listRecords(vault, 'ink.fieldnotes.page');
+  const pending = reader.listRecords(vault, 'ink.fieldnotes.block');
+  await inFlight;
+  reader.close();
+  assert.equal(signal.aborted, true);
+  await assert.rejects(pending);
+  const before = net.log.length;
+  await assert.rejects(reader.listRecords(vault, 'ink.fieldnotes.page'), { code: 'closed' });
+  await assert.rejects(reader.getRecord(vault, 'ink.fieldnotes.info', 'self'), { code: 'closed' });
+  assert.equal(net.log.length, before, 'nothing sent after close');
 });

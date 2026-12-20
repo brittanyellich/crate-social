@@ -21,7 +21,8 @@ export const vaultPageHtml = `<!doctype html>
   <script type="module" src="/app/vault-app.js"></script>
 </head>
 <body>
-  <main id="vault-root">
+  <main id="vault-root" class="vault-reader">
+    <p><a href="/app/">Back to Crate</a></p>
     <h1>FieldNotes vault reader</h1>
     <section id="vault-consent">
       <p>Before you connect:</p>
@@ -32,8 +33,15 @@ ${vaultConsentText.map(line => '        <li>' + escape(line) + '</li>').join('\n
     </section>
     <section id="vault-connected" hidden>
       <p>Connected. Access expires on <time id="vault-expiry"></time>.</p>
+      <p id="vault-expiry-warning" class="vault-warning" role="alert" hidden>Access ends soon. Reconnect to keep reading.</p>
       <button type="button" id="vault-reconnect">Reconnect</button>
       <button type="button" id="vault-signout">Sign out of FieldNotes</button>
+      <div id="vault-library" class="vault-library">
+        <label class="vault-choice">Vault <select id="vault-choice"></select></label>
+        <nav id="vault-pages" class="vault-pages" aria-label="Pages"></nav>
+        <article id="vault-view" class="markdown vault-view" aria-live="polite"></article>
+        <ul id="vault-warnings" class="vault-warnings"></ul>
+      </div>
     </section>
     <p id="vault-status" role="status"></p>
   </main>

@@ -197,11 +197,13 @@ test('library resolvers are explicit', () => {
 });
 
 test('vault modules have no console, eval, HTML sinks or DID literals', async () => {
-  for (const name of ['./vault-app.mjs', './vault-page.mjs', '../../web/crate-local/reader-store.js', './vault-routes.mjs', './vault-fetch.mjs', './vault-app.test.mjs', './vault-fetch.test.mjs', './vault-signout.test.mjs']) {
+  for (const name of ['./vault-app.mjs', './vault-page.mjs', '../../web/crate-local/reader-store.js', './vault-routes.mjs', './vault-fetch.mjs', './vault-render.mjs', './vault-app.test.mjs', './vault-fetch.test.mjs', './vault-signout.test.mjs', './vault-reader-ui.test.mjs', './vault-reader-e2e.test.mjs']) {
+    const sink = name === './vault-render.mjs' ? /\beval\b|new Function|outerHTML|insertAdjacentHTML|document\.write/ : /\beval\b|new Function|innerHTML|outerHTML|insertAdjacentHTML|document\.write/;
     const source = await readFile(new URL(name, import.meta.url), 'utf8');
     if (!name.endsWith('.test.mjs')) {
       assert.doesNotMatch(source, /\bconsole\./, name);
-      assert.doesNotMatch(source, /\beval\b|new Function|innerHTML|outerHTML|insertAdjacentHTML|document\.write/, name);
+      // vault-render's single innerHTML is its Trusted Types sink (vault-reader-ui.test.mjs).
+      assert.doesNotMatch(source, sink, name);
     }
     assert.doesNotMatch(source, new RegExp('did' + ':(plc|web):[a-z0-9]'), name);
   }

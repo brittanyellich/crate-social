@@ -5,9 +5,9 @@
 // cache or Durable Object storage. This module enforces its side of that by
 // being pure: no imports, no I/O, no console, no globals touched; it returns
 // plain values only. Callers (step 4c) must render and discard. The output
-// carries no DIDs: mentions become the handle the caller supplies, else
-// "a collaborator". Anything not understood is reported in warnings, never
-// guessed. Page aliases, template and bookmarked are metadata and are not
+// carries no DIDs: mentions become the handle the caller supplies, else the
+// author's typed text ("a collaborator" if that names a DID). Anything not
+// understood is reported in warnings, never guessed. Page aliases, template and bookmarked are metadata and are not
 // rendered.
 
 const PAGE = 'ink.fieldnotes.page', BLOCK = 'ink.fieldnotes.block';
@@ -93,7 +93,14 @@ function inline(text, facets, opts, warn) {
       out += plain(pos, x.s);
       if (x.replace) {
         const h = Object.hasOwn(opts.handles, x.did) && typeof opts.handles[x.did] === 'string' && opts.handles[x.did] ? opts.handles[x.did] : null;
-        out += h ? escapeText('@' + h.replace(/^@/, '')) : 'a collaborator';
+        // D5: a handle the caller knows (optionally a link the caller can
+        // mark), else the author's own typed text, unless that names a DID.
+        const typed = dec.decode(bytes.subarray(x.s, x.e));
+        if (h) {
+          const label = escapeText('@' + h.replace(/^@/, ''));
+          const href = opts.mentionHref?.(h);
+          out += typeof href === 'string' ? '[' + label + '](' + escapeHref(href) + ')' : label;
+        } else out += /did:/i.test(typed) || !typed.trim() ? 'a collaborator' : escapeText(typed);
       } else if (x.kind === 'code') {
         const body = dec.decode(bytes.subarray(x.s, x.e));
         const ticks = '`'.repeat(Math.max(0, ...(body.match(/`+/g) ?? []).map(t => t.length)) + 1);
@@ -121,10 +128,11 @@ function fence(text) {
  *          blocks: Array<{repo?:string, uri?:string, rkey:string, value:object}>,
  *          page: string,
  *          handles?: Record<string,string>,
- *          pageHref?: (pageId:string) => string|undefined}} input
+ *          pageHref?: (pageId:string) => string|undefined,
+ *          mentionHref?: (handle:string) => string|undefined}} input
  * @returns {{title:string, markdown:string, warnings:string[]} | null} null when the page is missing or deleted.
  */
-export function reassemble({ pages, blocks, page, handles, pageHref }) {
+export function reassemble({ pages, blocks, page, handles, pageHref, mentionHref }) {
   const warnings = new Set();
   const warn = w => warnings.add(w);
   const shownPage = resolve((pages ?? []).filter(r => !r?.value?.$type || r.value.$type === PAGE)).get(page);
@@ -133,7 +141,7 @@ export function reassemble({ pages, blocks, page, handles, pageHref }) {
   const title = typeof pv.title === 'string' ? pv.title : '';
   if (Array.isArray(pv.files) && pv.files.length) warn('attachments not shown');
 
-  const opts = { handles: handles ?? {}, pageHref };
+  const opts = { handles: handles ?? {}, pageHref, mentionHref };
   const shown = [...resolve((blocks ?? []).filter(r => !r?.value?.$type || r.value.$type === BLOCK)).values()]
     .filter(r => r.value.page === page && r.value.deleted !== true)
     .sort((a, b) => ascii(String(a.value.pos ?? ''), String(b.value.pos ?? '')) || ascii(a.rkey, b.rkey));

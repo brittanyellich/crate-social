@@ -462,3 +462,21 @@ span.shared { border: 1px solid var(--rule); border-radius: 999px; color: var(--
 }
 .markdown a.broken-link { color: var(--muted); text-decoration-style: dashed; cursor: help; }
 .markdown :is(h1, h2, h3, h4, h5, h6) { scroll-margin-top: 1rem; }
+
+/* FieldNotes vault reader (/app/vault) and its entry in the Crates pane. */
+.vault-reader { max-width: 1100px; margin: 0 auto; padding: 24px; }
+.vault-library { display: grid; grid-template-columns: minmax(180px, 260px) 1fr; gap: 12px 24px; margin-top: 20px; }
+.vault-choice { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; font-weight: 600; }
+.vault-pages { display: flex; flex-direction: column; gap: 4px; }
+.vault-pages button { text-align: left; padding: 6px 8px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--ink); }
+.vault-pages button[aria-current="page"] { background: var(--selected); border-color: var(--accent); }
+.vault-view table { border-collapse: collapse; }
+.vault-view :is(th, td) { border: 1px solid var(--border); padding: 4px 8px; }
+.vault-view .align-left { text-align: left; }
+.vault-view .align-center { text-align: center; }
+.vault-view .align-right { text-align: right; }
+.vault-mention { background: var(--selected); color: var(--ink); border-radius: 4px; padding: 0 2px; font-weight: 600; }
+.vault-warning { color: var(--danger, #b42318); font-weight: 600; }
+.vault-warnings { grid-column: 2; color: var(--muted, inherit); font-size: 13px; }
+.vault-link { text-decoration: none; }
+@media (max-width: 700px) { .vault-library { grid-template-columns: 1fr; } .vault-warnings { grid-column: 1; } }

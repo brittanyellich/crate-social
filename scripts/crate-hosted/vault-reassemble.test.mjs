@@ -120,9 +120,14 @@ test('facets: formatting, links, pageLink with block anchor, mentions without DI
     f(...span('é'), ft('strikethrough')),
   ] })], { handles: { [A]: 'alice.test' }, pageHref: id => (id === 'p2' ? './other.md' : undefined) });
   assert.equal(r.markdown, '# Page\n\n**bold** *ital* `code` [web](https://example.com/a%20b) [Other](./other.md#block-h1) ' +
-    '@alice.test a collaborator ~~é~~\n');
+    '@alice.test @bob ~~é~~\n');
   assert.doesNotMatch(JSON.stringify(r), /did:/);
   assert.deepEqual(r.warnings, []);
+  const typed = 'hi ' + A + ' and *x*';
+  const unknown = render([blk({ text: typed, facets: [f(3, 3 + Buffer.byteLength(A), ft('mention', { did: A })), f(typed.length - 3, typed.length, ft('mention', { did: B }))] })]);
+  assert.equal(unknown.markdown, '# Page\n\nhi a collaborator and \\*x\\*\n', 'typed text naming a DID is never shown');
+  const linked = render([blk({ text: '@al', facets: [f(0, 3, ft('mention', { did: A }))] })], { handles: { [A]: 'alice.test' }, mentionHref: h => '#m-' + h });
+  assert.equal(linked.markdown, '# Page\n\n[@alice.test](#m-alice.test)\n');
 });
 
 test('bad, crossing, and unknown facets keep the words', () => {
@@ -174,16 +179,18 @@ test('render-only: module has no imports and does no I/O', () => {
   assert.equal(io?.[0], undefined, 'no I/O or ambient globals');
 });
 
-test('render-only: nothing in crate-hosted imports the module except its test', () => {
+test('render-only: nothing in crate-hosted imports the module except its test and the browser reader', () => {
   const dir = new URL('./', import.meta.url);
   const sources = readdirSync(dir, { recursive: true })
     .filter(p => /\.m?[jt]s$/.test(p) && !p.split(/[\\/]/).includes('node_modules'))
     .map(p => [p, readFileSync(new URL(p, dir), 'utf8')]);
   // The only other file that names it is the owner-gated route, which reads its bytes to serve them.
   const naming = sources.filter(([p, src]) => /vault-reassemble/.test(src) && p !== 'vault-reassemble.mjs').map(([p]) => p).sort();
-  assert.deepEqual(naming, ['vault-reassemble.test.mjs', 'vault-routes.mjs', 'vault-routes.test.mjs']);
+  // The reader page loads it in the browser from its gated path, to render and discard.
+  assert.deepEqual(naming, ['vault-app.mjs', 'vault-reader-ui.test.mjs', 'vault-reassemble.test.mjs', 'vault-routes.mjs', 'vault-routes.test.mjs']);
   const importing = sources.filter(([, src]) => /\bimport\b[^;]*vault-reassemble|\bimport\s*\([^)]*vault-reassemble|\brequire\s*\([^)]*vault-reassemble/.test(src)).map(([p]) => p);
-  assert.deepEqual(importing, ['vault-reassemble.test.mjs']);
+  assert.deepEqual(importing.sort(), ['vault-app.mjs', 'vault-reader-ui.test.mjs', 'vault-reassemble.test.mjs']);
+  assert.match(sources.find(([p]) => p === 'vault-app.mjs')[1], /import\('\/app\/vault-reassemble\.js'\)/);
 });
 
 test('record text renders as the same visible text, with no markup, in the app renderer', () => {

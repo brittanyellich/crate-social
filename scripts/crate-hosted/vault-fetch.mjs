@@ -130,9 +130,9 @@ const isObject = value => value !== null && typeof value === 'object' && !Array.
 // The viewer's PDS from their DID document. It must be the PDS the OAuth
 // session talks to (the token's audience), on https, with nothing but an
 // origin: no custom or second host is ever contacted.
-export async function resolvePds({ did, sessionPds, fetch, parseJson }) {
+export async function resolvePds({ did, sessionPds, fetch, parseJson, signal }) {
   if (!didPlc.test(did)) fail('host');
-  const doc = await readCapped(await call(() => fetch(plcDirectory + '/' + did, cors('GET'))), parseJson);
+  const doc = await readCapped(await call(() => fetch(plcDirectory + '/' + did, { ...cors('GET'), ...(signal && { signal }) })), parseJson);
   if (!isObject(doc) || doc.id !== did || !Array.isArray(doc.service)) fail('host');
   const services = doc.service.filter(s => isObject(s) && (s.id === '#atproto_pds' || s.id === did + '#atproto_pds'));
   if (services.length !== 1 || services[0].type !== 'AtprotoPersonalDataServer' || typeof services[0].serviceEndpoint !== 'string') fail('host');
@@ -260,6 +260,7 @@ export async function getVaultReader({
   parse = record => record,
   parseJson = JSON.parse,
   now = () => Date.now(),
+  signal,
 }) {
   const enabled = parseVaultSpace(space);
   if (!enabled || enabled.did !== viewerDid) fail('space');
@@ -271,24 +272,39 @@ export async function getVaultReader({
     fail('session');
   }
   if (tokenInfo?.sub !== viewerDid) fail('did');
-  const pds = await resolvePds({ did: viewerDid, sessionPds: tokenInfo.aud, fetch, parseJson });
+  if (signal?.aborted) fail('closed');
+  const pds = await resolvePds({ did: viewerDid, sessionPds: tokenInfo.aud, fetch, parseJson, signal });
+  if (signal?.aborted) fail('closed');
 
   let credential;
+  let closed = false;
+  // After close() (sign-out), nothing more is sent, and a request already
+  // under way is aborted: each step checks before it goes to the network.
+  const abort = new AbortController();
+  // The caller's signal (sign-out) closes this reader too.
+  signal?.addEventListener('abort', () => { closed = true; credential = undefined; abort.abort(); }, { once: true });
+  const stillOpen = () => {
+    if (closed) fail('closed');
+  };
   async function getCredential(renew) {
+    stillOpen();
     if (!renew && credential && now() / 1000 < credential.renewAt) return credential;
     credential = undefined;
     const delegation = await readCapped(await call(() => session.fetchHandler(
       '/xrpc/com.atproto.space.getDelegationToken?space=' + encodeURIComponent(enabled.ref),
-      { method: 'GET', cache: 'no-store' },
+      { method: 'GET', cache: 'no-store', signal: abort.signal },
     )), parseJson);
     if (!isObject(delegation) || typeof delegation.token !== 'string') fail('delegation');
     const key = await credentialKey(subtle);
+    stillOpen();
     const body = JSON.stringify({ space: enabled.ref, credentialKey: key.did, delegationToken: delegation.token });
     const granted = await readCapped(await call(() => fetch(pds + '/xrpc/com.atproto.space.authorizeSpaceSync',
-      cors('POST', { 'content-type': 'application/json' }, body))), parseJson);
+      { ...cors('POST', { 'content-type': 'application/json' }, body), signal: abort.signal })), parseJson);
     if (!isObject(granted)) fail('credential');
     const read = readCredential(granted.credential, { space: enabled, keyDid: key.did, now: now() });
-    credential = { ...read, headers: await credentialHeaders({ token: read.token, audience: viewerDid, key }) };
+    const signed = { ...read, headers: await credentialHeaders({ token: read.token, audience: viewerDid, key }) };
+    stillOpen();
+    credential = signed;
     return credential;
   }
 
@@ -301,8 +317,9 @@ export async function getVaultReader({
     const url = pds + '/xrpc/' + query;
     for (const renew of [false, true]) {
       const { headers } = await getCredential(renew);
+      stillOpen();
       try {
-        return await readCapped(await call(() => fetch(url, cors('GET', headers))), parseJson);
+        return await readCapped(await call(() => fetch(url, { ...cors('GET', headers), signal: abort.signal })), parseJson);
       } catch (error) {
         if (renew || error.code !== 'http' || error.status !== 401) throw error;
       }
@@ -313,6 +330,12 @@ export async function getVaultReader({
 
   return Object.freeze({
     space: enabled.ref,
+    // Drops the credential and refuses every later request.
+    close() {
+      closed = true;
+      credential = undefined;
+      abort.abort();
+    },
     // Every record of one allowed collection in the viewer's repo. Records of
     // any other collection are dropped before `parse` sees them.
     async listRecords(requestedSpace, collection) {
@@ -323,7 +346,11 @@ export async function getVaultReader({
         if (cursor) entries.push(['cursor', cursor]);
         const body = await request(requestedSpace, collection, 'com.atproto.space.listRecords?' + params(entries));
         if (!isObject(body) || !Array.isArray(body.records)) fail('bad_response');
-        for (const record of body.records) if (keepListed(collection, record)) kept.push(await parse(record));
+        for (const record of body.records) {
+          if (!keepListed(collection, record)) continue;
+          const parsed = await parse(record);
+          if (parsed !== null && parsed !== undefined) kept.push(parsed);
+        }
         if (typeof body.cursor !== 'string' || !body.cursor || body.cursor === cursor) return kept;
         cursor = body.cursor;
       }
@@ -339,4 +366,27 @@ export async function getVaultReader({
       return parse({ collection, rkey, cid: body.cid, value: body.value });
     },
   });
+}
+
+// The viewer's own vaults, from com.atproto.space.listSpaces {spaceType,
+// spaceDid} on their PDS (OAuth session, DPoP). Only refs that parse as one
+// of the viewer's FieldNotes vaults are returned; no record is read here.
+export async function listVaults({ session, viewerDid, parseJson = JSON.parse, signal }) {
+  if (!session || session.did !== viewerDid || !didPlc.test(viewerDid)) fail('did');
+  const found = new Set();
+  let cursor;
+  for (let page = 0; page < 10; page++) {
+    if (signal?.aborted) fail('closed');
+    const params = new URLSearchParams([['spaceType', vaultSpaceType], ['spaceDid', viewerDid], ['limit', '100']]);
+    if (cursor) params.set('cursor', cursor);
+    const body = await readCapped(await call(() => session.fetchHandler('/xrpc/com.atproto.space.listSpaces?' + params, { method: 'GET', cache: 'no-store', ...(signal && { signal }) })), parseJson);
+    if (!isObject(body) || !Array.isArray(body.spaces)) fail('bad_response');
+    for (const view of body.spaces) {
+      const space = parseVaultSpace(view?.space);
+      if (space && space.did === viewerDid) found.add(space.ref);
+    }
+    if (typeof body.cursor !== 'string' || !body.cursor || body.cursor === cursor) break;
+    cursor = body.cursor;
+  }
+  return [...found];
 }
