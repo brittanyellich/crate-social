@@ -7,9 +7,18 @@ on:
       - scripts/crate-hosted/vault-*
       - scripts/crate-hosted/vault-reader-e2e.test.mjs
       - scripts/crate-hosted/csp.mjs
+      # What the test harness imports or serves.
+      - scripts/crate-hosted/session-route.mjs
+      - scripts/crate-hosted/vendor/oauth-client-browser.js
+      - scripts/crate-hosted/package.json
+      - scripts/crate-hosted/package-lock.json
+      - scripts/crate-local/package.json
+      - scripts/crate-local/package-lock.json
       - web/crate-local/crate.js
       - web/crate-local/reader-store.js
       - web/crate-local/index.html
+      # The harness serves all of web/crate-local (the main app's modules).
+      - web/crate-local/**
 permissions:
   contents: read
 jobs:
