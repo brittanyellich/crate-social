@@ -52,6 +52,16 @@ ${vaultConsentText.map(line => '        <li>' + escape(line) + '</li>').join('\n
       <button type="button" id="migrate-run">Preview</button>
       <p id="migrate-status" role="status"></p>
       <div id="migrate-results"></div>
+      <section id="migrate-grant" class="vault-migrate-grant">
+        <h3>Allow copying to a vault</h3>
+        <p>Crate will add copies of your Crate documents to your FieldNotes vault as new pages. It can't change or delete anything already in your vault. Your Crate originals stay. Crate's server never sees the content.</p>
+        <p>FieldNotes asks once per vault.</p>
+        <label>Vault <select id="migrate-grant-vault"></select></label>
+        <p id="migrate-grant-target"></p>
+        <button type="button" id="migrate-grant-allow" disabled>Allow copying to this vault</button>
+        <button type="button" id="migrate-grant-revoke">Cancel / revoke</button>
+        <p id="migrate-grant-status" role="status"></p>
+      </section>
     </section>
   </main>
 </body>
