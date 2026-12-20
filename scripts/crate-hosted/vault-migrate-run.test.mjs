@@ -297,3 +297,13 @@ test('the report says whether the PDS confirmed the revocation', async () => {
     assert.equal(counts.revoked, false);
   }
 });
+
+test('a blocked run or one without a grant still reports the revocation’s outcome', async () => {
+  const pds = mockPds();
+  const blocked = await runWith(pds, { fetchConfig: async () => undefined });
+  assert.deepEqual([blocked.outcome, blocked.revoked], ['blocked', true]);
+  const none = await runWith(pds, { grant: { session: async () => undefined, revoke: async () => true } });
+  assert.deepEqual([none.outcome, none.revoked], ['noGrant', true]);
+  const refused = await runWith(pds, { fetchConfig: async () => undefined, grant: { session: async () => undefined, revoke: async () => false } });
+  assert.equal(refused.revoked, false);
+});
