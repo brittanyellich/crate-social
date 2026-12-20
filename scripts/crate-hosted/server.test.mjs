@@ -8,6 +8,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { appCspDirectives } from './csp.mjs';
 
 test('configured hosted launcher preserves landing bytes and guards private routes', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'crate-host-check-'));
@@ -57,14 +58,23 @@ test('configured hosted launcher preserves landing bytes and guards private rout
     const root = await request('/');
     assert.equal(root.status, 200);
     assert.deepEqual(Buffer.from(await root.arrayBuffer()), await readFile('public/index.html'));
+    assert.equal(root.headers.get('content-security-policy-report-only'), null);
     const workspace = await request('/app/');
     assert.equal(workspace.headers.get('cache-control'), 'private, no-store');
+    assert.equal(workspace.headers.get('content-security-policy-report-only'), appCspDirectives.join('; '));
+    assert.equal(workspace.headers.get('content-security-policy'), null);
+    assert.equal((await request('/app')).headers.get('content-security-policy-report-only'), appCspDirectives.join('; '));
     const page = await workspace.text();
     assert.match(page, /data-auth-mode="atproto"/);
     const revision = page.match(/\/app\/crate\.js\?v=([0-9a-f]{12})"/)[1];
     assert.match(page, new RegExp('/app/crate\\.css\\?v=' + revision));
     assert.match(page, new RegExp('modulepreload" href="/app/markdown-it\\.js\\?v=' + revision));
     const immutable = 'public, max-age=31536000, immutable';
+    assert.match(page, new RegExp('<script src="/app/theme-init\\.js\\?v=' + revision + '"></script>'));
+    const theme = await request('/app/theme-init.js?v=' + revision);
+    assert.equal(theme.headers.get('cache-control'), immutable);
+    assert.match(theme.headers.get('content-type'), /text\/javascript/);
+    assert.equal(await theme.text(), await readFile('web/crate-local/theme-init.js', 'utf8'));
     const script = await request('/app/crate.js?v=' + revision);
     assert.equal(script.headers.get('cache-control'), immutable);
     assert.match(script.headers.get('content-type'), /text\/javascript/);

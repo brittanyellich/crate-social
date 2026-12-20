@@ -6,6 +6,7 @@ import express from 'express';
 import { createHostedCrateRouter } from './hosted-router.mjs';
 import { createOAuthStorage, openOAuthStorage, remoteBackend } from './oauth-storage.mjs';
 import { indexSettings, remoteIndex } from './crate-index.mjs';
+import { appSecurityHeaders } from './csp.mjs';
 
 // Cloudflare Containers pass configuration and secrets as environment values and
 // reach the OAuth vault Durable Object through a Worker outbound intercept.
@@ -40,7 +41,7 @@ const markdownIt = await readFile(resolve(renderer, 'markdown-it.esm.min.mjs'));
 // Static assets carry the deploy's content hash, so browsers keep them for a
 // year and a new deploy is a new URL. The page itself is never cached.
 const assets = new Map();
-for (const name of ['crate.js', 'crate.css', 'handle-typeahead.js', 'crate-cache.js', 'doc-links.js', 'place.js', 'fonts/inter.woff2', 'fonts/space-grotesk.woff2']) {
+for (const name of ['crate.js', 'crate.css', 'theme-init.js', 'handle-typeahead.js', 'crate-cache.js', 'doc-links.js', 'place.js', 'fonts/inter.woff2', 'fonts/space-grotesk.woff2']) {
   assets.set(name, await readFile(resolve(workspace, name)));
 }
 // Versioned URLs need the /app/* Worker route. The exact /assets route
@@ -60,6 +61,7 @@ assets.set('crate.js', assets.get('crate.js').toString()
 assets.set('crate.css', assets.get('crate.css').toString().replace(/url\((fonts\/[a-z-]+\.woff2)\)/g, 'url($1' + v + ')'));
 const document = (await readFile(resolve(workspace, 'index.html'), 'utf8'))
   .replace('<body>', '<body data-auth-mode="atproto">')
+  .replace('<script src="/app/theme-init.js"></script>', '<script src="/app/theme-init.js' + v + '"></script>')
   .replace('href="/app/crate.css"', 'href="/app/crate.css' + v + '"')
   .replace('<script type="module" src="/app/crate.js"></script>',
     '<link rel="modulepreload" href="/app/markdown-it.js' + v + '">\n  ' +
@@ -77,6 +79,11 @@ app.disable('x-powered-by');
 app.enable('strict routing');
 app.use((req, res, next) => req.headers.host === origin.host ? next() : res.sendStatus(421));
 app.use(routes);
+const securityHeaders = appSecurityHeaders(origin.origin);
+app.use('/app', (_req, res, next) => {
+  res.set(securityHeaders);
+  next();
+});
 app.get('/app', (_req, res) => res.redirect(308, '/app/'));
 app.get('/app/', (_req, res) => res.set('Cache-Control', 'private, no-store').type('html').send(document));
 app.get('/app/*name', (req, res, next) => {
