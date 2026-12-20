@@ -107,7 +107,8 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       return section;
     }
     section.append(make('p', result.docs + ' docs · ' + result.toCopy + ' to copy · ' + result.skippedDocs + ' will be skipped · ' +
-      result.clean + ' convert cleanly · ' + result.pages + ' pages, ' + result.blocks + ' blocks'), mapping);
+      result.clean + ' convert cleanly · ' + result.pages + ' pages, ' + result.blocks + ' blocks · ' + result.folderPages + ' folder pages'), mapping);
+    section.append(make('p', "Folders whose documents are all skipped aren't created."));
     section.append(make('h4', 'Will skip'));
     const skips = make('ul');
     for (const [name, label] of Object.entries(modulesLoaded.skipLabels)) row(skips, label, result.skipped[name]);
@@ -390,7 +391,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       const session = grant && await grant.session();
       const skipped = plan.skippedDocs;
       el('migrate-copy-confirm').textContent = omitDids('Copy “' + crate.name + '” into the vault “' + vault.name + '”: ' +
-        plan.docs.length + ' docs as ' + plan.pages + ' pages and ' + plan.blocks + ' blocks; ' + skipped + ' docs skipped.');
+        plan.docs.length + ' docs as ' + plan.pages + ' pages (' + plan.folderPages + ' folder pages) and ' + plan.blocks + ' blocks; ' + skipped + ' docs skipped.');
       if (!session) return copyStatus('Allow copying to this vault first. FieldNotes asks once per vault.');
       if (!plan.docs.length) return copyStatus('Nothing to copy.');
       reviewed = { crate, vault, run };

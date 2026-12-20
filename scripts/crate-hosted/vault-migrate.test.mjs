@@ -166,6 +166,7 @@ test('previewCrate counts skips, attribution, conversion and every warning categ
   assert.deepEqual(result.skipped, { hidden: 1, outsideAuthor: 1, unknownAuthor: 0 });
   assert.equal(result.attributed, 1);
   assert.equal(result.pages, 4);
+  assert.equal(result.folderPages, 2, 'folder and folder/deep');
   assert.ok(result.blocks >= 5);
   assert.equal(result.clean, 1);
   assert.deepEqual(result.warnings, {
@@ -174,6 +175,16 @@ test('previewCrate counts skips, attribution, conversion and every warning categ
   assert.deepEqual(Object.keys(result.warnings), warningCategories);
   assert.equal(result.showPaths, true);
   assert.deepEqual(result.rows.find(row => row.path === 'hidden.md'), { path: 'hidden.md', skipped: ['hidden'], warnings: [] });
+});
+
+test('previewCrate: folders whose docs are all skipped get no folder page', () => {
+  next = 0;
+  const documents = [
+    doc('a/b/c.md', owner, 'mine'), doc('a/d.md', owner, 'mine'),
+    doc('hid/x.md', owner, 'secret', { hidden: true }), doc('out/y/z.md', outsider, 'theirs'),
+  ];
+  const result = previewCrate({ converter, md, space, ownerDid: owner, documents, authors: [], authorsValid: true });
+  assert.equal(result.folderPages, 2);
 });
 
 test('previewCrate: with no author list every non-owner doc is skipped', () => {
