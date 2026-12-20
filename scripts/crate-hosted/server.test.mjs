@@ -111,7 +111,11 @@ test('configured hosted launcher preserves landing bytes and guards private rout
     assert.ok(stale.headers.get('etag'));
     assert.equal((await request('/app/crate.js')).headers.get('cache-control'), 'no-cache');
     assert.equal((await request('/assets/markdown-it.js')).status, 200);
-    const metadata = await (await request('/oauth/client-metadata.json')).json();
+    const appMetadata = await request('/oauth/client-metadata.json');
+    assert.equal(await appMetadata.clone().text(), "{\"client_id\":\"https://crate.example/oauth/client-metadata.json\",\"client_name\":\"Crate\",\"client_uri\":\"https://crate.example\",\"redirect_uris\":[\"https://crate.example/oauth/callback\",\"https://crate.example/oauth/owner-callback\",\"https://crate.example/oauth/mcp-callback\"],\"application_type\":\"web\",\"grant_types\":[\"authorization_code\",\"refresh_token\"],\"response_types\":[\"code\"],\"scope\":\"atproto space:social.crate.experimental.documents?authority=*&collection=social.crate.experimental.document&action=read&action=create&action=update&action=delete space:social.crate.experimental.documents?collection=social.crate.experimental.document&action=create&manage=create space:social.crate.experimental.documents?collection=social.crate.experimental.document&action=read&action=create&manage=create&manage=update\",\"token_endpoint_auth_method\":\"private_key_jwt\",\"token_endpoint_auth_signing_alg\":\"ES256\",\"dpop_bound_access_tokens\":true,\"jwks_uri\":\"https://crate.example/oauth/jwks.json\"}", 'the app client metadata is byte-for-byte unchanged');
+    assert.equal((await request('/oauth/vault-client-metadata.json')).status, 404, 'flag off: no vault client');
+    assert.equal((await request('/oauth/vault-client-metadata.json', { headers: { Host: 'vault.crate.example' } })).status, 421);
+    const metadata = await appMetadata.json();
     assert.equal(metadata.client_id, origin + '/oauth/client-metadata.json');
     assert.equal(metadata.token_endpoint_auth_method, 'private_key_jwt');
     assert.deepEqual(metadata.redirect_uris, [origin + '/oauth/callback', origin + '/oauth/owner-callback', origin + '/oauth/mcp-callback']);
