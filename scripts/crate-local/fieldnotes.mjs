@@ -116,6 +116,8 @@ function drafts(doc, ids, warnings) {
           let kind = ordered ? 'numbered' : 'bullet', checked;
           const box = /^\[([ xX])\] /.exec(r.text);
           if (box && !ordered) {
+            // Todo-cut: drop the 4-byte "[ ] " marker and shift facets left. If a facet starts
+            // inside the marker it can't be shifted safely, so the whole list stays Markdown.
             const cut = 4;
             if (r.facets?.some(f => f.index.byteStart < cut)) return false;
             r = { text: r.text.slice(cut), ...(r.facets ? { facets: r.facets.map(f =>
@@ -147,10 +149,13 @@ function drafts(doc, ids, warnings) {
     } else if (token.type === 'hr') {
       out.push({ kind: 'divider', text: '' });
     } else if (token.type === 'heading_open' && inline?.type === 'inline') {
-      const r = token.tag === 'h1' && title === undefined && !out.length && richText(inline, doc, ids, new Set());
+      const titleWarnings = new Set();
+      const r = token.tag === 'h1' && title === undefined && !out.length && richText(inline, doc, ids, titleWarnings);
       if (r && r.text.trim() && !/[\x00-\x1f]/.test(r.text) && bytes(r.text) <= 3000 &&
-          [...new Intl.Segmenter().segment(r.text)].length <= 300) title = r.text.trim();
-      else rich(headingKind[token.tag], inline, token);
+          [...new Intl.Segmenter().segment(r.text)].length <= 300) {
+        title = r.text.trim();
+        for (const w of titleWarnings) warnings.add(w);
+      } else rich(headingKind[token.tag], inline, token);
     } else if (token.type === 'paragraph_open' && inline?.type === 'inline') {
       rich('paragraph', inline, token);
     } else if (token.type === 'bullet_list_open' || token.type === 'ordered_list_open') {
