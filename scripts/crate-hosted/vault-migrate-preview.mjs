@@ -197,6 +197,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       if (at !== generation) return;
       const split = modulesLoaded.migratableCrates(listed, config.exclusionsValid ? config.excludedCrates : []);
       crates = split.included;
+      cratesListed = true;
       const choice = el('migrate-crate');
       const all = make('option', 'All crates (' + crates.length + ')');
       all.value = 'all';
@@ -365,8 +366,10 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
   // known: select the granted vault and, when exactly one crate maps to it,
   // that crate for the preview and the copy, and preview it (read-only).
   let resumed = false;
+  let cratesListed = false;
+  let vaultsListed = false;
   async function afterGrant() {
-    if (resumed || !grantedSkey || !crates.length || !grantVaults().length) return;
+    if (resumed || !grantedSkey || !cratesListed || !vaultsListed) return;
     resumed = true;
     const owned = grantVaults();
     const at = owned.findIndex(vault => vaultKey(vault.ref) === grantedSkey);
@@ -496,6 +499,9 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
     open,
     setVaults(named, reader) {
       vaults = Array.isArray(named) ? named.filter(vault => typeof vault?.ref === 'string') : [];
+      // Only a real listing (it comes with its readers) counts; a cleared
+      // library does not.
+      if (typeof reader === 'function') vaultsListed = true;
       if (typeof reader === 'function') readerOf = reader;
       for (const { select, crate } of selects) fillVaultSelect(select, crate);
       fillGrantVaults();
