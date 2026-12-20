@@ -43,7 +43,7 @@ export function resolve(records) {
   return shown;
 }
 
-const escapeText = s => s.replace(/[\`*_[\]<>~&|]/g, '\\$&');
+const escapeText = s => s.replace(/[\\`*_[\]<>~&|]/g, '\\$&');
 const escapeHref = s => s.replace(/[\s()<>\\]/g, c => encodeURIComponent(c));
 
 // Facets to inline Markdown. Byte offsets are UTF-8; slices that are out of

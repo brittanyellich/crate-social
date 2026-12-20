@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { reassemble, resolve } from './vault-reassemble.mjs';
 import { plan } from '../crate-local/fieldnotes.mjs';
+import MarkdownIt from '../crate-local/node_modules/markdown-it/dist/browser/markdown-it.esm.min.mjs';
 
 const A = 'did:plc:' + 'a'.repeat(24), B = 'did:plc:' + 'b'.repeat(24), C = 'did:plc:' + 'c'.repeat(24);
 const P = 'ink.fieldnotes.page', K = 'ink.fieldnotes.block';
@@ -179,4 +180,21 @@ test('render-only: nothing in crate-hosted imports the module except its test', 
     .filter(p => /\.m?[jt]s$/.test(p) && !p.split(/[\\/]/).includes('node_modules'))
     .filter(p => /vault-reassemble/.test(readFileSync(new URL(p, dir), 'utf8')) && p !== 'vault-reassemble.mjs');
   assert.deepEqual(importers, ['vault-reassemble.test.mjs']);
+});
+
+test('record text renders as the same visible text, with no markup, in the app renderer', () => {
+  // Same configuration as web/crate-local/crate.js.
+  const md = new MarkdownIt({ html: false });
+  const special = '\\`*_[]<>~&|:#+=-!.()';
+  const texts = ['\\[here\\](https://evil.example)', '\\*x\\*', '\\\\[x](y)', '[x](y)', '\\_y\\_ \\~\\~z\\~\\~',
+    ...[...special].map(c => 'a\\' + c + 'b'), ...[...special].map(c => '\\' + c), '\\|', '\\: term', ': term',
+    'a | b\n| - |\n| 1 |', '`code` **b** ![i](x.png) <b>h</b> &amp;', '\\\\\\*mixed\\*\\\\ [\\[a\\]](b) \\: | x\n\\: y'];
+  for (const text of texts) {
+    const html = md.render(render([blk({ text })]).markdown.split('\n\n').slice(1).join('\n\n'));
+    const tags = [...html.matchAll(/<\/?([a-z0-9]+)/g)].map(m => m[1]).filter(t => t !== 'p' && t !== 'br');
+    assert.deepEqual(tags, [], JSON.stringify(text) + ' -> ' + html);
+    const visible = html.replace(/<br>\n/g, '\n').replace(/<\/?p>\n?/g, '').replace(/\n$/, '')
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+    assert.equal(visible, text);
+  }
 });
