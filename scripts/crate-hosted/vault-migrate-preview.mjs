@@ -40,7 +40,7 @@ function readMapping(storage) {
   }
 }
 
-export function migratePreview({ doc, win, viewer, omitDids, modules = loadModules, grantModules = loadGrant, runModules = loadRun }) {
+export function migratePreview({ doc, win, viewer, omitDids, modules = loadModules, grantModules = loadGrant, runModules = loadRun, elsewhereMs = 6000 }) {
   const storage = win.localStorage;
   const el = id => doc.getElementById(id);
   const make = (tag, text) => {
@@ -277,6 +277,23 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
   let grantLoaded;
   const grants = new Map();
   const grantStatus = text => { el('migrate-grant-status').textContent = [text, earlier].filter(Boolean).join(' '); };
+  // Sign-out ends copying for this page load: 'here' (the reader's button) or
+  // 'elsewhere' (another tab, which revokes what is stored).
+  let ended;
+  const stopping = new AbortController();
+  // Each grant is revoked once, however many callers end it: a second revoke()
+  // finds nothing left and would report success after a failure.
+  const endings = new Map();
+  let unconfirmed = false;
+  const endGrant = grant => {
+    if (!endings.has(grant)) {
+      endings.set(grant, grant.revoke().then(ok => ok === true, () => false).then(ok => {
+        if (!ok) unconfirmed = true;
+        return ok;
+      }));
+    }
+    return endings.get(grant);
+  };
   // Whether the PDS confirmed the revocation decides the wording.
   const grantText = outcome => grantLoaded?.grant?.copyAccessText?.[outcome] ?? 'Copy access was removed from this browser.';
   const grantFor = async skey => {
@@ -315,6 +332,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       if (!vault?.skey) return grantStatus('Choose a vault first.');
       grantStatus('Opening FieldNotes to ask for access to ' + vault.name + '…');
       const grant = await grantFor(vault.skey);
+      if (ended) return;
       await grant.begin();
     } catch {
       grantStatus('Could not reach your account’s server. Try again.');
@@ -334,7 +352,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
     showGrantTarget();
     showCopyReview();
     grantStatus('Revoking copy access…');
-    const revoked = await Promise.all(ending.map(grant => grant.revoke().then(ok => ok === true, () => false)));
+    const revoked = await Promise.all(ending.map(endGrant));
     grantStatus(grantText(revoked.every(Boolean) ? 'revoked' : 'failed'));
   });
 
@@ -351,9 +369,11 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
     return dropping ??= (async () => { try {
       grantLoaded ??= await (typeof grantModules === 'function' ? grantModules() : grantModules);
       const { grant, lib } = grantLoaded;
-      const { ended, failed } = await grant.revokeMigrateGrants({ win, lib, ownerDid: viewer.did, keep: callback ? callback[1] : undefined });
-      if (ended) earlier = 'Copy access from an earlier visit was ended. ' + grantText(failed ? 'failed' : 'revoked');
+      const { ended: count, failed } = await grant.revokeMigrateGrants({ win, lib, ownerDid: viewer.did, keep: callback ? callback[1] : undefined });
+      if (failed) unconfirmed = true;
+      if (count) earlier = 'Copy access from an earlier visit was ended. ' + grantText(failed ? 'failed' : 'revoked');
     } catch {
+      unconfirmed = true;
       earlier = 'Copy access from an earlier visit was ended. ' + grantText('failed');
     }
     if (earlier) grantStatus('');
@@ -367,20 +387,26 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
   let grantedSkey;
   function finishGrant() {
     return finishing ??= (async () => {
-      if (!callback) return;
+      if (!callback || ended) return;
       const skey = callback[1];
       try {
         const grant = await grantFor(skey);
         const result = await grant.complete(callbackParams);
+        if (result.revoked === false) unconfirmed = true;
+        if (ended) {
+          // Consent came back after the sign-out: not kept.
+          if ((await grant.revoke()) !== true) unconfirmed = true;
+          return;
+        }
         if (result.ok) {
           grantedSkey = skey;
           showNext();
           return grantStatus('Copy access granted for this vault. Nothing has been copied yet.');
         }
-        const ended = result.revoked === undefined ? '' : ' ' + grantText(result.revoked ? 'revoked' : 'failed');
+        const access = result.revoked === undefined ? '' : ' ' + grantText(result.revoked ? 'revoked' : 'failed');
         grantStatus((result.reason === 'scope'
           ? 'The access granted was not the create-only access Crate asked for, so nothing was kept.'
-          : 'Copy access was not granted.') + ended);
+          : 'Copy access was not granted.') + access);
       } catch {
         grantStatus('Copy access was not granted.');
       }
@@ -401,7 +427,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       // Granted for a vault the owner's list does not have: never kept.
       const grant = grants.get(grantedSkey);
       grants.delete(grantedSkey);
-      const ok = grant ? await grant.revoke().then(done => done === true, () => false) : true;
+      const ok = grant ? await endGrant(grant) : true;
       return grantStatus('That vault is not one of yours, so its copy access was not kept. ' + grantText(ok ? 'revoked' : 'failed'));
     }
     const matching = crates.map((crate, index) => [crate, index]).filter(([crate]) => shownVaultRef(crate) === owned[at].ref);
@@ -415,6 +441,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
   // run's grant for that vault. Review first, then copy.
   let reviewed;
   let copying = false;
+  let running;
   const copyStatus = text => { el('migrate-copy-status').textContent = text; };
   const copyCrate = () => {
     const value = el('migrate-crate').value;
@@ -502,7 +529,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       if (!session) return copyStatus('Allow copying to this vault first. FieldNotes asks once per vault.');
       if (!plan.docs.length) return copyStatus('Nothing to copy.');
       // The crate or target changed while this review was reading.
-      if (crate !== copyCrate() || mappedVault(crate)?.ref !== vault.ref) return;
+      if (ended || crate !== copyCrate() || mappedVault(crate)?.ref !== vault.ref) return;
       reviewed = { crate, vault, run };
       el('migrate-copy-start').disabled = false;
       copyStatus('');
@@ -518,7 +545,7 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
     const chosen = reviewed;
     reviewed = undefined;
     el('migrate-copy-start').disabled = true;
-    if (!chosen || copying || chosen.crate !== copyCrate() || mappedVault(chosen.crate)?.ref !== chosen.vault.ref) return;
+    if (ended || !chosen || copying || chosen.crate !== copyCrate() || mappedVault(chosen.crate)?.ref !== chosen.vault.ref) return;
     copying = true;
     el('migrate-copy-review').disabled = true;
     const { crate, vault, run } = chosen;
@@ -527,21 +554,30 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
     copyStatus('Copying in this browser…');
     let counts, usedConfig;
     try {
-      counts = await run.copyRun({
-        grant: grant ?? { session: async () => undefined, revoke: async () => true },
+      const work = run.copyRun({
+        grant: {
+          session: async () => grant?.session(),
+          revoke: async () => (!grant ? true : ended === 'elsewhere' ? false : endGrant(grant)),
+        },
+        signal: stopping.signal,
         reader: readerOf(vault.ref), ownerDid: viewer.did, skey: vault.skey, crateSpace: crate.space, sha256: modulesLoaded.sha256,
         fetchConfig: freshConfig, migrationReady: modulesLoaded.migrationReady,
         plan: using => { usedConfig = using; return planCrate(crate, using, run); },
-        onProgress: ({ created, alreadyPresent, total }) => copyStatus('Copying in this browser… ' + (created + alreadyPresent) + ' of ' + total + ' records'),
+        onProgress: ({ created, alreadyPresent, total }) => ended || copyStatus('Copying in this browser… ' + (created + alreadyPresent) + ' of ' + total + ' records'),
       });
+      running = { grant, run, settled: work.then(() => {}, () => {}) };
+      counts = await work;
     } finally {
       copying = false;
+      running = undefined;
       el('migrate-copy-review').disabled = !copyCrate();
     }
     // The converter build goes in the visible text, so it survives being
     // copied into a log; nothing else records it.
-    copyStatus(run.outcomeText(counts.outcome) + ' ' + grantText(counts.revoked ? 'revoked' : 'failed') + ' ' + modulesLoaded.converterText(usedConfig));
-    done = crate.name + ': ' + run.outcomeText(counts.outcome);
+    // Another tab's sign-out says there what became of the access.
+    const access = ended === 'elsewhere' ? (unconfirmed ? 'failed' : undefined) : counts.revoked ? 'revoked' : 'failed';
+    copyStatus([run.outcomeText(ended ? 'signedOut' : counts.outcome), access && grantText(access), usedConfig && modulesLoaded.converterText(usedConfig)].filter(Boolean).join(' '));
+    if (!ended) done = crate.name + ': ' + run.outcomeText(counts.outcome);
     showNext();
     const list = el('migrate-copy-counts');
     list.replaceChildren();
@@ -562,11 +598,37 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
       afterGrant().catch(() => {});
     },
     grant: skey => grants.get(skey),
-    drop() {
+    // Sign-out: stops a running copy at once and ends this page's copy access.
+    // Resolves whether every revocation this page made was confirmed. For a
+    // sign-out elsewhere, that tab gets to revoke what is stored, and report
+    // it, before this one ends whatever is left.
+    drop({ here = false } = {}) {
       generation++;
       selects.length = 0;
       el('migrate-results').replaceChildren();
       status('');
+      if (ended) return Promise.resolve(!unconfirmed);
+      ended = here ? 'here' : 'elsewhere';
+      stopping.abort();
+      if (running) copyStatus(running.run.outcomeText('signedOut'));
+      const held = [...grants.values(), running?.grant].filter(Boolean);
+      const settling = [running?.settled, dropping, finishing];
+      grants.clear();
+      grantedSkey = undefined;
+      previewed = undefined;
+      previewedRef = undefined;
+      done = '';
+      showGrantTarget();
+      showCopyReview();
+      return (async () => {
+        if (!here) {
+          if (!held.length) return true;
+          await new Promise(resolve => setTimeout(resolve, elsewhereMs));
+        }
+        await Promise.all([...held.map(endGrant), ...settling]);
+        await Promise.all(endings.values());
+        return !unconfirmed;
+      })();
     },
   };
 }

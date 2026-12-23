@@ -16,6 +16,10 @@
 //   7. verify with the reader's (read-only) grant through listRecords
 //   8. report counts and category names only
 //
+// A sign-out aborts `signal`: it is checked before every write, no wait
+// outlives it, and the run ends as 'signedOut', never as finished. A write
+// already sent cannot be taken back, so it is waited for, not retried.
+//
 // Record keys. A key is the first 64 bits of SHA-256 of a seed, as 13
 // characters of 234567abcdefghijklmnopqrstuvwxyz (most significant first), so
 // it is always a valid record key: the converter's own key function.
@@ -260,27 +264,41 @@ export async function createOne({ session, ownerDid, skey, record }) {
 }
 
 // The run itself. `grant` is the M2 grant (session(), revoke()); `reader` is
-// the vault reader for this vault (listRecords), or undefined. Returns counts.
+// the vault reader for this vault (listRecords), or undefined. `signal` aborts
+// at sign-out. Returns counts.
 export async function copyRun({
   grant, reader, ownerDid, skey, crateSpace, plan: buildPlan, fetchConfig, migrationReady, sha256,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), maxRetries = 5, maxWait = 60000, onProgress = () => {},
+  signal = new AbortController().signal,
 }) {
   const counts = {
     created: 0, alreadyPresent: 0, failed: 0, notAttempted: 0,
     skipped: Object.fromEntries(skipReasons.map(reason => [reason, 0])),
     verified: 0, mismatched: 0, unverified: 0, foldersVerified: 0, foldersMismatched: 0, foldersUnverified: 0, outcome: 'aborted',
   };
+  const aborted = new Promise((_, reject) => {
+    const stop = () => reject(new Error('signed out'));
+    if (signal.aborted) stop();
+    else signal.addEventListener('abort', stop, { once: true });
+  });
+  aborted.catch(() => {});
+  const orSignOut = async work => {
+    signal.throwIfAborted();
+    const result = await Promise.race([work(), aborted]);
+    signal.throwIfAborted();
+    return result;
+  };
   let plan;
   try {
-    const config = await fetchConfig();
+    const config = await orSignOut(fetchConfig);
     // counts itself is returned, so the finally's revoked is in it.
     if (!migrationReady(config) || !copyAllowed(config, crateSpace)) {
       counts.outcome = 'blocked';
       return counts;
     }
-    plan = await buildPlan(config);
+    plan = await orSignOut(() => buildPlan(config));
     counts.skipped = { ...plan.skipped };
-    const session = await grant.session();
+    const session = await orSignOut(() => grant.session());
     if (!session) {
       counts.outcome = 'noGrant';
       return counts;
@@ -291,6 +309,7 @@ export async function copyRun({
     for (const record of writes) {
       let tries = 0;
       for (;;) {
+        signal.throwIfAborted();
         try {
           const result = await createOne({ session, ownerDid, skey, record });
           if (result === 'created') counts.created++; else counts.alreadyPresent++;
@@ -299,7 +318,7 @@ export async function copyRun({
         } catch (error) {
           if (error?.retryAfter && tries < maxRetries) {
             tries++;
-            await sleep(Math.min(maxWait, error.retryAfter * tries));
+            await orSignOut(() => sleep(Math.min(maxWait, error.retryAfter * tries)));
             continue;
           }
           counts.failed++;
@@ -315,9 +334,17 @@ export async function copyRun({
   } finally {
     // Whatever happened: the write grant ends here, before any verification.
     try { counts.revoked = (await grant.revoke()) === true; } catch { counts.revoked = false; }
+    if (signal.aborted) counts.outcome = 'signedOut';
   }
   if (!plan || counts.created + counts.alreadyPresent === 0) return counts;
-  return { ...counts, ...(await verifyCopy({ reader, plan, sha256, ownerDid, skey })) };
+  const unread = { unverified: plan.docs.length, foldersUnverified: (plan.folders ?? []).length };
+  // The reader is closed at sign-out, so nothing can be read back.
+  if (signal.aborted) return { ...counts, ...unread };
+  try {
+    return { ...counts, ...(await orSignOut(() => verifyCopy({ reader, plan, sha256, ownerDid, skey }))) };
+  } catch {
+    return { ...counts, ...unread, ...(signal.aborted && { outcome: 'signedOut' }) };
+  }
 }
 
 // Each copied doc's page and blocks, read back with the reader's grant and
@@ -350,6 +377,7 @@ const outcomes = Object.freeze({
   blocked: 'Copy is blocked until the exclusion and author lists are set and valid. Nothing was written.',
   noGrant: 'Copy access for this vault was missing or not exactly what Crate asked for. Nothing was written.',
   stopped: 'Copy stopped before it finished. Run it again to copy what is missing.',
+  signedOut: 'Copy stopped because you signed out. One write may still land.',
   aborted: 'Copy did not start.',
 });
 export const outcomeText = outcome => outcomes[outcome] ?? outcomes.aborted;

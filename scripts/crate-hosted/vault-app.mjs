@@ -130,18 +130,54 @@ export function grantExpiry(storage) {
   }
 }
 
+// Resolves to what `work` does, or to undefined once `ms` have passed.
+export const revokeTimeoutMs = 5000; // as in /app/reader-store.js
+async function within(work, ms) {
+  let timer;
+  try {
+    return await Promise.race([work, new Promise(resolve => { timer = setTimeout(resolve, ms); })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// True only if the PDS confirmed it. The library's signOut() swallows a failed
+// revocation, so it is sent through the session's own server agent, which
+// throws on a network error or a non-2xx answer (as in vault-migrate-grant.mjs);
+// signOut() is the fallback, and confirms nothing.
+async function revokeSession(session) {
+  try {
+    const { access_token: token } = await session.getTokenSet(false);
+    if (typeof token !== 'string') throw new Error('cannot revoke');
+    await session.server.request('revocation', { token });
+    return true;
+  } catch {
+    try {
+      await session?.signOut();
+    } catch {}
+    return false;
+  }
+}
+
 // Revokes the session at the PDS, closes the library's database, then clears
 // everything this origin holds for the vault reader (forgetReaderStore from
-// /app/reader-store.js), even if revocation fails.
-export async function discardSession({ session, client, forget }) {
-  try {
-    await session?.signOut();
-  } catch {}
+// /app/reader-store.js), even if revocation fails or never answers. Resolves
+// whether the PDS confirmed the revocation.
+export async function discardSession({ session, client, forget, timeoutMs = revokeTimeoutMs }) {
+  const revoked = (await within(revokeSession(session), timeoutMs)) === true;
   try {
     await client?.dispose();
   } catch {}
   await forget();
+  return revoked;
 }
+
+// What the reader's own sign-out says, by whether the PDS confirmed both the
+// reader's access and any copy access revoked.
+export const signOutText = Object.freeze({
+  revoked: 'Signed out of FieldNotes. Access was revoked.',
+  failed: "Signed out of FieldNotes. Removed from this browser. If 'Crate vault reader' or 'Crate copy to FieldNotes' still shows in your PDS's connected apps, revoke it there.",
+});
 
 // After the callback (fresh) or on restore: keep the session only if it is
 // the viewer's and the grant is exactly right; otherwise discard it all.
@@ -485,16 +521,16 @@ const loadMigrateGrant = async () => {
 const loadReaderStore = () => import('/app/reader-store.js');
 const loadPreview = () => import('/app/vault-migrate-preview.js');
 
-export async function startVaultApp({ doc = document, win = window, load = loadClient, readerStore = loadReaderStore, modules = loadModules, preview = loadPreview } = {}) {
+export async function startVaultApp({ doc = document, win = window, load = loadClient, readerStore = loadReaderStore, modules = loadModules, preview = loadPreview, migrateGrant = loadMigrateGrant, timeoutMs = revokeTimeoutMs } = {}) {
   try {
-    return await runVaultApp({ doc, win, load, readerStore, modules, preview });
+    return await runVaultApp({ doc, win, load, readerStore, modules, preview, migrateGrant, timeoutMs });
   } finally {
     // Whatever happened, the callback URL and its code are not left behind.
     if (win.location.pathname === '/oauth/vault-callback') win.history.replaceState(null, '', '/app/vault');
   }
 }
 
-async function runVaultApp({ doc, win, load, readerStore, modules, preview }) {
+async function runVaultApp({ doc, win, load, readerStore, modules, preview, migrateGrant, timeoutMs }) {
   const storage = win.localStorage;
   let client;
   let session;
@@ -506,15 +542,18 @@ async function runVaultApp({ doc, win, load, readerStore, modules, preview }) {
   // or restore is under way (checked when each returns). Nothing read before
   // it is kept or shown after it.
   let signedOut = false;
-  const leave = text => {
+  // Stops a running copy too. Resolves whether the copy access this page held
+  // is confirmed revoked; a sign-out in another tab revokes it there.
+  const leave = (text, { here = false } = {}) => {
     signedOut = true;
     library?.drop();
     library = undefined;
-    migrate?.drop();
+    const copyEnded = migrate?.drop({ here });
     session = undefined;
     clearLibrary(doc);
     render(doc, 'consent');
     say(doc, text);
+    return copyEnded;
   };
   // Listening starts first, so no broadcast is missed while this page loads.
   const channel = new win.BroadcastChannel(channelName);
@@ -536,7 +575,7 @@ async function runVaultApp({ doc, win, load, readerStore, modules, preview }) {
       }
     } catch {}
   }
-  const { forgetReaderStore } = await readerStore();
+  const { forgetReaderStore, forgetMigrateStore } = await readerStore();
   if (signedOut) return;
   const forgetHere = () => forgetReaderStore({ indexedDB: win.indexedDB, storage });
   // Other tabs are told before anything is deleted, so they let go of it.
@@ -549,14 +588,31 @@ async function runVaultApp({ doc, win, load, readerStore, modules, preview }) {
     await client.dispose().catch(() => {});
     return;
   }
+  // The copy access held by this page first, then every grant still stored.
+  const endCopyAccess = async held => {
+    try {
+      const confirmed = (await held) ?? true;
+      const { grant, lib } = await migrateGrant();
+      const { failed } = await grant.revokeMigrateGrants({ win, lib, ownerDid: viewerDid });
+      return confirmed && failed === 0;
+    } catch {
+      return false;
+    }
+  };
   const connect = () => client.signInRedirect(viewerDid).catch(() => say(doc, 'Could not reach your account’s server. Try again.'));
   doc.getElementById('vault-connect').addEventListener('click', connect);
   doc.getElementById('vault-reconnect').addEventListener('click', connect);
   doc.getElementById('vault-signout').addEventListener('click', async () => {
     const ending = session;
-    leave('Signing out of FieldNotes…');
-    await discardSession({ session: ending, client, forget });
-    say(doc, 'Signed out of FieldNotes. Access was revoked.');
+    const copyEnded = leave('Signing out of FieldNotes…', { here: true });
+    // At once, so a copy running in another tab stops now.
+    channel.postMessage({ type: 'signOut' });
+    const [reader, copy] = await Promise.all([
+      discardSession({ session: ending, client, forget: forgetHere, timeoutMs }),
+      within(endCopyAccess(copyEnded), timeoutMs),
+    ]);
+    await forgetMigrateStore?.({ indexedDB: win.indexedDB });
+    say(doc, signOutText[reader && copy === true ? 'revoked' : 'failed']);
   });
 
   const fresh = win.location.pathname === '/oauth/vault-callback';

@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { IDBFactory } from 'fake-indexeddb';
-import { announceSignOut, endReaderSession, forgetReaderStore, readerChannel, readerDatabase } from '../../web/crate-local/reader-store.js';
-import { channelName, revokeStoredSession, startVaultApp } from './vault-app.mjs';
+import { announceSignOut, endReaderSession, forgetReaderStore, readerChannel, readerDatabase, revokeTimeoutMs as crateTimeoutMs } from '../../web/crate-local/reader-store.js';
+import { channelName, revokeStoredSession, revokeTimeoutMs, signOutText, startVaultApp } from './vault-app.mjs';
 
 // Synthetic identifiers only.
 const viewer = 'did:plc:' + 'a'.repeat(24);
@@ -174,4 +174,70 @@ test('Crate sign-out reports whether the PDS confirmed the copy grants revoked, 
   const signOut = source.slice(source.indexOf("element('sign-out').addEventListener"));
   assert.match(signOut.slice(0, signOut.indexOf('}));')), /const copyAccess = await endVaultReader\(\);\n.*\n  if \(Object\.hasOwn\(copyAccessText, copyAccess \?\? ''\)\) try \{ sessionStorage\.setItem\('crate\.copyAccess', copyAccess\); \} catch \{\}/);
   assert.match(source, /element\('login-error'\)\.textContent = copyAccessText\[copyAccess\];/);
+});
+
+// The reader's own sign-out button, with the PDS answers given.
+async function readerSignOut({ request = async () => {}, stored = async () => ({ ended: 0, failed: 0 }), held = async () => true, session = {}, timeoutMs = 20 } = {}) {
+  const order = [];
+  const page = fakePage({ pathname: '/app/vault' });
+  const elements = new Map();
+  const getElementById = id => {
+    if (!elements.has(id)) elements.set(id, { hidden: false, textContent: '', listeners: {}, addEventListener(type, fn) { this.listeners[type] = fn; }, setAttribute() {}, replaceChildren() {}, append() {}, querySelectorAll: () => [] });
+    return elements.get(id);
+  };
+  page.win.BroadcastChannel = class { postMessage() { order.push('broadcast'); } addEventListener() {} };
+  page.win.localStorage.setItem('crate-vault-grant', JSON.stringify({ expiresAt: new Date(Date.now() + 864e5).toISOString() }));
+  const restored = {
+    did: viewer,
+    getTokenInfo: async () => ({ sub: viewer, scope: 'atproto space:ink.fieldnotes.vault?authority=' + viewer + '&action=read' }),
+    getTokenSet: async () => ({ access_token: 'reader-access' }),
+    server: { request: async (endpoint, body) => { order.push(endpoint + ' ' + body.token); return request(); } },
+    signOut: async () => { order.push('library signOut'); },
+    ...session,
+  };
+  await startVaultApp({
+    doc: { getElementById, createElement: () => ({}) }, win: page.win, timeoutMs,
+    load: async () => baseClient({ initRestore: async () => ({ session: restored }), dispose: async () => order.push('dispose') }),
+    readerStore: async () => ({ forgetReaderStore: async () => order.push('forget reader'), forgetMigrateStore: async () => order.push('forget copy') }),
+    modules: async () => ({ listVaults: async () => [] }),
+    preview: async () => ({ migratePreview: () => ({ open() {}, setVaults() {}, drop: options => { order.push('stop copy ' + options.here); return held(); } }) }),
+    migrateGrant: async () => ({ lib: {}, grant: { revokeMigrateGrants: async options => { order.push('sweep ' + (options.ownerDid === viewer) + ' ' + ('keep' in options)); return stored(); } } }),
+  });
+  assert.equal(elements.get('vault-connected').hidden, false);
+  await elements.get('vault-signout').listeners.click();
+  return { order, text: elements.get('vault-status').textContent };
+}
+
+test('reader sign-out stops a copy, tells other tabs, revokes both accesses and only then says so', async () => {
+  const { order, text } = await readerSignOut();
+  assert.deepEqual(order.slice(0, 2), ['stop copy true', 'broadcast']);
+  assert.ok(order.includes('revocation reader-access') && order.includes('sweep true false'));
+  assert.equal(order.includes('library signOut'), false, 'revoked once');
+  assert.deepEqual(order.filter(step => /dispose|forget/.test(step)), ['dispose', 'forget reader', 'forget copy']);
+  assert.equal(text, signOutText.revoked);
+});
+
+test('reader sign-out never says revoked unless the PDS confirmed both the reader’s and the copy’s access', async () => {
+  const refused = async () => { throw new Error('refused'); };
+  const hangs = () => new Promise(() => {});
+  for (const [name, options] of Object.entries({
+    'reader revocation fails': { request: refused },
+    'reader revocation times out': { request: hangs },
+    'no session agent to confirm with': { session: { server: undefined } },
+    'held copy access not confirmed': { held: async () => false },
+    'held copy access times out': { held: hangs },
+    'held copy access throws': { held: refused },
+    'stored copy access not confirmed': { stored: async () => ({ ended: 1, failed: 1 }) },
+    'stored copy access times out': { stored: hangs },
+    'stored copy access throws': { stored: refused },
+  })) {
+    const { order, text } = await readerSignOut(options);
+    assert.equal(text, signOutText.failed, name);
+    assert.deepEqual(order.filter(step => /forget/.test(step)), ['forget reader', 'forget copy'], name + ': cleared here anyway');
+  }
+  assert.doesNotMatch(signOutText.failed, /revoked/);
+  assert.equal(revokeTimeoutMs, crateTimeoutMs);
+  const { vaultClientMetadata, vaultMigrateClientMetadata } = await import('./vault-oauth.mjs');
+  assert.ok(signOutText.failed.includes("'" + vaultClientMetadata('https://crate.example').client_name + "'"));
+  assert.ok(signOutText.failed.includes("'" + vaultMigrateClientMetadata('https://crate.example', 'self').client_name + "'"));
 });
