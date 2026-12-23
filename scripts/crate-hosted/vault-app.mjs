@@ -263,6 +263,8 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
   // The vault on show; a later choice wins over an earlier one still loading.
   let shownVault;
   let readers = new Map();
+  // Vaults that could not be opened, by ref: why, as a fixed tag.
+  let problems = new Map();
   let pages = [];
   // Page links and buttons name pages by their index here, never by record
   // key (an author picks those, and one could be DID-shaped).
@@ -281,6 +283,7 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
     shownVault = undefined;
     for (const reader of readers.values()) reader.close();
     readers = new Map();
+    problems = new Map();
     pages = [];
     pageKeys = [];
     choices = [];
@@ -330,7 +333,7 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
   const showVault = step(async (at, ref) => {
     const m = await loaded;
     const reader = readers.get(ref);
-    if (!reader || at !== generation) return;
+    if ((!reader && !problems.has(ref)) || at !== generation) return;
     chooseVault(storage, ref);
     shownVault = ref;
     pages = [];
@@ -338,6 +341,7 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
     doc.getElementById('vault-pages').replaceChildren();
     view.replaceChildren();
     doc.getElementById('vault-warnings').replaceChildren();
+    if (!reader) return status('Could not open this vault (' + problems.get(ref) + ').');
     const tally = {};
     const listed = await reader.listRecords(ref, 'ink.fieldnotes.page', tally);
     if (at !== generation || ref !== shownVault) return;
@@ -366,7 +370,16 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
     if (at !== generation) return;
     const named = [];
     for (const ref of refs) {
-      const reader = await m.getVaultReader({ session, viewerDid: viewer.did, space: ref, parse: parseRecord(viewer.did), signal: discovery.signal });
+      let reader;
+      try {
+        reader = await m.getVaultReader({ session, viewerDid: viewer.did, space: ref, parse: parseRecord(viewer.did), signal: discovery.signal });
+      } catch (error) {
+        if (at !== generation) return;
+        // One vault that will not open stays listed and never hides the rest.
+        problems.set(ref, readProblem(error));
+        named.push({ ref, name: 'Untitled vault (could not open: ' + problems.get(ref) + ')', unopened: true });
+        continue;
+      }
       if (at !== generation) return reader.close();
       readers.set(ref, reader);
       // listRecords, not getRecord: vlpds answers getRecord under a space
@@ -398,7 +411,8 @@ export function vaultLibrary({ doc, session, viewer, storage, modules = loadModu
     if (pick) {
       choice.value = String(choices.indexOf(pick));
       await showVault(pick);
-    } else status(named.length ? 'Choose a vault to read.' : 'No FieldNotes vaults found for your account.');
+    } else if (named.length && !readers.size) status('Could not open your vaults (' + problems.get(named[0].ref) + ').');
+    else status(named.length ? 'Choose a vault to read.' : 'No FieldNotes vaults found for your account.');
   });
 
   const chosen = () => {

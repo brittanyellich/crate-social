@@ -314,6 +314,43 @@ test('choosing another vault while the first is loading: the later choice wins',
   assert.equal(chosenVault(store), second);
 });
 
+test('a vault that will not open stays listed with its reason and does not hide the others', async () => {
+  const second = 'at:space/' + viewer + '/ink.fieldnotes.vault/two';
+  const failure = Object.assign(new Error('secret detail'), { code: 'http', status: 502, step: 'host' });
+  const fake = fakeModules().modules;
+  const start = failing => {
+    const doc = fakeDoc();
+    const store = storage();
+    recordGrant(store);
+    let listed;
+    const modules = { ...fake, listVaults: async () => [vault, second], getVaultReader: async options => { if (failing.includes(options.space)) throw failure; return fake.getVaultReader(options); } };
+    const library = vaultLibrary({ doc, session: {}, viewer: { did: viewer }, storage: store, modules, random: () => 'n', onVaults: (named, readerOf) => { listed = { named, readerOf }; } });
+    const text = id => doc.getElementById(id).textContent;
+    const names = id => doc.getElementById(id).children.map(el => el.textContent);
+    return { library, text, names, listed: () => listed };
+  };
+
+  const one = start([vault]);
+  await one.library.open();
+  assert.deepEqual(one.names('vault-choice'), ['Choose a vault…', 'Untitled vault (could not open: http 502 at host)', 'Notes']);
+  assert.equal(one.text('vault-status'), 'Choose a vault to read.');
+  assert.deepEqual(one.listed().named.map(v => v.ref), [vault, second], 'the migration still sees every vault');
+  assert.equal(one.listed().readerOf(vault), undefined);
+  assert.deepEqual(one.listed().named.map(v => v.unopened), [true, undefined]);
+  await one.library.showVault(second);
+  assert.deepEqual(one.names('vault-pages'), ['Secret plans']);
+  await one.library.showVault(vault);
+  assert.deepEqual(one.names('vault-pages'), [], 'the other vault’s pages are cleared');
+  assert.equal(one.text('vault-status'), 'Could not open this vault (http 502 at host).');
+
+  const all = start([vault, second]);
+  await all.library.open();
+  assert.equal(all.text('vault-status'), 'Could not open your vaults (http 502 at host).');
+  all.library.drop();
+  await all.library.showVault(vault);
+  assert.equal(all.names('vault-choice').length, 0, 'nothing comes back after sign-out');
+});
+
 test('sign-out aborts vault discovery', async () => {
   let signal;
   const doc = fakeDoc();

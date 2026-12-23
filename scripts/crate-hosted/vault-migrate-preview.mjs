@@ -481,6 +481,8 @@ export function migratePreview({ doc, win, viewer, omitDids, modules = loadModul
     const vault = mappedVault(crate);
     if (!crate) return;
     if (!vault?.skey) return copyStatus('Choose a target vault for this crate in the preview first.');
+    // Without its reader, a copy could be written but never verified.
+    if (vault.unopened) return copyStatus('Could not open this vault, so a copy could not be checked. Reload the page to try again.');
     el('migrate-copy-review').disabled = true;
     try {
       const fresh = await freshConfig();
