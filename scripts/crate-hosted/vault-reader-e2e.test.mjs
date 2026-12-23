@@ -119,10 +119,10 @@ export class BrowserOAuthClient {
 `;
 
 // Runs in every page before its own scripts: records storage, cache and
-// service worker use, CSP violations, and when a sign-out broadcast arrives,
-// which databases still existed at that moment.
+// service worker use, CSP violations, and the order in which it sends a
+// sign-out broadcast and deletes databases.
 const watch = () => {
-  const seen = { setItem: [], idbOpen: [], cachesOpen: [], serviceWorker: [], violations: [], signOutSaw: null };
+  const seen = { setItem: [], idbOpen: [], cachesOpen: [], serviceWorker: [], violations: [], signOutOrder: [] };
   window.__seen = seen;
   const setItem = Storage.prototype.setItem;
   Storage.prototype.setItem = function (key, value) { seen.setItem.push((this === sessionStorage ? 'session:' : '') + key); return setItem.call(this, key, value); };
@@ -137,10 +137,10 @@ const watch = () => {
     navigator.serviceWorker.register = (...args) => { seen.serviceWorker.push(String(args[0])); return register(...args); };
   }
   document.addEventListener('securitypolicyviolation', event => seen.violations.push(event.violatedDirective + ' ' + event.blockedURI));
-  const channel = new BroadcastChannel('crate-vault');
-  channel.onmessage = async ({ data }) => {
-    if (data?.type === 'signOut') seen.signOutSaw = (await indexedDB.databases()).map(db => db.name);
-  };
+  const postMessage = BroadcastChannel.prototype.postMessage;
+  BroadcastChannel.prototype.postMessage = function (data) { if (data?.type === 'signOut') seen.signOutOrder.push('broadcast'); return postMessage.call(this, data); };
+  const deleteDatabase = IDBFactory.prototype.deleteDatabase;
+  IDBFactory.prototype.deleteDatabase = function (name) { seen.signOutOrder.push('delete ' + name); return deleteDatabase.call(this, name); };
 };
 
 async function harness({ vaultReader = true } = {}) {
@@ -274,8 +274,9 @@ test('the reader lists the vault, renders a page safely, and keeps content off C
     if (process.env.CRATE_VAULT_SCREENSHOTS) await page.screenshot({ path: resolve(process.env.CRATE_VAULT_SCREENSHOTS, 'vault-reader.png'), fullPage: true, caret: 'initial' });
 
     // In-page link to the corpus page: the XSS corpus, through the reassembler.
-    await page.click('#vault-view a[href^="#vault-page-"]');
-    await page.waitForSelector('#vault-view pre');
+    // By name: the garden page links to another page first, and has a <pre> too.
+    await page.click('#vault-view a[href^="#vault-page-"]:text-is("corpus")');
+    await page.waitForSelector('#vault-view h1:has-text("Corpus")');
     const audit = await page.evaluate(() => {
       const root = document.getElementById('vault-view');
       const allowed = new Set(['H1', 'H2', 'H3', 'P', 'BR', 'PRE', 'CODE', 'A', 'EM', 'STRONG', 'S', 'UL', 'OL', 'LI', 'BLOCKQUOTE', 'HR', 'INPUT', 'MARK']);
@@ -289,6 +290,7 @@ test('the reader lists the vault, renders a page safely, and keeps content off C
     assert.equal(audit.xss, undefined);
     assert.deepEqual(audit.tags, []);
     assert.deepEqual(audit.handlers, []);
+    assert.ok(audit.hrefs.some(href => href.startsWith('https://ok.example/')), 'the corpus links were rendered');
     for (const href of audit.hrefs) assert.match(href, /^(https:\/\/ok\.example\/%22%20onmouseover=%22window\.__xss=14|#vault-page-)/);
 
     const { setItem, idbOpen, cachesOpen, serviceWorker, violations } = await seen(page);
@@ -371,8 +373,9 @@ test('sign-out in another tab: broadcast before delete, content cleared, no furt
     // What Crate's sign-out runs (web/crate-local/crate.js endVaultReader).
     await other.evaluate(() => import('/app/reader-store.js').then(store => store.endReaderSession({})));
     await reader.waitForFunction(() => document.getElementById('vault-view').childElementCount === 0 && !document.getElementById('vault-consent').hidden);
-    const after = await seen(reader);
-    assert.deepEqual(after.signOutSaw, ['@atproto-oauth-client'], 'the open tab heard the broadcast while the database still existed');
+    // The order in the tab that signs out: another tab may hear the broadcast
+    // only after the deletion has finished.
+    assert.deepEqual((await seen(other)).signOutOrder, ['broadcast', 'delete @atproto-oauth-client', 'delete crate-vault-migrate-oauth']);
     await reader.waitForFunction(async () => (await indexedDB.databases()).length === 0);
     assert.equal(await reader.evaluate(() => localStorage.getItem('crate-vault-grant')), null);
     for (const id of ['vault-pages', 'vault-view', 'vault-warnings', 'vault-choice']) assert.equal(await reader.locator('#' + id + ' > *').count(), 0, id);
