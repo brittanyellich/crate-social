@@ -8,7 +8,7 @@ import { migrationReady } from './migration-config.mjs';
 import { attributionBlocks, classifyDocument, previewCrate, sha256 } from './vault-migrate-count.mjs';
 import { migrateScope } from './vault-migrate-grant.mjs';
 import {
-  attributionText, blockKey, copyAllowed, folderKey, folderPaths, pos, contentHash, copyPlan, copyRun, countRows, createOne, pageKey, recordKey, vaultRef, verifyCopy,
+  attributionText, blockKey, copyAllowed, folderKey, folderPaths, pos, contentHash, copyPlan, copyRun, countRows, createOne, outcomeText, pageKey, recordKey, vaultRef, verifyCopy,
 } from './vault-migrate-run.mjs';
 import { allowed, issued } from './vault-scope-oracle.testlib.mjs';
 
@@ -450,4 +450,67 @@ test('the plan’s records and verify hash are unchanged by the count fix', () =
   const records = [...p.folders, ...p.docs].flatMap(d => d.records);
   // Changed when titles fell back to the file name without .md: a fixture doc has no H1.
   assert.equal(contentHash(sha256, records), 'f316f9c073324d2b4b1233247d6dd890c7bf58ea680183309820cb9d94fefe16');
+});
+
+// Sign-out during a copy: `signal` aborts.
+const total = () => plan().docs.reduce((n, d) => n + d.records.length, 0);
+const never = () => new Promise(() => {});
+
+test('sign-out during the configuration fetch, the plan or the grant check: nothing is written, the grant is revoked', async () => {
+  for (const [name, make] of Object.entries({
+    'config, still pending': stop => ({ fetchConfig: () => { stop(); return never(); } }),
+    'config, just answered': stop => ({ fetchConfig: async () => { stop(); return readyConfig; } }),
+    'plan, still pending': stop => ({ options: { plan: () => { stop(); return never(); } } }),
+    'plan, just made': stop => ({ options: { plan: async config => { stop(); return plan(documents(), config); } } }),
+  })) {
+    const pds = mockPds();
+    const order = [];
+    const signOut = new AbortController();
+    const extra = make(() => signOut.abort());
+    const counts = await runWith(pds, { ...extra, grant: grantOf(pds.session, order), options: { ...extra.options, signal: signOut.signal } });
+    assert.equal(counts.outcome, 'signedOut', name);
+    assert.equal(pds.calls.length, 0, name);
+    assert.deepEqual(order, ['revoke'], name);
+  }
+  const pds = mockPds();
+  const signOut = new AbortController();
+  const counts = await runWith(pds, { grant: { session: async () => { signOut.abort(); return pds.session; }, revoke: async () => true }, options: { signal: signOut.signal } });
+  assert.deepEqual([counts.outcome, pds.calls.length, counts.notAttempted], ['signedOut', 0, 0]);
+});
+
+test('sign-out between writes: the write already sent is counted, no other is sent and nothing is read back', async () => {
+  for (const at of [1, 3, total()]) {
+    const signOut = new AbortController();
+    const pds = mockPds({ fail: n => { if (n === at) signOut.abort(); } });
+    const reader = { space: pds.reader.space, listRecords: async () => assert.fail('read after sign-out') };
+    const counts = await runWith(pds, { reader, options: { signal: signOut.signal } });
+    assert.equal(counts.outcome, 'signedOut');
+    assert.equal(pds.calls.length, at);
+    assert.deepEqual([counts.created, counts.failed, counts.notAttempted, counts.verified, counts.unverified], [at, 0, total() - at, 0, 2]);
+  }
+  // The write in flight is refused, its access revoked meanwhile.
+  const signOut = new AbortController();
+  const pds = mockPds({ fail: n => { if (n !== 2) return undefined; signOut.abort(); return { ok: false, status: 401, headers: new Headers(), json: async () => ({ error: 'InvalidToken' }) }; } });
+  const counts = await runWith(pds, { options: { signal: signOut.signal } });
+  assert.deepEqual([counts.outcome, counts.created, counts.failed, pds.calls.length], ['signedOut', 1, 1, 2]);
+});
+
+test('sign-out during a rate-limit wait: the wait ends at once and the write is not retried', async () => {
+  for (const sleep of [stop => { stop(); return never(); }, async stop => stop()]) {
+    const signOut = new AbortController();
+    const pds = mockPds({ fail: n => (n === 2 ? { ok: false, status: 429, headers: new Headers({ 'retry-after': '30' }), json: async () => ({}) } : undefined) });
+    const counts = await runWith(pds, { options: { signal: signOut.signal, sleep: () => sleep(() => signOut.abort()) } });
+    assert.deepEqual([counts.outcome, counts.created, pds.calls.length], ['signedOut', 1, 2]);
+  }
+});
+
+test('sign-out while revoking or verifying: the copy is not called finished', async () => {
+  const revoking = new AbortController();
+  const pds = mockPds();
+  const first = await runWith(pds, { grant: { session: async () => pds.session, revoke: async () => { revoking.abort(); return true; } }, options: { signal: revoking.signal } });
+  assert.deepEqual([first.outcome, first.verified, first.unverified], ['signedOut', 0, 2]);
+  const verifying = new AbortController();
+  const second = await runWith(pds, { reader: { space: pds.reader.space, listRecords: () => { verifying.abort(); return never(); } }, options: { signal: verifying.signal } });
+  assert.deepEqual([second.outcome, second.verified, second.unverified], ['signedOut', 0, 2]);
+  assert.equal(outcomeText('signedOut'), 'Copy stopped because you signed out. One write may still land.');
 });

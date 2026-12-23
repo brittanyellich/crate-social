@@ -73,6 +73,11 @@ const readerSession = {
   did: viewer,
   getTokenInfo: async () => ({ sub: viewer, aud: pds + '/', scope: ${JSON.stringify(readScope)} }),
   fetchHandler: (path, init = {}) => fetch(new URL(path, pds), { ...init, headers: { ...(init.headers ?? {}), authorization: 'DPoP reader-access' } }),
+  getTokenSet: async () => ({ access_token: 'reader-access' }),
+  server: { request: async (endpoint, { token }) => {
+    const response = await fetch(pds + '/oauth/revoke', { method: 'POST', body: 'token=' + token });
+    if (!response.ok) throw new Error('revocation refused');
+  } },
   signOut: async () => {},
 };
 export class BrowserOAuthClient {
@@ -162,7 +167,7 @@ async function harness() {
 // takes the OAuth (DPoP) session, repo = caller, a create of page or block in
 // the granted vault only, 400 RecordAlreadyExists for a taken rkey; reads
 // take a space credential this host issued.
-async function mockPds(context, origin, { revokeStatus = 200, vaultName = 'Field journal' } = {}) {
+async function mockPds(context, origin, { revokeStatus = 200, vaultName = 'Field journal', onRevoke, onCreate } = {}) {
   const authority = await Secp256k1Keypair.create();
   const delegations = [], credentials = [];
   const stored = new Map();
@@ -180,6 +185,7 @@ async function mockPds(context, origin, { revokeStatus = 200, vaultName = 'Field
     const params = Object.fromEntries(url.searchParams);
     const headers = await request.allHeaders();
     events.push(request.method() + ' ' + name + (params.collection ? ' ' + params.collection : ''));
+    if (name === '/oauth/revoke' && onRevoke) await onRevoke(request.postData());
     if (name === '/oauth/revoke') return revokeStatus === 200 ? json(route, {}) : json(route, { error: 'server_error' }, revokeStatus);
     if (name === 'com.atproto.space.createRecord') {
       assert.equal(request.method(), 'POST');
@@ -191,6 +197,9 @@ async function mockPds(context, origin, { revokeStatus = 200, vaultName = 'Field
       assert.equal(body.record.$type, body.collection);
       assert.match(body.rkey, /^[2-7a-z]{13}$/);
       const id = body.collection + '/' + body.rkey;
+      if (await onCreate?.(events.filter(e => e.includes('createRecord')).length) === 'limited') {
+        return route.fulfill({ status: 429, headers: { ...cors, 'access-control-expose-headers': 'retry-after', 'retry-after': '30' }, body: '{}' });
+      }
       if (stored.has(id)) return json(route, { error: 'RecordAlreadyExists', message: 'Record already exists' }, 400);
       stored.set(id, body.record);
       return json(route, { uri: vault + '/' + viewer + '/' + id, cid: 'bafyfixture' });
@@ -484,3 +493,131 @@ test('a grant that comes back for a vault not in the owner’s list is revoked a
     await server.close();
   }
 });
+
+// Sign-out while a copy runs. `at` is where the copy is held: the run's
+// configuration fetch, its second write, or a rate-limit wait. `by` is who
+// signs out: this reader page, a reader page in another tab, or Crate.
+const failedSignOut = "Signed out of FieldNotes. Removed from this browser. If 'Crate vault reader' or 'Crate copy to FieldNotes' still shows in your PDS's connected apps, revoke it there.";
+const stoppedText = 'Copy stopped because you signed out. One write may still land.';
+const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
+
+async function signOutDuringCopy({ at = 'write', by = 'here', revokeStatus = 200, revokeHangs, check }) {
+  const { chromium } = await import(pathToFileURL(resolve(playwright)));
+  const browser = await chromium.launch({ ...(process.env.CRATE_PLAYWRIGHT_CHANNEL && { channel: process.env.CRATE_PLAYWRIGHT_CHANNEL }) });
+  const server = await harness();
+  const problems = [];
+  const reached = deferred(), release = deferred();
+  const revoked = [];
+  try {
+    const context = await browser.newContext();
+    await context.addInitScript(watch);
+    await context.addInitScript(([key, value]) => localStorage.setItem(key, value), ['crate-migrate-vaults', JSON.stringify({ [space]: vault })]);
+    await context.route('**/app/vault-oauth-client.js', route => route.fulfill({ status: 200, contentType: 'text/javascript', body: fakeLibrary }));
+    const network = await mockPds(context, server.origin, {
+      revokeStatus,
+      onRevoke: async body => { revoked.push(body); if (body === revokeHangs) await new Promise(() => {}); },
+      onCreate: async n => {
+        if (n !== 2) return undefined;
+        reached.resolve();
+        if (at === 'limited') return 'limited';
+        if (at === 'write') await release.promise;
+        return undefined;
+      },
+    });
+    // The other tab is open before the copy access exists.
+    let other;
+    if (by !== 'here') {
+      other = await context.newPage();
+      await other.goto(server.origin + (by === 'reader tab' ? '/app/vault' : '/app/doc-links.js'));
+      if (by === 'reader tab') await other.waitForFunction(() => !document.getElementById('migrate-preview').hidden && document.getElementById('vault-choice').childElementCount > 1);
+    }
+    const page = await context.newPage();
+    page.on('pageerror', error => problems.push('pageerror: ' + error));
+    await page.goto(server.origin + '/oauth/vault-migrate/' + skey + '/callback#code=fixture-code&state=s1');
+    await page.waitForFunction(() => /Next: review the copy\./.test(document.getElementById('migrate-next').textContent));
+    await page.click('#migrate-copy-review');
+    await page.waitForFunction(() => !document.getElementById('migrate-copy-start').disabled);
+    if (at === 'config') await page.route('**/app/vault-migration-config', async route => { reached.resolve(); await release.promise; await route.continue().catch(() => {}); });
+    // Everything the two status lines ever say from here on.
+    await page.evaluate(() => {
+      window.__said = [];
+      for (const id of ['vault-status', 'migrate-copy-status', 'migrate-next']) {
+        new MutationObserver(() => window.__said.push(id + ': ' + document.getElementById(id).textContent)).observe(document.getElementById(id), { childList: true, characterData: true, subtree: true });
+      }
+    });
+    await page.click('#migrate-copy-start');
+    await reached.promise;
+    if (at === 'limited') await page.waitForTimeout(300);
+    const started = Date.now();
+    let copyAccess;
+    if (by === 'here') await page.click('#vault-signout');
+    else if (by === 'reader tab') await other.click('#vault-signout');
+    else copyAccess = await other.evaluate(did => import('/app/reader-store.js').then(store => store.endReaderSession({ revoke: () => import('/app/vault-app.js').then(app => app.revokeStoredSession({ viewerDid: did })) })), viewer);
+    // The page says the copy stopped while the write is still out.
+    await page.waitForFunction(text => document.getElementById('migrate-copy-status').textContent.startsWith(text), stoppedText);
+    await page.waitForTimeout(200);
+    release.resolve();
+    const signedOut = by === 'reader tab' ? other : page;
+    await signedOut.waitForFunction(() => /^Signed out/.test(document.getElementById('vault-status').textContent), undefined, { timeout: 15000 });
+    await page.waitForTimeout(1000);
+    const writes = network.events.filter(e => e.includes('createRecord')).length;
+    assert.equal(writes, at === 'config' ? 0 : 2, 'no write starts after the sign-out');
+    assert.equal(network.stored.size, { config: 0, limited: 1, write: 2 }[at]);
+    const text = id => page.textContent('#' + id);
+    const said = await page.evaluate(() => window.__said);
+    assert.ok(said.every(line => !/Copy finished/.test(line)), said.join('\n'));
+    const stop = said.findIndex(line => line.startsWith('migrate-copy-status: Copy stopped'));
+    assert.ok(stop !== -1 && said.slice(stop).every(line => !/: Copying/.test(line)), 'no progress after the stop');
+    assert.equal(await page.isDisabled('#migrate-copy-start'), true);
+    assert.equal(await page.isDisabled('#migrate-copy-review'), true);
+    await check({ page, other, signedOut, text, said, revoked, copyAccess, took: Date.now() - started, network });
+    assert.deepEqual(await page.evaluate(() => window.__violations), []);
+    assert.deepEqual(problems, []);
+  } finally {
+    release.resolve();
+    await browser.close();
+    await server.close();
+  }
+}
+const bothRevoked = revoked => assert.deepEqual([...new Set(revoked)].sort(), ['token=migrate-access', 'token=reader-access']);
+
+for (const at of ['config', 'write', 'limited']) {
+  test('sign-out during a copy (' + at + '): it stops, both accesses are revoked, and the page says so', { skip }, () => signOutDuringCopy({ at, check: async ({ page, text, revoked }) => {
+    assert.equal(await text('vault-status'), 'Signed out of FieldNotes. Access was revoked.');
+    assert.ok((await text('migrate-copy-status')).startsWith(stoppedText + ' ' + revokedText));
+    bothRevoked(revoked);
+    assert.equal(revoked.length, 2, 'each revoked once');
+    assert.deepEqual(await page.evaluate(async () => (await indexedDB.databases()).map(db => db.name)), []);
+  } }));
+}
+
+test('sign-out during a copy: a refused revocation is never called revoked', { skip }, () => signOutDuringCopy({ revokeStatus: 500, check: async ({ text, said }) => {
+  assert.equal(await text('vault-status'), failedSignOut);
+  assert.ok((await text('migrate-copy-status')).startsWith(stoppedText + ' ' + failedText));
+  assert.ok(said.every(line => !/was revoked/.test(line)), said.join('\n'));
+} }));
+
+for (const token of ['token=reader-access', 'token=migrate-access']) {
+  test('sign-out during a copy: a revocation that never answers (' + token + ') ends as unconfirmed', { skip }, () => signOutDuringCopy({ revokeHangs: token, check: async ({ text, took }) => {
+    assert.equal(await text('vault-status'), failedSignOut);
+    assert.ok(took >= 5000 && took < 12000, String(took));
+  } }));
+}
+
+test('reader sign-out in another tab stops the copy here, and that tab revokes its access', { skip }, () => signOutDuringCopy({ by: 'reader tab', check: async ({ other, text, revoked }) => {
+  assert.equal(await text('vault-status'), 'Signed out of FieldNotes in another tab.');
+  assert.ok((await text('migrate-copy-status')).startsWith(stoppedText));
+  assert.doesNotMatch(await text('migrate-copy-status'), /revoked/);
+  assert.equal(await other.textContent('#vault-status'), 'Signed out of FieldNotes. Access was revoked.');
+  bothRevoked(revoked);
+} }));
+
+for (const [status, expected] of [[200, 'revoked'], [500, 'failed']]) {
+  test('Crate sign-out during a copy stops it and reports the copy access as ' + expected, { skip }, () => signOutDuringCopy({ by: 'crate', revokeStatus: status, check: async ({ text, copyAccess, revoked }) => {
+    assert.equal(copyAccess, expected);
+    assert.equal(await text('vault-status'), 'Signed out of FieldNotes in another tab.');
+    assert.ok((await text('migrate-copy-status')).startsWith(stoppedText));
+    assert.doesNotMatch(await text('migrate-copy-status'), /revoked/);
+    assert.ok(revoked.includes('token=migrate-access'));
+  } }));
+}

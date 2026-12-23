@@ -99,6 +99,8 @@ const makeSession = did => ({
   did,
   getTokenInfo: async () => ({ sub: did, aud: pds + '/', scope: ${JSON.stringify(scope)} }),
   fetchHandler: (path, init = {}) => fetch(new URL(path, pds), { ...init, headers: { ...(init.headers ?? {}), authorization: 'DPoP fixture-access' } }),
+  getTokenSet: async () => ({ access_token: 'fixture-access' }),
+  server: { request: async () => { if (!(await fetch(pds + '/oauth/revoke', { method: 'POST' })).ok) throw new Error('refused'); } },
   signOut: () => fetch(pds + '/oauth/revoke', { method: 'POST' }).then(() => {}),
 });
 export class BrowserOAuthClient {
