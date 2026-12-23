@@ -334,6 +334,55 @@ test('the consent button stays disabled unless the configuration, fetched again 
   assert.equal(page.getElementById('migrate-copy-start').disabled, true);
 });
 
+test('consent that comes back after sign-out is revoked, and sign-out waits for and reports the answer', async () => {
+  const count = await import('./vault-migrate-count.mjs');
+  const config = { authors: [], authorsValid: true, excludedCrates: [], exclusionsValid: true };
+  for (const here of [true, false]) {
+    for (const confirmed of [true, false]) {
+      const name = (here ? 'signed out here' : 'signed out elsewhere') + ', ' + (confirmed ? 'confirmed' : 'refused');
+      // Like the real grant: revoke() finds nothing, and says so with true,
+      // until complete() has kept a session.
+      let finishConsent, consentStarted;
+      const started = new Promise(resolve => { consentStarted = resolve; });
+      const events = [];
+      let held = false;
+      const late = {
+        complete: () => new Promise(resolve => {
+          finishConsent = () => { held = true; events.push('consent'); resolve({ ok: true }); };
+          consentStarted();
+        }),
+        revoke: async () => {
+          events.push(held ? 'revoke session' : 'revoke nothing');
+          if (!held) return true;
+          held = false;
+          return confirmed;
+        },
+      };
+      const grantModules = { grant: { migrateGrantFor: () => late, revokeMigrateGrants: async () => ({ ended: 0, failed: 0 }) }, lib: {} };
+      const win = {
+        location: { pathname: '/oauth/vault-migrate/' + skey + '/callback', hash: '#code=c&state=s', origin: app },
+        history: { replaceState() {} },
+        localStorage: { getItem: () => null, setItem() {} },
+        fetch: async url => ({ ok: true, json: async () => (url === '/app/vault-migration-config' ? config : { crates: [] }) }),
+      };
+      const page = fakeDoc();
+      const preview = migratePreview({ doc: page, win, viewer: { did: owner }, omitDids, modules: { ...count }, grantModules, elsewhereMs: 0 });
+      const opened = preview.open();
+      await started;
+      const dropped = preview.drop({ here }).then(ok => { events.push('sign-out done'); return ok; });
+      // Sign-out's own revoke comes first and finds nothing yet.
+      for (let i = 0; i < 100 && !events.length; i++) await new Promise(resolve => setTimeout(resolve, 1));
+      assert.deepEqual(events, ['revoke nothing'], name + ': sign-out waits for the consent');
+      finishConsent();
+      assert.equal(await dropped, confirmed, name);
+      await opened;
+      assert.deepEqual(events, ['revoke nothing', 'consent', 'revoke session', 'sign-out done'], name);
+      assert.equal(held, false, name);
+      assert.doesNotMatch(page.getElementById('migrate-grant-status').textContent, /granted/, name);
+    }
+  }
+});
+
 test('the grant module writes no records, logs nothing and has no HTML sinks', async () => {
   const { readFile } = await import('node:fs/promises');
   const source = (await readFile(new URL('./vault-migrate-grant.mjs', import.meta.url), 'utf8')).replace(/^\s*\/\/.*$/gm, '');
