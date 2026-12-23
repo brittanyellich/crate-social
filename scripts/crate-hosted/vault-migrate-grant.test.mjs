@@ -325,6 +325,13 @@ test('the consent button stays disabled unless the configuration, fetched again 
   await allow.listeners.click[0]();
   assert.deepEqual(begun, ['vault1'], 'ready at load, not at the click: blocked');
   assert.equal(allow.disabled, true);
+  // A target vault that did not open is never reviewed for a copy.
+  config = ready;
+  preview.setVaults([{ ref: 'at:space/' + owner + '/ink.fieldnotes.vault/vault1', name: 'Untitled vault', unopened: true }]);
+  await page.getElementById('migrate-run').listeners.click[0]();
+  await page.getElementById('migrate-copy-review').listeners.click[0]();
+  assert.match(page.getElementById('migrate-copy-status').textContent, /^Could not open this vault/);
+  assert.equal(page.getElementById('migrate-copy-start').disabled, true);
 });
 
 test('the grant module writes no records, logs nothing and has no HTML sinks', async () => {
